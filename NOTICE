@@ -1,0 +1,16 @@
+Reader
+iOS comic and manga reader.
+
+The design and feature set of Reader were inspired by:
+
+  Mihon    https://github.com/mihonapp/mihon      Apache License 2.0
+  Komikku  https://github.com/komikku-app/komikku Apache License 2.0
+
+No source code, assets, names, or logos from Mihon or Komikku are included
+in Reader. Neither upstream project includes a NOTICE file. Their READMEs
+state "Copyright © 2015 Javier Tomás" and "Copyright © 2024 Mihon Open Source
+Project" (Mihon), and "Copyright 2015 Javier Tomás" (Komikku). Mihon and
+Komikku are not affiliated with Reader and do not endorse it.
+
+Third-party npm packages used by Reader and their licenses are listed in
+CREDITS.md.
