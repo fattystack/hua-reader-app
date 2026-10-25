@@ -90,6 +90,16 @@ export default function LibraryScreen() {
     <View style={styles.screen}>
       <Stack.Screen
         options={{
+          headerLeft: () => (
+            <Pressable
+              onPress={() => router.push('/credits')}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Credits and licenses"
+              style={styles.infoButton}>
+              <Text style={styles.infoButtonText}>i</Text>
+            </Pressable>
+          ),
           headerRight: () => (
             <Pressable onPress={onImport} hitSlop={12} accessibilityLabel="Import comics">
               <Text style={styles.headerButton}>Add</Text>
@@ -138,6 +148,16 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  infoButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoButtonText: { color: colors.text, fontSize: 14, fontWeight: '700', fontStyle: 'italic' },
   headerButton: { color: colors.text, fontSize: 17, fontWeight: '600', paddingHorizontal: 4 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   emptyTitle: { color: colors.text, fontSize: 20, fontWeight: '700' },

@@ -41,6 +41,7 @@ export default function RootLayout() {
             headerShadowVisible: false,
           }}>
           <Stack.Screen name="index" options={{ title: 'Library', headerLargeTitle: true }} />
+          <Stack.Screen name="credits" options={{ title: 'Credits' }} />
           <Stack.Screen
             name="reader/[id]"
             options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}
