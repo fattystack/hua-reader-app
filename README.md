@@ -1,86 +1,49 @@
 # Reader
 
-A minimal, dark comic/manga reader for iPhone and iPad, built with React Native + Expo
-(SDK 58, TypeScript, expo-router). It runs in **Expo Go**: no custom native code.
+Reader is a native comic and manga reader for iPhone and iPad. It ships empty. You import CBZ, ZIP, and images you already have from the Files app or iCloud Drive. There is no catalogue, no scrapers, and no plugin system. This version does not use the network, and it has no ads or analytics.
 
-Reader ships with **no content** and has no catalogue, sources, scrapers or plugins. It only
-opens files you already have, picked from the Files app / iCloud Drive. It makes no network
-calls and has no ads or analytics.
+New imports default to right-to-left, or vertical when most pages are tall strips. The reading mode is remembered for each comic.
 
-## What it does
+## Open and run it on your iPhone
 
-- **Import** with the "Add" button (multi-select is supported):
-  - `.cbz` / `.zip` archives: one comic per archive. Pages are extracted one at a time with a
-    pure-JS ZIP reader (store + deflate, ZIP64), sorted naturally (`2.jpg` before `10.jpg`,
-    sub-folders kept in order). `__MACOSX`, dotfiles and non-images are skipped.
-  - Loose images (jpg, png, webp, gif, bmp, avif, heic): all selected images become one comic,
-    sorted naturally by file name.
-  - PDF and CBR/RAR aren't supported yet; they're skipped with a message.
-- **Library**: a grid of covers with title, page count and progress (New / 42% / Finished).
-  Long-press a comic to mark it unread or delete it.
-- **Reader**:
-  - Three modes: **Left → Right** (comics), **Right → Left** (manga), **Vertical** (webtoon).
-    Switch from the reader controls. The mode is saved per comic. New imports default to
-    Right → Left, or Vertical if most pages are tall strips.
-  - Paged modes: swipe, or tap the left/right third of the screen to turn the page. Tap the
-    middle to show controls. Pinch or double-tap to zoom (iOS).
-  - Page indicator, page slider for jumping, and it opens at your last page.
-  - Performance: expo-image, windowed lists (only nearby pages are mounted), and the next
-    pages are preloaded.
+You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
 
-Everything is stored in the app's Documents folder (`library/<id>/` holds the page files, a
-cover thumbnail and `manifest.json`). The library index and reading progress are kept in
-AsyncStorage.
+1. If `App/Reader.xcodeproj` is not already in the checkout, generate it:
 
-## Run it on your iPhone with Expo Go
-
-1. Install **Expo Go** from the App Store.
-2. On a computer with Node.js **22.13+**:
    ```bash
-   npm install
-   npx expo start
+   brew install xcodegen
+   xcodegen generate --spec App/project.yml
    ```
-3. Scan the QR code with the iPhone Camera app and it opens in Expo Go.
-   Your phone and computer need to be on the same Wi-Fi.
 
-**Not on the same network** (or running on a remote machine)? Use a tunnel:
+2. Open `App/Reader.xcodeproj` in Xcode.
+3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. If the bundle id `com.fattystack.reader` is already taken, change it to something unique.
+4. Connect your iPhone, choose it as the run destination, and press Run.
+5. If the phone says the developer is untrusted, open **Settings → General → VPN & Device Management** and trust your certificate.
+6. In Reader, open **Library** or **Browse** and tap **Import**. Pick CBZ, ZIP, or images from Files or iCloud Drive.
+
+The iOS Simulator works the same way. Drag files onto the Simulator, save them in the Files app, then import them.
+
+Comics are copied into the app’s documents folder. PDF, CBR/RAR, and CB7 are not supported yet. OPDS, Komga, and Kavita are listed under Browse as coming soon and are not implemented.
+
+## Tests
+
+Platform-independent logic (archive reading, natural sort, page lists, the reading-mode heuristic, categories, and sorting) lives in the `ReaderCore` Swift package. ZIPFoundation reads the archives.
 
 ```bash
-npx expo start --tunnel ngrok    # works without an Expo account (needs @expo/ngrok; the CLI offers to install it)
-# or
-npx expo start --tunnel          # SDK 58 default "expo" tunnel; requires `npx expo login`
+swift test --package-path ReaderCore
 ```
 
-To get comics onto the phone, save `.cbz` files or images in the Files app (or iCloud Drive),
-then tap **Add** in Reader.
+That command is meant to pass on Linux and on macOS.
 
-## Development
+## Continuous integration
 
-```bash
-npm run typecheck      # tsc --noEmit
-npm run lint           # expo lint
-npm test               # unit tests for ZIP/CBZ parsing, natural sort, image sizes
-npx expo-doctor
-npx expo export --platform ios
-```
+`.github/workflows/ci.yml` runs on push, and on pull requests from this repository whose author is an owner, member, or collaborator. Fork pull requests do not run it. The job uses `runs-on: [self-hosted, manga-reader]`, the same labels as the Claude review workflow, so it is picked up by `Erics-MacBook-Pro-manga-reader` and does not use a paid GitHub-hosted runner.
 
-Project layout:
+1. Choose the newest Xcode installed under `/Applications`.
+2. `swift test --package-path ReaderCore`
+3. Install XcodeGen only when `xcodegen` is not already on the machine, then `xcodegen generate --spec App/project.yml`
+4. `xcodebuild build` and `xcodebuild test` for an available iPhone simulator, with code signing disabled
 
-```
-src/app/_layout.tsx        root stack, dark theme, saves on background
-src/app/index.tsx          library grid + import
-src/app/reader/[id].tsx    reader screen
-src/components/            PagedReader, ZoomablePage, VerticalReader, ReaderOverlay, ...
-src/lib/zip.ts             random-access ZIP reader (fflate for inflate)
-src/lib/cbz.ts             page filtering + natural ordering
-src/lib/importer.ts        document picker -> files on disk
-src/lib/library.ts         library store (AsyncStorage) + manifests
-test/cbz.test.ts           node:test unit tests (run with tsx)
-```
+Swift Package Manager downloads are cached. A newer run on the same ref cancels the older one.
 
-## Known limitations
-
-- No PDF, CBR/RAR or CB7 yet (they need native code or a large WASM decoder).
-- Zoom is iOS only and isn't available in Vertical mode yet.
-- Very tall single images (long webtoon strips) are shown at full height and can be heavy on memory.
-- The web build renders the UI but can't import, because expo-file-system isn't available on web.
+Claude review is a separate workflow. The one-line change that lets the Cursor bot trigger it is in its own pull request. That workflow reviews pull requests and can merge them after approval. It does not build the app.
