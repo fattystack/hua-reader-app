@@ -242,6 +242,7 @@ struct AddServerView: View {
     @State private var address = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var kind = ServerKind.opds
 
     private var url: URL? {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -255,14 +256,20 @@ struct AddServerView: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Type", selection: $kind) {
+                        ForEach(ServerKind.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                     TextField("Name", text: $name)
-                    TextField("Catalog URL", text: $address)
+                    TextField(kind == .opds ? "Catalog URL" : "Server URL", text: $address)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
-                    Text("An OPDS 1.2 or 2.0 address, for example http://192.168.1.5:8080/opds.")
+                    Text(kind == .opds
+                        ? "An OPDS 1.2 or 2.0 address, for example http://192.168.1.5:8080/opds."
+                        : "Your Komga address, for example http://192.168.1.5:25600.")
                 }
                 Section("Sign in (optional)") {
                     TextField("Username", text: $username)
@@ -289,7 +296,8 @@ struct AddServerView: View {
         let server = ServerRecord(
             name: title.isEmpty ? (url.host ?? "Server") : title,
             urlString: url.absoluteString,
-            username: user
+            username: user,
+            kind: kind
         )
         modelContext.insert(server)
         try? modelContext.save()
