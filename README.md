@@ -23,7 +23,7 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
 
 The iOS Simulator works the same way. Drag files onto the Simulator, save them in the Files app, then import them.
 
-Comics are copied into the app’s documents folder. PDF, CBR/RAR, and CB7 are not supported yet. OPDS, Komga, and Kavita are listed under Browse as coming soon and are not implemented.
+Comics are copied into the app’s documents folder. CBR/RAR and CB7 are not supported yet. PDF pages are rendered to JPEG on import. OPDS, Komga, and Kavita are listed under Browse as coming soon and are not implemented.
 
 ## Tests
 

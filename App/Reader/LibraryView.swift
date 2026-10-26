@@ -94,6 +94,12 @@ struct LibraryView: View {
             .sheet(isPresented: $showCategories) {
                 CategoryManagerView()
             }
+            .dropDestination(for: URL.self) { urls, _ in
+                let tokens = urls.filter(\.isFileURL).map(SecurityScope.init)
+                guard !tokens.isEmpty else { return false }
+                Task { await importer.importFiles(tokens, context: modelContext) }
+                return true
+            }
         }
     }
 

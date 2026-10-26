@@ -49,6 +49,29 @@ enum UITestSeed {
         try? context.save()
     }
 
+    /// `-UITestImportFixtures`: a generated 3-page PDF and a corrupt CBZ, for the import and error paths.
+    static func importFixtures() -> [URL] {
+        guard ProcessInfo.processInfo.arguments.contains("-UITestImportFixtures") else { return [] }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("fixtures-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pdf = directory.appendingPathComponent("Sample PDF.pdf")
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        try? UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: pdf) { context in
+            for number in 1...3 {
+                context.beginPage()
+                UIColor(hue: CGFloat(number) / 4, saturation: 0.4, brightness: 0.9, alpha: 1).setFill()
+                context.fill(bounds)
+                ("Page \(number)" as NSString).draw(
+                    at: CGPoint(x: 200, y: 340),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 60, weight: .bold)]
+                )
+            }
+        }
+        let corrupt = directory.appendingPathComponent("Broken.cbz")
+        try? Data(count: 100).write(to: corrupt)
+        return [pdf, corrupt]
+    }
+
     private static func write(_ sample: Sample, addedAt: Date) -> ComicRecord? {
         let id = UUID()
         let directory = LibraryFiles.directory(id: id)

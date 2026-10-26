@@ -40,6 +40,12 @@ struct RootTabView: View {
                 Task { await importer.importFiles(tokens, context: modelContext) }
             }
         }
+        #if DEBUG
+        .task {
+            let urls = UITestSeed.importFixtures()
+            if !urls.isEmpty { await importer.importFiles(urls.map(SecurityScope.init), context: modelContext) }
+        }
+        #endif
         .onOpenURL { url in
             let token = SecurityScope(url)
             Task { await importer.importOpenedFile(token, context: modelContext) }

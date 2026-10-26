@@ -1,9 +1,14 @@
 import Foundation
+import PDFKit
 import ReaderCore
+import UIKit
 
 struct StagedFile: Sendable {
     var originalName: String
     var url: URL
+    var isFolder = false
+    /// Set when the file was refused before copying (for example too large). `url` is then not a real file.
+    var rejection: String?
 }
 
 struct BuiltComic: Sendable {
@@ -30,17 +35,29 @@ struct ImportBatch: Sendable {
 
 enum ImportFailure: LocalizedError {
     case copyFailed(String)
+    case tooLarge
+    case corruptPDF
+    case corruptImage(String)
 
     var errorDescription: String? {
         switch self {
         case .copyFailed(let name): "Couldn't copy \(name)."
+        case .tooLarge: "Too large to import (2 GB limit)."
+        case .corruptPDF: "The PDF is corrupt, password protected, or has no pages."
+        case .corruptImage(let name): "\(name) is corrupt or isn't a readable image."
         }
     }
 }
 
 /// Copies picked files into the sandbox, then streams each archive entry to its own page file.
-/// Entry paths are never used as destination paths.
+/// Entry paths are never used as destination paths. Each comic is built in a staging folder
+/// next to the copied file and moved into the library only when complete.
 enum ComicImporter {
+    // shortcut: one flat 2 GB cap per file or folder (same as the archive limit), raise it if real libraries need more.
+    nonisolated static let maxImportBytes: Int64 = 2 * 1024 * 1024 * 1024
+    /// Longest side of a rendered PDF page, in pixels.
+    nonisolated static let pdfPageLongSide: CGFloat = 2000
+
     nonisolated static func stage(_ urls: [URL], inbox: URL) throws -> [StagedFile] {
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         var staged: [StagedFile] = []
@@ -48,11 +65,18 @@ enum ComicImporter {
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             let originalName = url.lastPathComponent
-            let ext = sanitizedExtension(originalName)
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+            let isFolder = values?.isDirectory ?? false
+            let ext = isFolder ? "" : sanitizedExtension(originalName)
             let storedName = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
             let destination = inbox.appendingPathComponent(storedName)
+            if let size = values?.fileSize, Int64(size) > maxImportBytes {
+                let message = "\(originalName): \(ImportFailure.tooLarge.localizedDescription)"
+                staged.append(StagedFile(originalName: originalName, url: destination, rejection: message))
+                continue
+            }
             try copyIntoInbox(from: url, to: destination, inbox: inbox, displayName: originalName)
-            staged.append(StagedFile(originalName: originalName, url: destination))
+            staged.append(StagedFile(originalName: originalName, url: destination, isFolder: isFolder))
         }
         return staged
     }
@@ -64,30 +88,42 @@ enum ComicImporter {
         progress: @escaping @Sendable (ImportEvent) -> Void
     ) -> ImportBatch {
         var comics: [BuiltComic] = []
-        var errors: [String] = []
-        let archives = staged.filter { PageList.kind(forFileName: $0.originalName) == .archive }
-        let images = staged.filter { PageList.kind(forFileName: $0.originalName) == .image }
-        for file in staged {
-            if case .unsupported(let message) = PageList.kind(forFileName: file.originalName) {
-                errors.append(message)
+        var errors = staged.compactMap(\.rejection)
+        let ready = staged.filter { $0.rejection == nil }
+        // Archives, PDFs and folders are one comic each. Loose images together are one comic.
+        var singles: [StagedFile] = []
+        var images: [StagedFile] = []
+        for file in ready {
+            if file.isFolder { singles.append(file); continue }
+            switch PageList.kind(forFileName: file.originalName) {
+            case .archive, .pdf: singles.append(file)
+            case .image: images.append(file)
+            case .unsupported(let message): errors.append(message)
             }
         }
 
-        let itemCount = archives.count + (images.isEmpty ? 0 : 1)
+        let itemCount = singles.count + (images.isEmpty ? 0 : 1)
         var item = 0
-        for archive in archives {
+        for file in singles {
             item += 1
-            let title = PageList.stripExtension(archive.originalName)
+            let title = file.isFolder ? file.originalName : PageList.stripExtension(file.originalName)
             progress(ImportEvent(title: title, done: 0, total: 0, item: item, itemCount: itemCount))
+            let report: @Sendable (Int, Int) -> Void = { [item] done, total in
+                progress(ImportEvent(title: title, done: done, total: total, item: item, itemCount: itemCount))
+            }
             do {
-                let comic = try importArchive(archive, title: title, libraryRoot: libraryRoot) { done, total in
-                    progress(ImportEvent(title: title, done: done, total: total, item: item, itemCount: itemCount))
+                let comic: BuiltComic
+                if file.isFolder {
+                    comic = try importFolder(file, title: title, libraryRoot: libraryRoot, progress: report)
+                } else if PageList.kind(forFileName: file.originalName) == .pdf {
+                    comic = try importPDF(file, title: title, libraryRoot: libraryRoot, progress: report)
+                } else {
+                    comic = try importArchive(file, title: title, libraryRoot: libraryRoot, progress: report)
                 }
                 comics.append(comic)
             } catch {
-                errors.append("\(archive.originalName): \(error.localizedDescription)")
+                errors.append("\(file.originalName): \(error.localizedDescription)")
             }
-            try? FileManager.default.removeItem(at: archive.url)
         }
 
         if !images.isEmpty {
@@ -104,15 +140,91 @@ enum ComicImporter {
             } catch {
                 errors.append("Images: \(error.localizedDescription)")
             }
-            for image in images {
-                try? FileManager.default.removeItem(at: image.url)
-            }
-        } else {
-            for file in staged where PageList.kind(forFileName: file.originalName) != .archive {
-                try? FileManager.default.removeItem(at: file.url)
-            }
+        }
+        for file in ready {
+            try? FileManager.default.removeItem(at: file.url)
         }
         return ImportBatch(comics: comics, errors: errors)
+    }
+
+    /// Fresh folder next to the copied source. Moved into the library by `finish`.
+    private nonisolated static func stagingDirectory(near url: URL, id: UUID) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("build-\(id.uuidString)", isDirectory: true)
+    }
+
+    private nonisolated static func importFolder(
+        _ folder: StagedFile,
+        title: String,
+        libraryRoot: URL,
+        progress: @escaping (Int, Int) -> Void
+    ) throws -> BuiltComic {
+        let root = folder.url.standardizedFileURL
+        var relative: [String] = []
+        if let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let url as URL in walker {
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+                relative.append(String(url.standardizedFileURL.path.dropFirst(root.path.count + 1)))
+            }
+        }
+        let files = PageList.orderedPagePaths(relative).map {
+            StagedFile(originalName: $0, url: root.appendingPathComponent($0))
+        }
+        return try importImages(files, title: title, libraryRoot: libraryRoot, progress: progress)
+    }
+
+    private nonisolated static func importPDF(
+        _ file: StagedFile,
+        title: String,
+        libraryRoot: URL,
+        progress: (Int, Int) -> Void
+    ) throws -> BuiltComic {
+        let id = UUID()
+        let directory = stagingDirectory(near: file.url, id: id)
+        do {
+            guard let document = PDFDocument(url: file.url), !document.isLocked, document.pageCount > 0 else {
+                throw ImportFailure.corruptPDF
+            }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var stored: [StoredPage] = []
+            for index in 0..<document.pageCount {
+                try autoreleasepool {
+                    guard let page = document.page(at: index), let image = render(page),
+                        let data = image.jpegData(compressionQuality: 0.8)
+                    else { throw ImportFailure.corruptPDF }
+                    let name = PageList.storedPageFileName(index: index, originalName: "page.jpg")
+                    try data.write(to: directory.appendingPathComponent(name))
+                    stored.append(StoredPage(file: name, width: Int(image.size.width), height: Int(image.size.height)))
+                }
+                progress(index + 1, document.pageCount)
+            }
+            return try finish(
+                id: id, title: title, source: "pdf", pages: stored, directory: directory, libraryRoot: libraryRoot
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    /// White page, scaled so the longest side is `pdfPageLongSide` pixels.
+    private nonisolated static func render(_ page: PDFPage) -> UIImage? {
+        let box = page.bounds(for: .mediaBox)
+        let rotated = page.rotation % 180 != 0
+        let width = rotated ? box.height : box.width
+        let height = rotated ? box.width : box.height
+        guard width > 1, height > 1 else { return nil }
+        let scale = pdfPageLongSide / max(width, height)
+        let size = CGSize(width: (width * scale).rounded(), height: (height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let cg = context.cgContext
+            cg.translateBy(x: 0, y: size.height)
+            cg.scaleBy(x: scale, y: -scale)
+            page.draw(with: .mediaBox, to: cg)
+        }
     }
 
     private nonisolated static func importArchive(
@@ -122,7 +234,7 @@ enum ComicImporter {
         progress: (Int, Int) -> Void
     ) throws -> BuiltComic {
         let id = UUID()
-        let directory = LibraryFiles.directory(id: id, root: libraryRoot)
+        let directory = stagingDirectory(near: file.url, id: id)
         do {
             let entries = try ComicArchive.listPages(at: file.url)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -146,7 +258,9 @@ enum ComicImporter {
                 stored.append(StoredPage(file: name, width: size.width, height: size.height))
                 progress(index + 1, entries.count)
             }
-            return try finish(id: id, title: title, source: "cbz", pages: stored, directory: directory)
+            return try finish(
+                id: id, title: title, source: "cbz", pages: stored, directory: directory, libraryRoot: libraryRoot
+            )
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
@@ -160,8 +274,12 @@ enum ComicImporter {
         progress: (Int, Int) -> Void
     ) throws -> BuiltComic {
         let id = UUID()
-        let directory = LibraryFiles.directory(id: id, root: libraryRoot)
+        let directory = stagingDirectory(near: files.first?.url ?? libraryRoot, id: id)
         do {
+            let total = files.reduce(Int64(0)) { sum, file in
+                sum + Int64((try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            }
+            if total > maxImportBytes { throw ImportFailure.tooLarge }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             var stored: [StoredPage] = []
             for (index, file) in files.enumerated() {
@@ -174,7 +292,9 @@ enum ComicImporter {
                 stored.append(StoredPage(file: name, width: size.width, height: size.height))
                 progress(index + 1, files.count)
             }
-            return try finish(id: id, title: title, source: "images", pages: stored, directory: directory)
+            return try finish(
+                id: id, title: title, source: "images", pages: stored, directory: directory, libraryRoot: libraryRoot
+            )
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
@@ -186,14 +306,20 @@ enum ComicImporter {
         title: String,
         source: String,
         pages: [StoredPage],
-        directory: URL
+        directory: URL,
+        libraryRoot: URL
     ) throws -> BuiltComic {
         guard let first = pages.first, let firstURL = pageDestination(directory: directory, name: first.file) else {
             throw ComicArchiveError.noImages
         }
         let data = try ComicManifest(pages: pages).encode()
         try data.write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
-        let cover = PageDecoder.writeCover(from: firstURL, to: directory) ?? first.file
+        guard let cover = PageDecoder.writeCover(from: firstURL, to: directory) else {
+            throw ImportFailure.corruptImage(PageList.fileName(first.file))
+        }
+        // Last step: the comic appears in the library whole or not at all.
+        try FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: directory, to: LibraryFiles.directory(id: id, root: libraryRoot))
         let mode = ReadingMode.suggested(for: pages.map(\.pixelSize))
         return BuiltComic(
             id: id,
