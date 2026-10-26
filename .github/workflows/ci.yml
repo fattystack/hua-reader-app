@@ -127,7 +127,7 @@ jobs:
           xcodebuild build \
             -project App/Reader.xcodeproj \
             -scheme Reader \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -destination "generic/platform=iOS Simulator" \
             -clonedSourcePackagesDirPath "$PWD/SourcePackages" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -136,6 +136,11 @@ jobs:
       - name: Test
         run: |
           set -euo pipefail
+          if ! xcodebuild -project App/Reader.xcodeproj -scheme Reader -showdestinations 2>/dev/null | grep -q "${{ steps.sim.outputs.udid }}"; then
+            echo "xcodebuild cannot use an iPhone simulator."
+            echo "CoreSimulator on this Mac is older than the selected Xcode, and sudo xcodebuild -runFirstLaunch needs a password."
+            exit 1
+          fi
           xcodebuild test \
             -project App/Reader.xcodeproj \
             -scheme Reader \
