@@ -60,15 +60,28 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.tests
         GENERATE_INFOPLIST_FILE: YES
+  ReaderUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ReaderUITests
+    dependencies:
+      - target: Reader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Reader:
     build:
       targets:
         Reader: all
         ReaderTests: [test]
+        ReaderUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - ReaderTests
+        - ReaderUITests
