@@ -9,8 +9,9 @@
 #   no arbitrary shell, so text in a PR can't make it run commands or push code.
 # - PR title/body are never interpolated into the prompt or a shell step; Claude reads them as data.
 # - Third-party actions are pinned to commit SHAs; the checkout doesn't keep the token on disk.
-# Runs on the owner's Mac (~/actions-runner-manga-reader, launchd service): hosted minutes ran out. Keep the
-# repo private; the jobs only read the PR and call gh, they never build or run its code.
+# Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-manga-reader-review,
+# set up by scripts/setup-review-runner.sh) so reviews and merges never queue behind the Xcode CI runner, and
+# merging never waits for CI. Keep the repo private; the jobs only read the PR and call gh, they never build or run its code.
 name: Claude review
 
 on:
@@ -29,7 +30,7 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
-    runs-on: [self-hosted, manga-reader]
+    runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -111,7 +112,7 @@ jobs:
   # Label a PR `hold` to keep it open after approval.
   merge:
     needs: review
-    runs-on: [self-hosted, manga-reader]
+    runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 5
     permissions:
       contents: write
