@@ -10,8 +10,11 @@ final class ServerRecord {
     var urlString: String
     var username: String
     var createdAt: Date
+    /// "opds" or "komga". The default keeps stores created before this field loadable.
+    var kindRaw: String = "opds"
 
-    init(name: String, urlString: String, username: String) {
+    init(name: String, urlString: String, username: String, kind: ServerKind = .opds) {
+        self.kindRaw = kind.rawValue
         self.id = UUID()
         self.name = name
         self.urlString = urlString
@@ -20,6 +23,13 @@ final class ServerRecord {
     }
 
     var source: ServerSource { ServerSource(id: id, username: username, baseURL: URL(string: urlString)) }
+    var kind: ServerKind { ServerKind(rawValue: kindRaw) ?? .opds }
+}
+
+enum ServerKind: String, CaseIterable, Identifiable {
+    case opds, komga
+    var id: String { rawValue }
+    var title: String { self == .opds ? "OPDS" : "Komga" }
 }
 
 /// What a request needs to talk to a server. The password stays in the Keychain until a request is built.
@@ -92,6 +102,22 @@ enum ServerClient {
             let (data, response) = try await URLSession.shared.data(for: request(url, source: source))
             try check(response)
             return data
+        } catch let error as ServerError {
+            throw error
+        } catch {
+            throw ServerError.network(error.localizedDescription)
+        }
+    }
+
+    /// A request with a body (Komga read-progress PATCH).
+    static func send(_ url: URL, method: String, body: Data, source: ServerSource) async throws {
+        var request = request(url, source: source)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            try check(response)
         } catch let error as ServerError {
             throw error
         } catch {

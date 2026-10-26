@@ -36,16 +36,13 @@ struct BrowseView: View {
                 Section {
                     ForEach(servers) { server in
                         if let url = URL(string: server.urlString) {
-                            NavigationLink(value: OPDSLocation(source: server.source, url: url, title: server.name)) {
-                                Label {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(server.name)
-                                        Text(url.host ?? server.urlString)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                } icon: {
-                                    Image(systemName: "books.vertical")
+                            if server.kind == .komga {
+                                NavigationLink(value: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name)) {
+                                    serverLabel(server, url)
+                                }
+                            } else {
+                                NavigationLink(value: OPDSLocation(source: server.source, url: url, title: server.name)) {
+                                    serverLabel(server, url)
                                 }
                             }
                         }
@@ -60,20 +57,33 @@ struct BrowseView: View {
                     } label: {
                         Label("Add Server", systemImage: "plus")
                     }
-                    comingSoon("Komga", systemImage: "server.rack")
                     comingSoon("Kavita", systemImage: "server.rack")
                 } header: {
                     Text("Servers")
                 } footer: {
-                    Text("Reader only contacts OPDS catalogs you add. Komga and Kavita aren’t available yet.")
+                    Text("Reader only contacts the OPDS and Komga servers you add. Kavita isn’t available yet.")
                 }
             }
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
+            .komgaDestinations()
             .sheet(isPresented: $showAddServer) { AddServerView() }
             .sheet(isPresented: $showPaywall) { PaywallView() }
+        }
+    }
+
+    private func serverLabel(_ server: ServerRecord, _ url: URL) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(server.name)
+                Text(url.host ?? server.urlString)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: server.kind == .komga ? "server.rack" : "books.vertical")
         }
     }
 
