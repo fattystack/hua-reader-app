@@ -14,7 +14,6 @@ struct LibraryView: View {
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
     @State private var query = ""
-    @State private var openID: UUID?
     @State private var pendingDelete: ComicRecord?
     @State private var showCategories = false
     @State private var status: ReadingStatus?
@@ -81,7 +80,9 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, prompt: "Search your library")
             .toolbar { toolbar }
-            .modifier(ReaderCover(comicID: $openID))
+            .navigationDestination(for: UUID.self) { id in
+                if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
+            }
             .confirmationDialog(
                 "Delete from library?",
                 isPresented: Binding(
@@ -168,7 +169,7 @@ struct LibraryView: View {
     private func comicButton<Label: View>(
         _ comic: ComicRecord, @ViewBuilder label: () -> Label
     ) -> some View {
-        Button { openID = comic.id } label: { label() }
+        NavigationLink(value: comic.id) { label() }
             .buttonStyle(.plain)
             .contextMenu { comicMenu(comic) }
     }
@@ -285,7 +286,7 @@ private struct ComicCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
-            .accessibilityHint("Opens the reader")
+            .accessibilityHint("Opens details")
     }
 }
 
@@ -337,7 +338,7 @@ private struct ComicRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
-        .accessibilityHint("Opens the reader")
+        .accessibilityHint("Opens details")
     }
 }
 

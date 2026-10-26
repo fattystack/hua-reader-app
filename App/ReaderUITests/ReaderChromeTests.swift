@@ -7,6 +7,7 @@ final class ReaderChromeTests: ReaderUITestCase {
         let card = comicCard("Sample Manga")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
         let first = page(1, of: 8)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
