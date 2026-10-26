@@ -3,7 +3,7 @@ import XCTest
 @MainActor
 final class KavitaTests: ReaderUITestCase {
     func testAddBrowseReadAndSyncProgress() {
-        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-UITestPro", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
 
@@ -37,6 +37,11 @@ final class KavitaTests: ReaderUITestCase {
         app.buttons["Close"].tap()
 
         // Reopening starts on the progress the fixture recorded.
+        app.buttons["Read"].tap()
+        XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 15))
+
+        // Opening and closing without turning a page must not post progress (the fixture resets on a repeat save).
+        app.buttons["Close"].tap()
         app.buttons["Read"].tap()
         XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 15))
     }

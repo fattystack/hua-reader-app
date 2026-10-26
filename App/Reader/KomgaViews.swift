@@ -37,7 +37,8 @@ extension View {
     }
 }
 
-private func komgaGet<T: Decodable>(_ url: URL, source: ServerSource) async throws -> T {
+private func komgaGet<T: Decodable>(_ url: URL?, source: ServerSource) async throws -> T {
+    guard let url else { throw ServerError.network("The server sent an invalid link.") }
     let data = try await ServerClient.data(url, source: source)
     do {
         return try JSONDecoder().decode(T.self, from: data)
@@ -47,7 +48,7 @@ private func komgaGet<T: Decodable>(_ url: URL, source: ServerSource) async thro
 }
 
 private struct KomgaRow: View {
-    let thumbnail: URL
+    let thumbnail: URL?
     let source: ServerSource
     let title: String
     let subtitle: String
@@ -107,7 +108,7 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
     let title: String
     let source: ServerSource
     var reload = 0
-    let url: (Int) -> URL
+    let url: (Int) -> URL?
     @ViewBuilder let row: (Item) -> Row
 
     @State private var items: [Item] = []
@@ -180,11 +181,12 @@ private struct KomgaBooksView: View {
         }
         .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
             RemoteReaderView(
-                cache: "komga/\($0.id)", count: $0.media.pagesCount, start: $0.startIndex, source: server.source,
+                cache: server.api.cacheKey(book: $0.id).map { "komga/" + $0 }, count: $0.media.pagesCount, start: $0.startIndex, source: server.source,
                 pageURL: { [api = server.api, id = $0.id] in api.page(book: id, number: $0 + 1) },
                 save: { [api = server.api, id = $0.id, count = $0.media.pagesCount, source = server.source] index in
+                    guard let url = api.readProgress(book: id) else { return }
                     try await ServerClient.send(
-                        api.readProgress(book: id), method: "PATCH",
+                        url, method: "PATCH",
                         body: KomgaAPI.progressBody(index: index, count: count), source: source
                     )
                 }
@@ -195,12 +197,13 @@ private struct KomgaBooksView: View {
 
 /// Streams the pages of a server book into the caches folder, opens at `start` and reports page turns through `save`.
 struct RemoteReaderView: View {
-    let cache: String
+    /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
+    let cache: String?
     let count: Int
     let start: Int
     let source: ServerSource
     /// URL of a 0-based page.
-    let pageURL: (Int) -> URL
+    let pageURL: (Int) -> URL?
     let save: (Int) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
@@ -209,6 +212,7 @@ struct RemoteReaderView: View {
     @State private var sent = -1
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
+    @State private var downloadError: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -219,13 +223,21 @@ struct RemoteReaderView: View {
                         .accessibilityLabel("Opening book")
                 } else {
                     PagedReader(
-                        urls: urls, rtl: false,
+                        urls: urls, rtl: false, perSlot: 1,
                         maxPixel: min(8192, max(geo.size.width, geo.size.height) * displayScale * 4),
-                        page: $page, onCenterTap: {}
+                        background: .black, page: $page, onCenterTap: {}
                     )
                     .ignoresSafeArea()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Page \(page + 1) of \(urls.count)")
+                }
+                if let downloadError {
+                    VStack(spacing: 8) {
+                        Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
+                        Button("Retry") { self.downloadError = nil; Task { await open() } }.buttonStyle(.borderedProminent)
+                    }
+                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
                 Button { close() } label: {
                     Image(systemName: "xmark").font(.body.weight(.semibold)).padding(12)
@@ -247,6 +259,10 @@ struct RemoteReaderView: View {
     // and the folder is left to the system to purge. Fetch in parallel and re-trigger loads if that bites.
     private func open() async {
         guard count > 0 else { return dismiss() }
+        guard let cache else {
+            errorMessage = "The server sent an invalid book."
+            return
+        }
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(cache, isDirectory: true)
         let files = (1...count).map { folder.appendingPathComponent(String(format: "%05d", $0)) }
@@ -256,16 +272,18 @@ struct RemoteReaderView: View {
             for step in 0..<count {
                 let index = (first + step) % count
                 if !FileManager.default.fileExists(atPath: files[index].path) {
-                    let data = try await ServerClient.data(pageURL(index), source: source)
+                    guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
+                    let data = try await ServerClient.data(url, source: source)
                     try data.write(to: files[index], options: .atomic)
                 }
                 if step == min(2, count - 1) {
                     page = first
+                    sent = first
                     urls = files
                 }
             }
         } catch {
-            if urls.isEmpty { errorMessage = error.localizedDescription }
+            if urls.isEmpty { errorMessage = error.localizedDescription } else { downloadError = "Couldn't download more pages. \(error.localizedDescription)" }
         }
     }
 
@@ -280,12 +298,10 @@ struct RemoteReaderView: View {
     private func push() async {
         guard !urls.isEmpty, page != sent else { return }
         let index = page
-        sent = index
         do {
             try await save(index)
-        } catch {
-            sent = -1
-        }
+            sent = index
+        } catch {}
     }
 
     private func close() {

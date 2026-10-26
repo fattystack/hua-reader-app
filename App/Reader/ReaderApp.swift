@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct ReaderApp: App {
     private let container: ModelContainer
+    @State private var pro = ProStore()
 
     init() {
         container = Self.makeContainer()
@@ -16,6 +17,7 @@ struct ReaderApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                .environment(pro)
         }
         .modelContainer(container)
     }

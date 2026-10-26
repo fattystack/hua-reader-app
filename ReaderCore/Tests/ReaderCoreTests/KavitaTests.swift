@@ -43,4 +43,11 @@ final class KavitaTests: XCTestCase {
         XCTAssertEqual(KavitaIDs(streamURL: stream.url), KavitaIDs(libraryId: 1, seriesId: 2, volumeId: 3, chapterId: 4))
         XCTAssertTrue(feed.entries[0].acquisitions.isEmpty)
     }
+
+    func testCacheKeyIsPerServerAndPathSafe() throws {
+        let a = KavitaAPI(base: URL(string: "https://a.test")!), b = KavitaAPI(base: URL(string: "https://b.test")!)
+        XCTAssertNotEqual(a.cacheKey(chapter: 4), b.cacheKey(chapter: 4))
+        XCTAssertEqual(a.cacheKey(chapter: 4)?.count, 64)
+        XCTAssertNil(KavitaIDs(streamURL: URL(string: "https://a.test/image?libraryId=1&seriesId=2&volumeId=3&chapterId=../x")!))
+    }
 }

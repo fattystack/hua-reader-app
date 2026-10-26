@@ -6,7 +6,9 @@ struct BrowseView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
+    @Environment(ProStore.self) private var pro
     @State private var showAddServer = false
+    @State private var showPaywall = false
 
     var body: some View {
         NavigationStack {
@@ -55,7 +57,11 @@ struct BrowseView: View {
                     }
                     .onDelete(perform: delete)
                     Button {
-                        showAddServer = true
+                        if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
+                            showAddServer = true
+                        } else {
+                            showPaywall = true
+                        }
                     } label: {
                         Label("Add Server", systemImage: "plus")
                     }
@@ -71,6 +77,7 @@ struct BrowseView: View {
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .komgaDestinations()
             .sheet(isPresented: $showAddServer) { AddServerView() }
+            .sheet(isPresented: $showPaywall) { PaywallView() }
         }
     }
 

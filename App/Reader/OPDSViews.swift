@@ -176,7 +176,8 @@ struct OPDSBookView: View {
     @State private var errorMessage: String?
 
     private var acquisition: OPDSAcquisition? {
-        book.entry.acquisitions.first { $0.kind == .archive } ?? book.entry.acquisitions.first { $0.kind == .image }
+        book.entry.acquisitions.first { $0.kind == .archive } ?? book.entry.acquisitions.first { $0.kind == .pdf }
+            ?? book.entry.acquisitions.first { $0.kind == .image }
     }
 
     private var unsupportedReason: String {
@@ -240,7 +241,7 @@ struct OPDSBookView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(
-                cache: "kavita/\(item.ids.chapterId)", count: item.stream.count, start: item.start, source: book.source,
+                cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 }, count: item.stream.count, start: item.start, source: book.source,
                 pageURL: { item.stream.page($0) },
                 save: { try await item.session.save(item.ids, index: $0) }
             )

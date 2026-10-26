@@ -24,8 +24,10 @@ final class ServerRecord {
     }
 
     var source: ServerSource {
-        let base = URL(string: urlString)
-        return ServerSource(id: id, username: username, baseURL: base, kavita: kind == .kavita ? base.map(KavitaAPI.init) : nil)
+        ServerSource(
+            id: id, username: username, baseURL: URL(string: urlString),
+            kavita: kind == .kavita ? URL(string: urlString).map(KavitaAPI.init) : nil
+        )
     }
     var kind: ServerKind { ServerKind(rawValue: kindRaw) ?? .opds }
 }

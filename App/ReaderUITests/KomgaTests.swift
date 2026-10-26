@@ -38,4 +38,26 @@ final class KomgaTests: ReaderUITestCase {
         app.buttons["Close"].tap()
         XCTAssertTrue(book("Fixture Volume 1, Page 2 of 3").waitForExistence(timeout: 10))
     }
+
+    func testOpeningAndClosingAReadBookKeepsItRead() {
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        tab("Browse").tap()
+        app.buttons["Fixture Komga, komga.test"].tap()
+        app.buttons["Fixture Manga"].tap()
+        let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Another Series'")).firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 10))
+        series.tap()
+
+        let read = app.buttons["Other Volume 1, Read"]
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        app.buttons["Close"].tap()
+        // A stray PATCH would have stored {page: 1, completed: false} and the row would read "Page 1 of 3".
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Other Volume 1, Page 1 of 3"].exists)
+    }
 }

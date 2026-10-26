@@ -29,7 +29,7 @@ extension ComicArchiveError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreadable:
-            "Not a ZIP/CBZ file (no central directory found)."
+            "The file is corrupt or isn't a valid ZIP/CBZ."
         case .noImages:
             "No images found in this archive."
         case .missingEntry(let path):
@@ -37,9 +37,9 @@ extension ComicArchiveError: LocalizedError {
         case .extractionFailed(let path):
             "Couldn't read \(path)."
         case .pageTooLarge(let path):
-            "\(path) is too large to import."
+            "A page (\(PageList.fileName(path))) is too large to import."
         case .archiveTooLarge:
-            "This archive is too large to import."
+            "This archive is too large to import (2 GB limit)."
         }
     }
 }

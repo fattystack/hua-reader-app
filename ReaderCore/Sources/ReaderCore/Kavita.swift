@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The ids Kavita's reader API wants, read from the query of an OPDS page-streaming link.
@@ -38,6 +39,11 @@ public struct KavitaAPI: Hashable, Sendable {
         root.query = nil
         root.fragment = nil
         return root.url.map { (KavitaAPI(base: $0), parts[at + 1]) }
+    }
+
+    /// A folder name for a chapter's page cache, unique per server (ids are ints, so never path-unsafe).
+    public func cacheKey(chapter: Int) -> String? {
+        SHA256.hash(data: Data("\(base.absoluteString)\n\(chapter)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private func url(_ path: String, _ query: [String: String] = [:]) -> URL {

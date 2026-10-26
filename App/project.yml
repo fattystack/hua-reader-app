@@ -82,8 +82,10 @@ schemes:
         ReaderUITests: [test]
     run:
       config: Debug
+      storeKitConfiguration: Reader.storekit
     test:
       config: Debug
+      storeKitConfiguration: Reader.storekit
       targets:
         - ReaderTests
         - ReaderUITests
