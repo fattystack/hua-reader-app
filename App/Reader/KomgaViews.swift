@@ -271,7 +271,7 @@ private struct KomgaBooksView: View {
             while true {
                 let result: KomgaPage<KomgaBook> = try await komgaGet(route.server.api.books(series: route.series.id, page: page), source: route.server.source)
                 all += result.content
-                if result.last { break }
+                if result.last || result.content.isEmpty { break }
                 page += 1
             }
             books = all
