@@ -71,7 +71,9 @@ final class WatchedFolderController {
         let seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
         let new = WatchedFolder.newFiles(files.map(\.file), seen: seen)
         guard !new.isEmpty else { return }
-        UserDefaults.standard.set(Array(seen.union(new.map(\.key))), forKey: Self.seenKey)
+        // Keep only keys still in the folder so the set doesn't grow forever.
+        let present = Set(files.map(\.file.key))
+        UserDefaults.standard.set(Array(seen.intersection(present).union(new.map(\.key))), forKey: Self.seenKey)
         let tokens = new.map { SecurityScope(url.appendingPathComponent($0.name)) }
         await importer.importFiles(tokens, context: context)
     }
