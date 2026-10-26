@@ -86,7 +86,8 @@ struct BackupSection: View {
                     BackupComic(
                         id: $0.id.uuidString, title: $0.title, pageCount: $0.pageCount, coverFileName: $0.coverFileName,
                         sourceRaw: $0.sourceRaw, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt, lastPage: $0.lastPage,
-                        modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString
+                        modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString,
+                        bookmarks: $0.bookmarks
                     )
                 },
                 settings: BackupSettings(
@@ -154,6 +155,7 @@ struct BackupSection: View {
             case .updateProgress:
                 found?.lastPage = comic.lastPage
                 found?.lastReadAt = comic.lastReadAt
+                found?.bookmarks = comic.bookmarks ?? found?.bookmarks ?? []
                 updated += 1
             case .create:
                 let record = ComicRecord(
@@ -162,6 +164,7 @@ struct BackupSection: View {
                 )
                 record.lastReadAt = comic.lastReadAt
                 record.lastPage = comic.lastPage
+                record.bookmarks = comic.bookmarks ?? []
                 if let categoryID = comic.categoryID {
                     if categories[categoryID] == nil, let source = incomingCategories[categoryID], let uuid = UUID(uuidString: source.id) {
                         let category = CategoryRecord(name: source.name)

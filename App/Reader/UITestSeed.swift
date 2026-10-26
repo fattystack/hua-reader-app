@@ -57,6 +57,7 @@ enum UITestSeed {
                         comic.lastPage = [3, sample.pages - 1, 1][slot]
                         comic.lastReadAt = days[slot].addingTimeInterval(slot == 0 ? 300 : 12 * 3600)
                     }
+                    if arguments.contains("-UITestSeries"), index == 0 { comic.seriesName = "Ashen Tide" }
                     context.insert(comic)
                 }
             }

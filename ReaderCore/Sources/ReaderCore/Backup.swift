@@ -12,11 +12,15 @@ public struct BackupComic: Codable, Equatable, Sendable {
     public var lastPage: Int
     public var modeRaw: String
     public var categoryID: String?
+    /// Optional so backups written before bookmarks existed still decode.
+    public var bookmarks: [Int]?
 
     public init(
         id: String, title: String, pageCount: Int, coverFileName: String, sourceRaw: String,
-        addedAt: Date, lastReadAt: Date?, lastPage: Int, modeRaw: String, categoryID: String?
+        addedAt: Date, lastReadAt: Date?, lastPage: Int, modeRaw: String, categoryID: String?,
+        bookmarks: [Int]? = nil
     ) {
+        self.bookmarks = bookmarks
         self.id = id
         self.title = title
         self.pageCount = pageCount
@@ -112,7 +116,8 @@ public struct Backup: Codable, Equatable, Sendable {
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
         for i in comics.indices {
             guard let id = Self.canonicalID(comics[i].id), Self.isSafeFileName(comics[i].coverFileName),
-                  comics[i].pageCount >= 0, comics[i].lastPage >= 0 else { throw BackupError.invalid }
+                  comics[i].pageCount >= 0, comics[i].lastPage >= 0,
+                  (comics[i].bookmarks ?? []).allSatisfy({ $0 >= 0 }) else { throw BackupError.invalid }
             comics[i].id = id
             comics[i].categoryID = comics[i].categoryID.map { Self.canonicalID($0) ?? $0 }
         }
