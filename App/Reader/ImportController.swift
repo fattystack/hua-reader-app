@@ -144,9 +144,16 @@ final class ImportController {
         }
         try? context.save()
 
+        guard !batch.comics.isEmpty else {
+            if !batch.errors.isEmpty {
+                alertTitle = "Couldn't import"
+                let body = batch.errors.joined(separator: "\n")
+                alertMessage = body.count > 1_200 ? String(body.prefix(1_200)) + "…" : body
+            }
+            return false
+        }
         guard !batch.errors.isEmpty else { return true }
-        let imported = batch.comics.count
-        alertTitle = imported > 0 ? "Imported \(imported), some files were skipped" : "Couldn't import"
+        alertTitle = "Imported \(batch.comics.count), some files were skipped"
         let body = batch.errors.joined(separator: "\n")
         alertMessage = body.count > 1_200 ? String(body.prefix(1_200)) + "…" : body
         return true

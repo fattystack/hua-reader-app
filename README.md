@@ -37,12 +37,13 @@ That command is meant to pass on Linux and on macOS.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pull requests, on `macos-latest`:
+`.github/workflows/ci.yml` runs on push, and on pull requests from this repository whose author is an owner, member, or collaborator. Fork pull requests do not run it. The job uses `runs-on: [self-hosted, manga-reader]`, the same labels as the Claude review workflow, so it is picked up by `Erics-MacBook-Pro-manga-reader` and does not use a paid GitHub-hosted runner.
 
-1. `swift test --package-path ReaderCore`
-2. `xcodegen generate` (if you are looking at a checkout that already contains `App/Reader.xcodeproj`, CI generates it again from `App/project.yml`)
-3. `xcodebuild build` and `xcodebuild test` for an available iPhone simulator, with code signing disabled
+1. Choose the newest Xcode installed under `/Applications`.
+2. `swift test --package-path ReaderCore`
+3. Install XcodeGen only when `xcodegen` is not already on the machine, then `xcodegen generate --spec App/project.yml`
+4. `xcodebuild build` and `xcodebuild test` for an available iPhone simulator, with code signing disabled
 
-Swift Package Manager downloads are cached. A newer run on the same branch cancels the older one.
+Swift Package Manager downloads are cached. A newer run on the same ref cancels the older one.
 
-The separate Claude review workflow is unchanged. It reviews pull requests and can merge them after approval. It does not build the app.
+Claude review is a separate workflow. The one-line change that lets the Cursor bot trigger it is in its own pull request. That workflow reviews pull requests and can merge them after approval. It does not build the app.

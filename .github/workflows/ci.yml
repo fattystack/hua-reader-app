@@ -1,11 +1,8 @@
-# Paused until GitHub Actions billing is fixed (a payment failed or the spending
-# limit was hit). The macOS job cannot start, so this workflow no longer runs on
-# every pull request. Restore the push and pull_request triggers after billing
-# works again.
 name: CI
 
 on:
-  workflow_dispatch:
+  push:
+  pull_request:
 
 permissions:
   contents: read
@@ -17,12 +14,37 @@ concurrency:
 jobs:
   ios:
     name: ReaderCore and iOS
-    runs-on: macos-latest
+    if: >-
+      github.event_name == 'push' ||
+      (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+      )
+    runs-on: [self-hosted, manga-reader]
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          developer=$(python3 -c '
+          import glob, os, subprocess, sys
+          apps = [path for path in glob.glob("/Applications/Xcode*.app") if os.path.isdir(path)]
+          def version(app):
+              binary = os.path.join(app, "Contents/Developer/usr/bin/xcodebuild")
+              out = subprocess.check_output([binary, "-version"], text=True)
+              numbers = out.splitlines()[0].split()[-1].split(".")
+              return tuple(int(part) if part.isdigit() else 0 for part in numbers)
+          if not apps:
+              sys.exit("No Xcode is installed in /Applications")
+          app = max(apps, key=version)
+          print(os.path.join(app, "Contents/Developer"))
+          ')
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+          "$developer/usr/bin/xcodebuild" -version
 
       - name: Cache Swift packages
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -40,7 +62,9 @@ jobs:
 
       - name: Generate Xcode project
         run: |
-          brew install xcodegen
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v xcodegen || brew install xcodegen
           xcodegen generate --spec App/project.yml
 
       - name: Select an iPhone simulator

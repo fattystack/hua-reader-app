@@ -25,12 +25,10 @@ final class ArchiveTests: XCTestCase {
 
             let destination = archiveURL.deletingLastPathComponent().appendingPathComponent("out-\(method.rawValue).jpg")
             let first = try XCTUnwrap(pages.first { $0.path == "My Comic/page1.jpg" })
-            try ComicArchive.extract(page: first, from: archiveURL, to: destination)
-            XCTAssertEqual(ImageHeader.pixelSize(at: destination), PixelSize(width: 1, height: 1))
-
             let escaped = try XCTUnwrap(pages.first { $0.path == "../../escaped.png" })
             let safe = archiveURL.deletingLastPathComponent().appendingPathComponent("safe.png")
-            try ComicArchive.extract(page: escaped, from: archiveURL, to: safe)
+            try ComicArchive.extract(pages: [first, escaped], from: archiveURL, to: [destination, safe])
+            XCTAssertEqual(ImageHeader.pixelSize(at: destination), PixelSize(width: 1, height: 1))
             XCTAssertTrue(FileManager.default.fileExists(atPath: safe.path))
             let outside = archiveURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("escaped.png")
             XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path))
@@ -43,6 +41,26 @@ final class ArchiveTests: XCTestCase {
         XCTAssertThrowsError(try ComicArchive.listPages(at: url)) { error in
             XCTAssertEqual(error as? ComicArchiveError, .noImages)
         }
+    }
+
+    func testPageUncompressedCap() throws {
+        let url = try makeArchive(entries: [("a.png", fakePNG(width: 8, height: 8))], method: .none)
+        XCTAssertThrowsError(try ComicArchive.listPages(at: url, maxPageBytes: 10, maxTotalBytes: 10_000)) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .pageTooLarge("a.png"))
+        }
+        XCTAssertEqual(ComicArchive.maxUncompressedPageBytes, 200 * 1024 * 1024)
+    }
+
+    func testTotalUncompressedCap() throws {
+        let png = fakePNG(width: 8, height: 8)
+        let url = try makeArchive(
+            entries: [("a.png", png), ("b.png", png)],
+            method: .none
+        )
+        XCTAssertThrowsError(try ComicArchive.listPages(at: url, maxPageBytes: 100, maxTotalBytes: 30)) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .archiveTooLarge)
+        }
+        XCTAssertEqual(ComicArchive.maxUncompressedArchiveBytes, 2 * 1024 * 1024 * 1024)
     }
 
     func testNonZipIsRejected() throws {

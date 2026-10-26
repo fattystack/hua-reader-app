@@ -126,15 +126,23 @@ enum ComicImporter {
         do {
             let entries = try ComicArchive.listPages(at: file.url)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var stored: [StoredPage] = []
-            stored.reserveCapacity(entries.count)
+            var names: [String] = []
+            var destinations: [URL] = []
+            names.reserveCapacity(entries.count)
+            destinations.reserveCapacity(entries.count)
             for (index, entry) in entries.enumerated() {
                 let name = PageList.storedPageFileName(index: index, originalName: entry.path)
                 guard let destination = pageDestination(directory: directory, name: name) else {
                     throw ComicArchiveError.extractionFailed(entry.path)
                 }
-                try ComicArchive.extract(page: entry, from: file.url, to: destination)
-                let size = measured(destination)
+                names.append(name)
+                destinations.append(destination)
+            }
+            try ComicArchive.extract(pages: entries, from: file.url, to: destinations)
+            var stored: [StoredPage] = []
+            stored.reserveCapacity(entries.count)
+            for (index, name) in names.enumerated() {
+                let size = measured(destinations[index])
                 stored.append(StoredPage(file: name, width: size.width, height: size.height))
                 progress(index + 1, entries.count)
             }
