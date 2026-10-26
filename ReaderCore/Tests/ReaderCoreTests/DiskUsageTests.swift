@@ -14,6 +14,16 @@ final class DiskUsageTests: XCTestCase {
         XCTAssertEqual(DiskUsage.bytes(at: dir.appendingPathComponent("nope")), 0)
     }
 
+    func testWalkStopsOnceLimitIsPassed() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for index in 0..<20 { try Data(count: 8192).write(to: dir.appendingPathComponent("f\(index)")) }
+        let capped = DiskUsage.bytes(at: dir, stoppingAbove: 10_000)
+        XCTAssertGreaterThan(capped, 10_000)
+        XCTAssertLessThan(capped, DiskUsage.bytes(at: dir))
+    }
+
     func testDefaultReadingModePreference() {
         let tall = [PixelSize(width: 100, height: 1000)]
         XCTAssertEqual(ReadingMode.forNewImport(preference: nil, pages: tall), .vertical)

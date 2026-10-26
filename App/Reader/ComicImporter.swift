@@ -37,12 +37,14 @@ enum ImportFailure: LocalizedError {
     case copyFailed(String)
     case tooLarge
     case corruptPDF
+    case noImagesInFolder
     case corruptImage(String)
 
     var errorDescription: String? {
         switch self {
         case .copyFailed(let name): "Couldn't copy \(name)."
         case .tooLarge: "Too large to import (2 GB limit)."
+        case .noImagesInFolder: "No images found in this folder."
         case .corruptPDF: "The PDF is corrupt, password protected, or has no pages."
         case .corruptImage(let name): "\(name) is corrupt or isn't a readable image."
         }
@@ -70,13 +72,20 @@ enum ComicImporter {
             let ext = isFolder ? "" : sanitizedExtension(originalName)
             let storedName = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
             let destination = inbox.appendingPathComponent(storedName)
-            if let size = values?.fileSize, Int64(size) > maxImportBytes {
+            let size = isFolder ? DiskUsage.bytes(at: url, stoppingAbove: maxImportBytes) : Int64(values?.fileSize ?? 0)
+            if size > maxImportBytes {
                 let message = "\(originalName): \(ImportFailure.tooLarge.localizedDescription)"
                 staged.append(StagedFile(originalName: originalName, url: destination, rejection: message))
                 continue
             }
-            try copyIntoInbox(from: url, to: destination, inbox: inbox, displayName: originalName)
-            staged.append(StagedFile(originalName: originalName, url: destination, isFolder: isFolder))
+            do {
+                try copyIntoInbox(from: url, to: destination, inbox: inbox, displayName: originalName)
+                staged.append(StagedFile(originalName: originalName, url: destination, isFolder: isFolder))
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                let message = "\(originalName): \(error.localizedDescription)"
+                staged.append(StagedFile(originalName: originalName, url: destination, rejection: message))
+            }
         }
         return staged
     }
@@ -169,6 +178,7 @@ enum ComicImporter {
         let files = PageList.orderedPagePaths(relative).map {
             StagedFile(originalName: $0, url: root.appendingPathComponent($0))
         }
+        if files.isEmpty { throw ImportFailure.noImagesInFolder }
         return try importImages(files, title: title, libraryRoot: libraryRoot, progress: progress)
     }
 
@@ -208,7 +218,7 @@ enum ComicImporter {
 
     /// White page, scaled so the longest side is `pdfPageLongSide` pixels.
     private nonisolated static func render(_ page: PDFPage) -> UIImage? {
-        let box = page.bounds(for: .mediaBox)
+        let box = page.bounds(for: .cropBox)
         let rotated = page.rotation % 180 != 0
         let width = rotated ? box.height : box.width
         let height = rotated ? box.width : box.height
@@ -223,7 +233,7 @@ enum ComicImporter {
             let cg = context.cgContext
             cg.translateBy(x: 0, y: size.height)
             cg.scaleBy(x: scale, y: -scale)
-            page.draw(with: .mediaBox, to: cg)
+            page.draw(with: .cropBox, to: cg)
         }
     }
 

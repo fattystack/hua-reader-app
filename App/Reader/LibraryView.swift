@@ -10,6 +10,9 @@ struct LibraryView: View {
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
+    @AppStorage("libraryGrid") private var isGrid = true
+    @AppStorage("libraryUnreadOnly") private var unreadOnly = false
+    @AppStorage("librarySource") private var sourceRaw = ""
     @State private var query = ""
     @State private var openID: UUID?
     @State private var pendingDelete: ComicRecord?
@@ -25,7 +28,9 @@ struct LibraryView: View {
             comics.map { $0.libraryItem() },
             filter: activeFilter,
             sort: sort,
-            query: query
+            query: query,
+            unreadOnly: unreadOnly,
+            source: sourceRaw.isEmpty ? nil : sourceRaw
         ).compactMap { byID[$0.id] }
     }
 
@@ -40,36 +45,43 @@ struct LibraryView: View {
         [GridItem(.adaptive(minimum: 148, maximum: 220), spacing: 16)]
     }
 
+    private var sources: [String] { Set(comics.map(\.sourceRaw)).sorted() }
+
+    private func unreadCount(_ filter: (ComicRecord) -> Bool) -> Int {
+        comics.filter { filter($0) && $0.libraryItem().isUnread }.count
+    }
+
     var body: some View {
-        NavigationStack {
+        let visible = visible
+        return NavigationStack {
             Group {
                 if comics.isEmpty {
                     emptyLibrary
                 } else if visible.isEmpty {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView(
-                            "No comics in this category",
+                            "No matching comics",
                             systemImage: "folder",
-                            description: Text("Choose another category, or import a comic.")
+                            description: Text("Change the category or filters, or import a comic.")
                         )
                     } else {
                         ContentUnavailableView.search(text: query)
                     }
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 20) {
-                            ForEach(visible) { comic in
-                                Button {
-                                    openID = comic.id
-                                } label: {
-                                    ComicCard(comic: comic)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu { comicMenu(comic) }
+                        if isGrid {
+                            LazyVGrid(columns: columns, spacing: 20) {
+                                ForEach(visible) { comic in comicButton(comic) { ComicCard(comic: comic) } }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 24)
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(visible) { comic in comicButton(comic) { ComicRow(comic: comic) } }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 24)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
                     }
                 }
             }
@@ -103,6 +115,14 @@ struct LibraryView: View {
         }
     }
 
+    private func comicButton<Label: View>(
+        _ comic: ComicRecord, @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button { openID = comic.id } label: { label() }
+            .buttonStyle(.plain)
+            .contextMenu { comicMenu(comic) }
+    }
+
     private var emptyLibrary: some View {
         ContentUnavailableView {
             Label("Your library is empty", systemImage: "books.vertical")
@@ -120,16 +140,33 @@ struct LibraryView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Picker("Category", selection: $filterRaw) {
-                Text("All").tag(CategoryFilter.all.storageKey)
-                Text("Uncategorized").tag(CategoryFilter.uncategorized.storageKey)
+                Text("All (\(unreadCount { _ in true }))").tag(CategoryFilter.all.storageKey)
+                Text("Uncategorized (\(unreadCount { $0.category == nil }))").tag(CategoryFilter.uncategorized.storageKey)
                 ForEach(categories) { category in
-                    Text(category.name).tag(CategoryFilter.category(category.id.uuidString).storageKey)
+                    Text("\(category.name) (\(unreadCount { $0.category?.id == category.id }))").tag(CategoryFilter.category(category.id.uuidString).storageKey)
                 }
             }
             .accessibilityLabel("Filter by category")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Toggle("Unread only", systemImage: "circle.fill", isOn: $unreadOnly)
+                Picker("Source", selection: $sourceRaw) {
+                    Text("All sources").tag("")
+                    ForEach(sources, id: \.self) { Text(sourceTitle($0)).tag($0) }
+                }
+            } label: {
+                Image(systemName: unreadOnly || !sourceRaw.isEmpty
+                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            }
+            .accessibilityLabel("Filter")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("View as", selection: $isGrid) {
+                    Label("Grid", systemImage: "square.grid.2x2").tag(true)
+                    Label("List", systemImage: "list.bullet").tag(false)
+                }
                 Picker("Sort by", selection: $sortRaw) {
                     ForEach(LibrarySort.allCases) { item in
                         Text(item.label).tag(item.rawValue)
@@ -206,6 +243,7 @@ private struct ComicCard: View {
                         .frame(height: 4)
                     }
                 }
+                .overlay(alignment: .topTrailing) { UnreadBadge(comic: comic).padding(6) }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text(comic.title)
                 .font(.subheadline.weight(.semibold))
@@ -217,6 +255,58 @@ private struct ComicCard: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
+        .accessibilityHint("Opens the reader")
+    }
+}
+
+/// Pages left on a started comic, a dot on a new one, nothing once finished.
+private struct UnreadBadge: View {
+    let comic: ComicRecord
+
+    var body: some View {
+        let left = comic.libraryItem().pagesLeft
+        if left > 0 && comic.lastReadAt == nil {
+            Circle().fill(Color.accentColor).frame(width: 10, height: 10).accessibilityHidden(true)
+        } else if left > 0 {
+            Text("\(left)")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.accentColor, in: Capsule())
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// "CBZ", "ZIP", "Images".
+private func sourceTitle(_ raw: String) -> String {
+    raw == "images" ? "Images" : raw.uppercased()
+}
+
+private struct ComicRow: View {
+    let comic: ComicRecord
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Color.clear
+                .frame(width: 48, height: 72)
+                .overlay { FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240) }
+                .overlay(alignment: .topTrailing) { UnreadBadge(comic: comic).padding(3) }
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(comic.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text("\(comic.progress.label) · \(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages") · \(sourceTitle(comic.sourceRaw))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
         .accessibilityHint("Opens the reader")
