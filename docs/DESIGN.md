@@ -3,6 +3,9 @@
 Owner: Eric Qiu · Author: SaaS CEO · Status: v1, Oct 25, 2026
 Working name: **[App name]** (final name is Eric's call)
 
+The official editable copy is the Google Doc: https://docs.google.com/document/d/16C4KukKTOVPcVw3jZsZBOTdrOs8f5KWh61UfTNuNVpY/edit
+This repo copy mirrors it for engineering.
+
 ## 1. Goal
 Ship a native iPhone/iPad manga and comic reader with Mihon-level features and real Apple polish, then charge for a Pro tier. The MVP is "done" when every item in section 4 meets its acceptance check, the app is on TestFlight, and it is ready for App Store submission.
 
@@ -21,7 +24,7 @@ Ship a native iPhone/iPad manga and comic reader with Mihon-level features and r
 ## 4. MVP scope (must-haves with acceptance checks)
 | # | Feature | Status | Done when |
 |---|---------|--------|-----------|
-| 1 | **Import local files** (CBZ, ZIP, CBR, PDF, image folders) via Files, Share sheet, and drag and drop on iPad | In progress | Opening any supported file adds it to the Library with a cover. Corrupt or oversized files show a clear error and are never half-imported. |
+| 1 | **Import local files** (CBZ, ZIP, PDF, image folders) via Files, Share sheet, and drag and drop on iPad. PDF uses PDFKit. CBR is not in this row. | In progress | Opening a CBZ, ZIP, PDF, or image folder adds it to the Library with a cover. PDF pages are rendered with PDFKit. Corrupt or oversized files show a clear error and are never half-imported. CBR is not required. |
 | 2 | **iCloud Drive / Files folders** as a watched source | Not started | A user picks a folder once, and new files there appear in the Library automatically. |
 | 3 | **Reader** with left-to-right, right-to-left, vertical, and webtoon (continuous scroll) modes, plus a per-series default | In progress | Each page opens in under 300 ms on an iPhone 12. Pinch and double-tap zoom work, scrolling holds 60 fps, the next 3 pages are preloaded, and the mode is remembered per series. |
 | 4 | **Reader controls**: tap zones, page slider, brightness, background colour, keep-screen-on, and spreads on iPad | In progress | All controls are reachable in one tap from the reader overlay. |
@@ -41,7 +44,7 @@ Ship a native iPhone/iPad manga and comic reader with Mihon-level features and r
 Status is what the `swift-app` code does, not whether the "Done when" check has been measured. **Done** would mean that row is in the app. **In progress** means part of the row is in the app, or the work is on another branch. **Not started** means this tree does not have it. Rows 6–8 are in progress on branch `week2-servers`. On `swift-app`, Browse only lists OPDS, Komga, and Kavita as "Coming soon."
 
 ## 5. Out of scope for MVP
-Web scrapers and extensions, Android, social features and comments, translation and OCR, a content store, tracker sync (AniList/MAL; candidate for v1.1), a Mac app (an iPad build may run on Apple Silicon Macs), and custom themes beyond light, dark, and true black.
+Web scrapers and extensions, Android, CBR/RAR (v1.1, because RAR extraction libraries have licensing restrictions), social features and comments, translation and OCR, a content store, tracker sync (AniList/MAL; candidate for v1.1), a Mac app (an iPad build may run on Apple Silicon Macs), and custom themes beyond light, dark, and true black.
 
 ## 6. UX and information architecture
 - **Tabs (iPhone)**: Library · Updates · History · Browse (sources) · Settings. On iPad, the tabs become a sidebar.
@@ -64,7 +67,7 @@ Founder offer (pending Eric): 50% off lifetime for the first 100 signups.
 ## 8. Architecture
 - **Platform**: iOS/iPadOS 17+, Swift 5.10+, SwiftUI, and the Observation framework.
 - **Modules** (Swift Package in the repo):
-  - `ReaderCore`: archive and page decoding (ZIPFoundation for CBZ/ZIP, a libarchive-based reader for CBR/RAR, PDFKit for PDF, ImageIO for images including WebP), page cache, and prefetch.
+  - `ReaderCore`: archive and page decoding (ZIPFoundation for CBZ/ZIP, PDFKit for PDF, ImageIO for images including WebP), page cache, and prefetch. CBR/RAR is v1.1 and is not part of this module for the MVP.
   - `Library`: a SwiftData model store, with CloudKit mirroring enabled only for Pro.
   - `Sources`: a `ContentSource` protocol (`browse`, `search`, `series`, `chapters`, `pages`, `reportProgress`) with `LocalSource`, `FolderSource`, `OPDSSource`, `KomgaSource`, and `KavitaSource` implementations, using URLSession async/await.
   - `Downloads`: a background URLSession queue that writes to Application Support, with a per-series storage index.
@@ -135,7 +138,9 @@ Waitlist signups (by source), TestFlight testers who open the app 2+ times, Pro 
 3. When to buy the $99 Apple Developer account (needed for TestFlight).
 4. IP lawyer consult before charging: yes or no.
 5. Go on publishing the waitlist page.
-6. CBR (RAR) and PDF support. RAR extraction libraries have licensing restrictions, and PDF would need PDFKit. The importer rejects both today.
+
+## Recorded decisions
+- **PDF is in the MVP**, built with Apple's PDFKit. **CBR is v1.1, post-MVP**, because RAR extraction libraries have licensing restrictions. The `swift-app` importer still rejects both.
 
 ## Appendix. Code on `swift-app`
 
@@ -145,7 +150,7 @@ Sections 4 and 8 are the plan. This appendix is only the code on `swift-app`. Th
 
 **ReaderCore** (`ReaderCore/`) is a Swift 6 package for iOS 17 and macOS 14. It has no UIKit, so `swift test` can run on Linux. The only dependency is ZIPFoundation 0.9.20 (MIT), pinned to that version. It contains:
 
-- `ComicArchive` reads CBZ and ZIP. It does not read RAR or PDF.
+- `ComicArchive` reads CBZ and ZIP. It does not read RAR or PDF. PDF is in the MVP and will be rendered with PDFKit in the app target (PDFKit is not available to the Linux package tests). CBR stays out until v1.1.
 - `PageList` decides which files are pages, what to name them on disk, and which imports are archives, images, or unsupported.
 - `NaturalSort` orders page names so `page2` comes before `page10`.
 - `ImageHeader` reads pixel size from PNG, GIF, BMP, WebP, and JPEG headers without decoding the bitmap. HEIC and AVIF return nil.
@@ -170,7 +175,7 @@ There is no Series, Chapter, Progress, Source, or HistoryEntry model. History is
 1. Library or Browse opens the system file picker and can take many files, including files that live in iCloud Drive. Separately, opening a CBZ or ZIP from another app calls `onOpenURL`. The declared document types are CBZ and ZIP only. There is no folder bookmark, no drag and drop, and no watcher.
 2. The URL is security-scoped before the copy starts.
 3. Each file is copied into a temporary inbox under a UUID name. The extension is kept only so the app can tell a CBZ from a PDF.
-4. Each CBZ or ZIP becomes one comic. Loose images in the same batch become one comic, in natural order. PDF, CBR/RAR, and CB7 stop with an error and are not written into the library.
+4. Each CBZ or ZIP becomes one comic. Loose images in the same batch become one comic, in natural order. PDF, CBR/RAR, and CB7 stop with an error and are not written into the library. That is the code today. PDF import with PDFKit is still to be built. CBR is deferred to v1.1.
 5. For an archive, `ComicArchive` reads the central directory, keeps image entries, and skips directories, `__MACOSX`, dotfiles, and non-images. A page whose declared uncompressed size is over 200 MiB, or an archive whose pages sum to over 2 GiB, is rejected. Each entry is streamed to a URL the app chose. The entry path is never joined onto a directory, so a name like `../../secret.jpg` cannot escape. Symlink entries are refused.
 6. Pages land in `Documents/Library/<uuid>/` as `p00001.jpg` and so on (five-digit index plus the original extension). The file name is rejected if it contains a slash. `manifest.json` is version 1 and lists each page file with its pixel size. `cover.jpg` is a 720-pixel JPEG of the first page, or the first page file itself if that thumbnail cannot be written. If neither the header parser nor ImageIO can read a size, the page is stored as 1000×1500 so the import still finishes.
 7. New comics default to right-to-left, or to vertical when more than 60% of pages are taller than 2.2 times their width. Vertical is the webtoon mode. There is no fourth mode, and the choice is stored on the comic, not on a series. A `ComicRecord` is inserted only after the folder is complete. A failed comic deletes its folder. The temp inbox is always removed. A file that iOS copied into `Documents/Inbox` is deleted only after at least one comic from that open succeeds.
