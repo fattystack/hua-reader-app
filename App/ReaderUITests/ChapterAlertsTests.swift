@@ -8,7 +8,7 @@ final class ChapterAlertsTests: ReaderUITestCase {
         app.launch()
         let report = app.staticTexts["chapterAlertsReport"]
         XCTAssertTrue(report.waitForExistence(timeout: 30))
-        // Komga s1, s2 plus the OPDS root and "All Comics" sub-catalog; first run is a baseline, second finds nothing.
-        XCTAssertEqual(report.label, "tracked=3 new1=0 new2=0")
+        // One Komga server-wide key plus the OPDS "All Comics" sub-catalog; first run is a baseline, second finds nothing.
+        XCTAssertEqual(report.label, "tracked=2 new1=0 new2=0")
     }
 }
