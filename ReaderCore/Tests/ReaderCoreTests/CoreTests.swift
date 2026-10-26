@@ -171,6 +171,23 @@ final class LibraryOrganizerTests: XCTestCase {
         XCTAssertEqual(LibraryOrganizer.recentlyRead(items).map(\.id), ["a"])
     }
 
+    func testUnreadSourceFilterAndLargeLibrary() {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        var items: [ReaderCore.LibraryItem] = []
+        for index in 0..<2000 {
+            let source: String = index % 2 == 0 ? "cbz" : "zip"
+            let left: Int = index % 3 == 0 ? 0 : 5
+            items.append(LibraryItem(
+                id: String(index), title: "Series \(index)", addedAt: date, lastReadAt: nil, categoryID: nil,
+                source: source, pagesLeft: left
+            ))
+        }
+        XCTAssertEqual(LibraryOrganizer.arrange(items, filter: .all, sort: .title, query: "", unreadOnly: true).count, 1333)
+        XCTAssertEqual(LibraryOrganizer.arrange(items, filter: .all, sort: .title, query: "", source: "zip").count, 1000)
+        XCTAssertEqual(LibraryOrganizer.arrange(items, filter: .all, sort: .title, query: "series 1904", unreadOnly: true, source: "cbz").map(\.id).first, "1904")
+        measure { _ = LibraryOrganizer.arrange(items, filter: .all, sort: .title, query: "series 1") }
+    }
+
     func testCategoryNamesAndFilterKeys() {
         XCTAssertNil(CategoryName.normalized("   "))
         XCTAssertNil(CategoryName.normalized(String(repeating: "a", count: 41)))
