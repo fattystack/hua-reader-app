@@ -46,7 +46,7 @@ final class DownloadQueue {
     private func enqueue(_ items: [(DownloadItem, URL)], source: ServerSource, importer: ImportController, context: ModelContext) {
         self.importer = importer
         self.context = context
-        for (item, url) in items { sources[url.absoluteString] = source }
+        for (_, url) in items { sources[url.absoluteString] = source }
         state.add(items.map(\.0))
         pump()
     }
