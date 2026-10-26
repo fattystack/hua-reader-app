@@ -243,7 +243,7 @@ struct OPDSBookView: View {
             RemoteReaderView(
                 cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 }, count: item.stream.count, start: item.start, source: book.source,
                 pageURL: { item.stream.page($0) },
-                save: { try await item.session.save(item.ids, index: $0) }
+                save: { try await item.session.save(item.ids, index: $0, count: item.stream.count) }
             )
         }
         .alert(
@@ -262,7 +262,8 @@ struct OPDSBookView: View {
         defer { opening = false }
         do {
             let session = try await KavitaSession.open(api, source: book.source)
-            let start = try await session.startPage(chapter: ids.chapterId)
+            // A finished chapter reads back as the page count; open on its last page.
+            let start = max(0, min(try await session.startPage(chapter: ids.chapterId), stream.count - 1))
             reading = KavitaReading(session: session, ids: ids, stream: stream, start: start)
         } catch {
             errorMessage = error.localizedDescription
@@ -287,6 +288,7 @@ struct OPDSBookView: View {
 struct AddServerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @State private var saveError: String?
     @State private var name = ""
     @State private var address = ""
     @State private var username = ""
@@ -334,6 +336,11 @@ struct AddServerView: View {
                     }
                 }
             }
+            .alert("Can’t add server", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("OK") { saveError = nil }
+            } message: {
+                Text(saveError ?? "")
+            }
             .navigationTitle("Add Server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -361,7 +368,10 @@ struct AddServerView: View {
             kind: kind
         )
         // The secret goes in first: Browse reads the Kavita key as soon as the record shows up.
-        if !user.isEmpty || kind == .kavita { Keychain.setPassword(secret, for: server.id) }
+        if (!user.isEmpty || kind == .kavita) && !Keychain.setPassword(secret, for: server.id) {
+            saveError = "Couldn’t save the key to the Keychain."
+            return
+        }
         modelContext.insert(server)
         try? modelContext.save()
         dismiss()

@@ -21,10 +21,10 @@ struct KavitaSession: Sendable {
         KavitaAPI.pageNum(from: try await Self.run(authorized(URLRequest(url: api.progress(chapter: chapter))))) ?? 0
     }
 
-    func save(_ ids: KavitaIDs, index: Int) async throws {
+    func save(_ ids: KavitaIDs, index: Int, count: Int) async throws {
         var request = URLRequest(url: api.saveProgress)
         request.httpMethod = "POST"
-        request.httpBody = KavitaAPI.progressBody(ids, index: index)
+        request.httpBody = KavitaAPI.progressBody(ids, index: index, count: count)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         _ = try await Self.run(authorized(request))
     }

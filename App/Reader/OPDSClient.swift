@@ -78,12 +78,14 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func setPassword(_ password: String, for id: UUID) {
+    /// False when the Keychain refused the write.
+    @discardableResult
+    static func setPassword(_ password: String, for id: UUID) -> Bool {
         SecItemDelete(query(id.uuidString) as CFDictionary)
         #if DEBUG
         debugSecrets.withLock { $0[id] = nil }
         #endif
-        guard !password.isEmpty else { return }
+        guard !password.isEmpty else { return true }
         var item = query(id.uuidString)
         item[kSecValueData as String] = Data(password.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -91,6 +93,9 @@ enum Keychain {
         #if DEBUG
         // UI tests run unsigned, where the Keychain refuses writes; keep the secret in memory for the session.
         if status != errSecSuccess { debugSecrets.withLock { $0[id] = password } }
+        return true
+        #else
+        return status == errSecSuccess
         #endif
     }
 }

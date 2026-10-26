@@ -43,6 +43,9 @@ struct BrowseView: View {
                                     )) {
                                         serverLabel(server, url)
                                     }
+                                } else {
+                                    // Still listed so it can be swiped away (it counts toward the free server limit).
+                                    serverLabel(server, url, detail: "Key missing — delete and re-add")
                                 }
                             } else if server.kind == .komga {
                                 NavigationLink(value: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name)) {
@@ -76,16 +79,22 @@ struct BrowseView: View {
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .komgaDestinations()
+            #if DEBUG
+            .onChange(of: servers.count, initial: true) { // `-UITestDropKavitaKey`: simulate a Keychain that lost the key.
+                guard ProcessInfo.processInfo.arguments.contains("-UITestDropKavitaKey") else { return }
+                for server in servers where server.kind == .kavita { Keychain.setPassword("", for: server.id) }
+            }
+            #endif
             .sheet(isPresented: $showAddServer) { AddServerView() }
             .sheet(isPresented: $showPaywall) { PaywallView() }
         }
     }
 
-    private func serverLabel(_ server: ServerRecord, _ url: URL) -> some View {
+    private func serverLabel(_ server: ServerRecord, _ url: URL, detail: String? = nil) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(server.name)
-                Text(url.host ?? server.urlString)
+                Text(detail ?? url.host ?? server.urlString)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

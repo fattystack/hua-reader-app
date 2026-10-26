@@ -64,10 +64,11 @@ public struct KavitaAPI: Hashable, Sendable {
     /// POST with `progressBody`.
     public var saveProgress: URL { url("reader/progress") }
 
-    /// `index` is the reader's 0-based page, which is also how Kavita counts.
-    public static func progressBody(_ ids: KavitaIDs, index: Int) -> Data {
+    /// `index` is the reader's 0-based page. Kavita counts 0-based too, but marks a chapter read only when
+    /// `pageNum` reaches the page count, so the last page is sent as `count`.
+    public static func progressBody(_ ids: KavitaIDs, index: Int, count: Int) -> Data {
         let body = ["libraryId": ids.libraryId, "seriesId": ids.seriesId, "volumeId": ids.volumeId,
-                    "chapterId": ids.chapterId, "pageNum": index]
+                    "chapterId": ids.chapterId, "pageNum": index + 1 >= count ? count : index]
         return (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
     }
 

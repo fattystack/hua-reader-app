@@ -19,7 +19,7 @@ final class KavitaTests: ReaderUITestCase {
         snap("40-kavita-add")
         app.buttons["Add"].tap()
 
-                XCTAssertTrue(app.buttons["Fixture Kavita, kavita.test"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Fixture Kavita, kavita.test"].waitForExistence(timeout: 5))
         app.buttons["Fixture Kavita, kavita.test"].tap()
         app.buttons["Fixture Series"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Chapter'")).firstMatch
@@ -44,5 +44,34 @@ final class KavitaTests: ReaderUITestCase {
         app.buttons["Close"].tap()
         app.buttons["Read"].tap()
         XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 15))
+    }
+
+    func testMissingKeyRowStaysVisibleAndDeletable() {
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-UITestPro", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tab("Browse").tap()
+        app.buttons["Add Server"].tap()
+        app.segmentedControls.buttons["Kavita"].tap()
+        app.textFields["OPDS URL"].tap()
+        app.textFields["OPDS URL"].typeText("https://kavita.test/api/opds/fixturekey")
+        app.textFields["Name"].tap()
+        app.textFields["Name"].typeText("Fixture Kavita")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.buttons["Fixture Kavita, kavita.test"].waitForExistence(timeout: 5))
+
+        // Relaunch without a reset or the fixture (which reseeds servers), with the key gone: the row stays, says why, and can be deleted.
+        app.terminate()
+        app.launchArguments = ["-UITestPro", "-UITestDropKavitaKey", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tab("Browse").tap()
+        // Servers from earlier tests persist, so the row may be below the fold.
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Key missing"))
+        let row = rows.firstMatch
+        _ = row.waitForExistence(timeout: 5)
+        for _ in 0..<4 where !row.exists || !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 }

@@ -20,8 +20,11 @@ final class KavitaTests: XCTestCase {
         XCTAssertEqual(api.progress(chapter: 4).absoluteString, "https://host.test/api/reader/get-progress?chapterId=4")
         XCTAssertEqual(api.saveProgress.path, "/api/reader/progress")
         let ids = KavitaIDs(libraryId: 1, seriesId: 2, volumeId: 3, chapterId: 4)
-        XCTAssertEqual(String(decoding: KavitaAPI.progressBody(ids, index: 5), as: UTF8.self),
+        XCTAssertEqual(String(decoding: KavitaAPI.progressBody(ids, index: 5, count: 9), as: UTF8.self),
                        #"{"chapterId":4,"libraryId":1,"pageNum":5,"seriesId":2,"volumeId":3}"#)
+        // The last page goes up as the page count, which is what marks the chapter read.
+        XCTAssertEqual(String(decoding: KavitaAPI.progressBody(ids, index: 8, count: 9), as: UTF8.self),
+                       #"{"chapterId":4,"libraryId":1,"pageNum":9,"seriesId":2,"volumeId":3}"#)
         XCTAssertEqual(KavitaAPI.token(from: Data(#"{"token":"jwt","refreshToken":"r"}"#.utf8)), "jwt")
         XCTAssertEqual(KavitaAPI.pageNum(from: Data(#"{"pageNum":7}"#.utf8)), 7)
         XCTAssertNil(KavitaAPI.pageNum(from: Data("nope".utf8)))
