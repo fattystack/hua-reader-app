@@ -1,7 +1,11 @@
+import SwiftData
 import SwiftUI
 
 struct BrowseView: View {
     @Environment(ImportController.self) private var importer
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
+    @State private var showAddServer = false
 
     var body: some View {
         NavigationStack {
@@ -27,18 +31,50 @@ struct BrowseView: View {
                 }
 
                 Section {
-                    comingSoon("OPDS", systemImage: "books.vertical")
+                    ForEach(servers) { server in
+                        if let url = URL(string: server.urlString) {
+                            NavigationLink(value: OPDSLocation(source: server.source, url: url, title: server.name)) {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(server.name)
+                                        Text(url.host ?? server.urlString)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "books.vertical")
+                                }
+                            }
+                        }
+                    }
+                    .onDelete(perform: delete)
+                    Button {
+                        showAddServer = true
+                    } label: {
+                        Label("Add Server", systemImage: "plus")
+                    }
                     comingSoon("Komga", systemImage: "server.rack")
                     comingSoon("Kavita", systemImage: "server.rack")
                 } header: {
                     Text("Servers")
                 } footer: {
-                    Text("These sources aren’t available yet. Reader does not use the network in this version.")
+                    Text("Reader only contacts OPDS catalogs you add. Komga and Kavita aren’t available yet.")
                 }
             }
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
+            .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
+            .sheet(isPresented: $showAddServer) { AddServerView() }
         }
+    }
+
+    private func delete(at offsets: IndexSet) {
+        for index in offsets {
+            Keychain.setPassword("", for: servers[index].id)
+            modelContext.delete(servers[index])
+        }
+        try? modelContext.save()
     }
 
     private func comingSoon(_ title: String, systemImage: String) -> some View {

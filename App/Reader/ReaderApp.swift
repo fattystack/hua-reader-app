@@ -9,6 +9,7 @@ struct ReaderApp: App {
         container = Self.makeContainer()
         #if DEBUG
         UITestSeed.applyIfRequested(to: container)
+        OPDSFixture.applyIfRequested(to: container)
         #endif
     }
 
@@ -21,12 +22,13 @@ struct ReaderApp: App {
 
     private static func makeContainer() -> ModelContainer {
         do {
-            return try ModelContainer(for: ComicRecord.self, CategoryRecord.self)
+            return try ModelContainer(for: ComicRecord.self, CategoryRecord.self, ServerRecord.self)
         } catch {
             do {
                 return try ModelContainer(
                     for: ComicRecord.self,
                     CategoryRecord.self,
+                    ServerRecord.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
             } catch {
