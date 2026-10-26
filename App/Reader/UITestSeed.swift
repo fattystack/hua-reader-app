@@ -40,7 +40,7 @@ enum UITestSeed {
         try? context.delete(model: ComicRecord.self)
         try? context.delete(model: CategoryRecord.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource"] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         if seed {
@@ -70,6 +70,23 @@ enum UITestSeed {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("fixtures-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let pdf = directory.appendingPathComponent("Sample PDF.pdf")
+        writeSamplePDF(to: pdf)
+        let corrupt = directory.appendingPathComponent("Broken.cbz")
+        try? Data(count: 100).write(to: corrupt)
+        return [pdf, corrupt]
+    }
+
+    /// `-UITestWatchedFolder`: a temp folder holding one PDF, to watch without the system folder picker.
+    static func watchedFolderFixture() -> URL? {
+        guard ProcessInfo.processInfo.arguments.contains("-UITestWatchedFolder") else { return nil }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Watched Comics", isDirectory: true)
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        writeSamplePDF(to: directory.appendingPathComponent("Dropped In Folder.pdf"))
+        return directory
+    }
+
+    private static func writeSamplePDF(to pdf: URL) {
         let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
         try? UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: pdf) { context in
             for number in 1...3 {
@@ -82,9 +99,6 @@ enum UITestSeed {
                 )
             }
         }
-        let corrupt = directory.appendingPathComponent("Broken.cbz")
-        try? Data(count: 100).write(to: corrupt)
-        return [pdf, corrupt]
     }
 
     /// 1,000 series whose covers hard-link one file; checks list/grid scrolling and search, not image decoding cost.
