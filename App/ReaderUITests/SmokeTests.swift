@@ -1,0 +1,105 @@
+import XCTest
+
+@MainActor
+final class SmokeTests: ReaderUITestCase {
+    func testEmptyLibrary() {
+        launch(.empty)
+        XCTAssertTrue(app.staticTexts["Your library is empty"].waitForExistence(timeout: 10))
+        snap("01-library-empty")
+    }
+
+    func testSeededLibraryAndSearch() {
+        launch(.seeded)
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
+        XCTAssertTrue(comicCard("Sample Webtoon").exists)
+        XCTAssertTrue(comicCard("A Very Long Title").exists)
+        snap("02-library-seeded")
+
+        app.swipeDown() // the search field is collapsed until the grid is pulled down
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("webtoon")
+        XCTAssertTrue(comicCard("Sample Webtoon").waitForExistence(timeout: 5))
+        XCTAssertFalse(comicCard("Sample Manga").exists)
+        snap("03-library-search")
+
+        search.clearText()
+        search.typeText("zzzz")
+        XCTAssertTrue(app.staticTexts["No Results for “zzzz”"].waitForExistence(timeout: 5))
+    }
+
+    func testReaderPagingAndModes() {
+        launch(.seeded)
+        let card = comicCard("Sample Manga")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+
+        let first = page(1, of: 8)
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        snap("04-reader-rtl-page1")
+
+        // Right to left: swiping right moves forward.
+        first.swipeRight()
+        XCTAssertTrue(page(2, of: 8).waitForExistence(timeout: 5))
+        snap("05-reader-rtl-page2")
+
+    }
+
+    func testWebtoonReaderAndModeSwitch() {
+        launch(.seeded)
+        let card = comicCard("Sample Webtoon")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let first = page(1, of: 5)
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        snap("06-reader-webtoon")
+
+        // Tapping a webtoon page opens the settings sheet, where the reading mode is chosen.
+        // (Synthetic taps do not reach the paged reader's UIKit tap handling, so this uses the webtoon.)
+        first.tap()
+        let manga = app.buttons["Right to Left, Manga"]
+        XCTAssertTrue(manga.waitForExistence(timeout: 5))
+        snap("07-reader-settings")
+        manga.tap()
+        XCTAssertTrue(app.buttons["Right to Left, Manga"].isSelected)
+        snap("08-reader-mode-rtl")
+
+        let back = app.buttons["Back to library"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
+
+    func testTabs() {
+        launch(.seeded)
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
+
+        tab("Updates").tap()
+        XCTAssertTrue(app.staticTexts["No updates"].waitForExistence(timeout: 5))
+        snap("09-updates")
+
+        tab("History").tap()
+        XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
+        snap("10-history")
+
+        tab("Browse").tap()
+        XCTAssertTrue(app.staticTexts["Servers"].waitForExistence(timeout: 5))
+        snap("11-browse")
+
+        tab("More").tap()
+        XCTAssertTrue(app.staticTexts["Credits"].waitForExistence(timeout: 5))
+        snap("12-more")
+
+        app.staticTexts["Credits"].tap()
+        XCTAssertTrue(app.navigationBars["Credits"].waitForExistence(timeout: 5))
+        snap("13-credits")
+    }
+}
+
+@MainActor
+private extension XCUIElement {
+    func clearText() {
+        guard let text = value as? String, !text.isEmpty else { return }
+        typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+    }
+}

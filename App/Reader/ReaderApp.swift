@@ -7,6 +7,9 @@ struct ReaderApp: App {
 
     init() {
         container = Self.makeContainer()
+        #if DEBUG
+        UITestSeed.applyIfRequested(to: container)
+        #endif
     }
 
     var body: some Scene {
