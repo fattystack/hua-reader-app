@@ -62,7 +62,7 @@ final class OPDSTests: XCTestCase {
         XCTAssertEqual(first.thumbnail, URL(string: "https://example.com/t/1.jpg"))
         XCTAssertEqual(first.acquisitions.first?.url, URL(string: "https://example.com/dl/1.cbz"))
         XCTAssertEqual(first.acquisitions.first?.kind, .archive)
-        XCTAssertEqual(feed.entries[1].acquisitions.first?.kind, .unsupported("PDF isn't supported yet."))
+        XCTAssertEqual(feed.entries[1].acquisitions.first?.kind, .pdf)
     }
 
     func testOpenSearchTemplate() throws {

@@ -28,8 +28,9 @@ enum UITestSeed {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         let arguments = ProcessInfo.processInfo.arguments
+        let history = arguments.contains("-UITestSeedHistory")
         let large = arguments.contains("-UITestSeedLarge")
-        let seed = arguments.contains("-UITestSeedLibrary")
+        let seed = history || arguments.contains("-UITestSeedLibrary")
         let onboarding = arguments.contains("-UITestShowOnboarding")
         guard seed || large || onboarding || arguments.contains("-UITestReset") else { return }
         // Only the onboarding run shows the intro; every other UI test skips it.
@@ -39,19 +40,65 @@ enum UITestSeed {
         try? context.delete(model: ComicRecord.self)
         try? context.delete(model: CategoryRecord.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource"] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         if seed {
             let now = Date.now
             for (index, sample) in samples.enumerated() {
                 if let comic = write(sample, addedAt: now.addingTimeInterval(-Double(index))) {
+                    if history { // `-UITestSeedHistory`: manga mid-book today, webtoon finished yesterday, long title unread-ish 3 days ago
+                        // Fixed clock times inside each day so the day groups never shift near midnight.
+                        let calendar = Calendar.current
+                        let today = calendar.startOfDay(for: now)
+                        let days = [0, -1, -3].map { calendar.date(byAdding: .day, value: $0, to: today)! }
+                        let slot = index % 3
+                        comic.lastPage = [3, sample.pages - 1, 1][slot]
+                        comic.lastReadAt = days[slot].addingTimeInterval(slot == 0 ? 300 : 12 * 3600)
+                    }
                     context.insert(comic)
                 }
             }
         }
         if large { seedLarge(into: context) }
         try? context.save()
+    }
+
+    /// `-UITestImportFixtures`: a generated 3-page PDF and a corrupt CBZ, for the import and error paths.
+    static func importFixtures() -> [URL] {
+        guard ProcessInfo.processInfo.arguments.contains("-UITestImportFixtures") else { return [] }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("fixtures-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pdf = directory.appendingPathComponent("Sample PDF.pdf")
+        writeSamplePDF(to: pdf)
+        let corrupt = directory.appendingPathComponent("Broken.cbz")
+        try? Data(count: 100).write(to: corrupt)
+        return [pdf, corrupt]
+    }
+
+    /// `-UITestWatchedFolder`: a temp folder holding one PDF, to watch without the system folder picker.
+    static func watchedFolderFixture() -> URL? {
+        guard ProcessInfo.processInfo.arguments.contains("-UITestWatchedFolder") else { return nil }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Watched Comics", isDirectory: true)
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        writeSamplePDF(to: directory.appendingPathComponent("Dropped In Folder.pdf"))
+        return directory
+    }
+
+    private static func writeSamplePDF(to pdf: URL) {
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        try? UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: pdf) { context in
+            for number in 1...3 {
+                context.beginPage()
+                UIColor(hue: CGFloat(number) / 4, saturation: 0.4, brightness: 0.9, alpha: 1).setFill()
+                context.fill(bounds)
+                ("Page \(number)" as NSString).draw(
+                    at: CGPoint(x: 200, y: 340),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 60, weight: .bold)]
+                )
+            }
+        }
     }
 
     /// 1,000 series whose covers hard-link one file; checks list/grid scrolling and search, not image decoding cost.

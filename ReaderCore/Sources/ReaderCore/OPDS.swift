@@ -18,7 +18,7 @@ public struct OPDSAcquisition: Hashable, Sendable {
         case "image/jpeg", "image/png", "image/webp", "image/gif":
             return .image
         case "application/pdf":
-            return .unsupported("PDF isn't supported yet.")
+            return .pdf
         case "application/x-cbr", "application/vnd.comicbook-rar", "application/x-rar-compressed":
             return .unsupported("CBR/RAR isn't supported yet.")
         default:
@@ -30,6 +30,7 @@ public struct OPDSAcquisition: Hashable, Sendable {
     public var fileExtension: String {
         switch kind {
         case .archive: "cbz"
+        case .pdf: "pdf"
         case .image: mimeType.contains("png") ? "png" : mimeType.contains("webp") ? "webp" : mimeType.contains("gif") ? "gif" : "jpg"
         case .unsupported: PageList.fileExtension(url.lastPathComponent)
         }

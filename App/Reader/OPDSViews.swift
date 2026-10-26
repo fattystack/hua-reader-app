@@ -166,7 +166,8 @@ struct OPDSBookView: View {
     @State private var errorMessage: String?
 
     private var acquisition: OPDSAcquisition? {
-        book.entry.acquisitions.first { $0.kind == .archive } ?? book.entry.acquisitions.first { $0.kind == .image }
+        book.entry.acquisitions.first { $0.kind == .archive } ?? book.entry.acquisitions.first { $0.kind == .pdf }
+            ?? book.entry.acquisitions.first { $0.kind == .image }
     }
 
     private var unsupportedReason: String {
