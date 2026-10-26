@@ -27,6 +27,6 @@ enum LibraryFiles {
     }
 
     static func isSafeFileName(_ file: String) -> Bool {
-        !file.isEmpty && file != "." && file != ".." && !file.contains("/") && !file.contains("\\")
+        Backup.isSafeFileName(file)
     }
 }
