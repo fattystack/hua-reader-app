@@ -90,7 +90,7 @@ public enum PageList {
     /// Pages to warm around `index`: the next two, then the previous one.
     public static func neighborIndices(around index: Int, count: Int) -> [Int] {
         guard count > 0 else { return [] }
-        return [1, 2, -1].compactMap { offset in
+        return [1, 2, 3, -1].compactMap { offset in
             let next = index + offset
             return (next >= 0 && next < count) ? next : nil
         }

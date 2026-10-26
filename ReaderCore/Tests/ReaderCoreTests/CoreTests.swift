@@ -65,7 +65,7 @@ final class PageListTests: XCTestCase {
     }
 
     func testNeighborIndices() {
-        XCTAssertEqual(PageList.neighborIndices(around: 0, count: 5), [1, 2])
+        XCTAssertEqual(PageList.neighborIndices(around: 0, count: 5), [1, 2, 3])
         XCTAssertEqual(PageList.neighborIndices(around: 3, count: 5), [4, 2])
         XCTAssertEqual(PageList.neighborIndices(around: 1, count: 0), [])
     }

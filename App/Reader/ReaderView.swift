@@ -2,35 +2,62 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+enum ReaderBackground: String, CaseIterable, Identifiable {
+    case black, gray, white
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .black: .black
+        case .gray: Color(white: 0.4)
+        case .white: .white
+        }
+    }
+    var uiColor: UIColor { UIColor(color) }
+    var foreground: Color { self == .white ? .black : .white }
+}
+
 struct ReaderView: View {
     @Bindable var comic: ComicRecord
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage("readerBrightness") private var brightness = 1.0
+    @AppStorage("readerKeepAwake") private var keepAwake = true
 
     @State private var pages: [StoredPage] = []
     @State private var failed = false
     @State private var page = 0
     @State private var seekToken = 0
     @State private var chrome = false
+    @State private var preloadPixel: CGFloat = 0
     @State private var ready = false
+    @AppStorage("readerSpreads") private var spreads = true
 
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let maxPixel = min(8192, max(geo.size.width, geo.size.height) * displayScale * 4)
+                // Screen-sized decode with 1.5x headroom for zoom; ImageIO downsamples.
+                let maxPixel = min(4096, max(geo.size.width, geo.size.height) * displayScale * 1.5)
                 ZStack {
-                    Color.black.ignoresSafeArea()
+                    background.color.ignoresSafeArea()
                     if failed {
                         missing
-                    } else if pages.isEmpty {
+                    } else if pages.isEmpty || geo.size.width < 1 {
                         ProgressView()
-                            .tint(.white)
+                            .tint(background.foreground)
                             .accessibilityLabel("Opening comic")
                     } else {
-                        reader(maxPixel: maxPixel)
+                        reader(maxPixel: maxPixel, size: geo.size)
+                            .onAppear { preloadPixel = maxPixel; preload() }
                             .ignoresSafeArea()
+                        Color.black.opacity(1 - brightness)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                         if !chrome {
                             pagePill
                         }
@@ -51,6 +78,8 @@ struct ReaderView: View {
         }
         .statusBarHidden(!chrome)
         .task { load() }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
+        .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $chrome) {
             ReaderSettingsSheet(
                 title: comic.title,
@@ -59,7 +88,8 @@ struct ReaderView: View {
                 mode: modeBinding,
                 onSeek: { seekToken += 1 }
             )
-            .presentationDetents([.height(340), .medium])
+            .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
         }
         .modifier(PageHaptic(enabled: hapticsEnabled && ready, page: page))
@@ -71,8 +101,13 @@ struct ReaderView: View {
             try? modelContext.save()
             preload()
         }
-        .onDisappear { try? modelContext.save() }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            try? modelContext.save()
+        }
     }
+
+    private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
 
     private var missing: some View {
         VStack(spacing: 16) {
@@ -83,11 +118,11 @@ struct ReaderView: View {
             Text("This comic’s files are missing. Try deleting and re-importing it.")
                 .font(.body)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.8))
+                .opacity(0.8)
             Button("Back to library") { dismiss() }
                 .buttonStyle(.borderedProminent)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(background.foreground)
         .padding(32)
     }
 
@@ -106,7 +141,7 @@ struct ReaderView: View {
     }
 
     @ViewBuilder
-    private func reader(maxPixel: CGFloat) -> some View {
+    private func reader(maxPixel: CGFloat, size: CGSize) -> some View {
         let urls = pages.compactMap { LibraryFiles.pageURL(id: comic.id, file: $0.file) }
         if urls.count != pages.count {
             missing
@@ -116,14 +151,16 @@ struct ReaderView: View {
                 urls: urls,
                 page: $page,
                 seekToken: seekToken,
-                maxPixel: maxPixel,
+                background: background.color,
                 onCenterTap: { chrome.toggle() }
             )
         } else {
             PagedReader(
                 urls: urls,
                 rtl: comic.mode == .rtl,
+                perSlot: spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1,
                 maxPixel: maxPixel,
+                background: background.uiColor,
                 page: $page,
                 onCenterTap: { chrome.toggle() }
             )
@@ -195,9 +232,10 @@ struct ReaderView: View {
     }
 
     private func preload() {
+        guard preloadPixel > 0, comic.mode != .vertical else { return }
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
         let urls = neighbors.compactMap { LibraryFiles.pageURL(id: comic.id, file: pages[$0].file) }
-        PageImageCache.shared.preload(urls, maxPixel: 4096)
+        PageImageCache.shared.preload(urls, maxPixel: preloadPixel)
     }
 }
 
@@ -221,6 +259,10 @@ struct ReaderSettingsSheet: View {
     @Binding var mode: ReadingMode
     var onSeek: () -> Void
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage("readerBrightness") private var brightness = 1.0
+    @AppStorage("readerKeepAwake") private var keepAwake = true
+    @AppStorage("readerSpreads") private var spreads = true
 
     var body: some View {
         NavigationStack {
@@ -248,6 +290,21 @@ struct ReaderSettingsSheet: View {
                             .accessibilityValue("Page \(page + 1) of \(pageCount)")
                             .environment(\.layoutDirection, mode == .rtl ? .rightToLeft : .leftToRight)
                         }
+                    }
+                }
+                Section("Display") {
+                    HStack {
+                        Image(systemName: "sun.min").accessibilityHidden(true)
+                        Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+                        Image(systemName: "sun.max").accessibilityHidden(true)
+                    }
+                    Picker("Background", selection: $backgroundRaw) {
+                        ForEach(ReaderBackground.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Keep screen on", isOn: $keepAwake)
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        Toggle("Two-page spreads in landscape", isOn: $spreads)
                     }
                 }
                 Section("Reading mode") {
