@@ -194,7 +194,10 @@ enum ComicImporter {
         let data = try ComicManifest(pages: pages).encode()
         try data.write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
         let cover = PageDecoder.writeCover(from: firstURL, to: directory) ?? first.file
-        let mode = ReadingMode.suggested(for: pages.map(\.pixelSize))
+        let mode = ReadingMode.forNewImport(
+            preference: UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey),
+            pages: pages.map(\.pixelSize)
+        )
         return BuiltComic(
             id: id,
             title: title,

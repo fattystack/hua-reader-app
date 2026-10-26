@@ -73,6 +73,10 @@ final class PageImageCache: @unchecked Sendable {
         images.setObject(image, forKey: key(url, maxPixel))
     }
 
+    func removeAll() {
+        images.removeAllObjects()
+    }
+
     /// Decodes off the main thread; ImageIO downsamples to `maxPixel`.
     func preload(_ urls: [URL], maxPixel: CGFloat) {
         let missing = urls.filter { image(for: $0, maxPixel: maxPixel) == nil }
