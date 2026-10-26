@@ -39,8 +39,9 @@ enum UITestSeed {
         let context = container.mainContext
         try? context.delete(model: ComicRecord.self)
         try? context.delete(model: CategoryRecord.self)
+        try? context.delete(model: UpdateRecord.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen"] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         if seed {

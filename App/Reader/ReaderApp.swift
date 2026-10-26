@@ -18,6 +18,7 @@ struct ReaderApp: App {
         #if DEBUG
         UITestSeed.applyIfRequested(to: container)
         OPDSFixture.applyIfRequested(to: container)
+        ChapterAlertsDebug.seedUpdatesIfRequested(container: container)
         #endif
     }
 
@@ -42,13 +43,14 @@ struct ReaderApp: App {
 
     private static func makeContainer() -> ModelContainer {
         do {
-            return try ModelContainer(for: ComicRecord.self, CategoryRecord.self, ServerRecord.self)
+            return try ModelContainer(for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self)
         } catch {
             do {
                 return try ModelContainer(
                     for: ComicRecord.self,
                     CategoryRecord.self,
                     ServerRecord.self,
+                    UpdateRecord.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
             } catch {
