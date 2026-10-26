@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
+    @State private var importAfterOnboarding = false
     @State private var importer = ImportController()
 
     var body: some View {
@@ -23,6 +25,17 @@ struct RootTabView: View {
         .modifier(SidebarTabStyle())
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)
+        .fullScreenCover(
+            isPresented: Binding(get: { !hasSeenOnboarding }, set: { _ in }),
+            onDismiss: {
+                if importAfterOnboarding { importer.requestPicker() }
+            }
+        ) {
+            OnboardingView { importNow in
+                importAfterOnboarding = importNow
+                hasSeenOnboarding = true
+            }
+        }
         .fileImporter(
             isPresented: Binding(
                 get: { importer.showPicker },
