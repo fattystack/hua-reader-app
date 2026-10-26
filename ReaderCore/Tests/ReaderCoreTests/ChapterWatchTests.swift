@@ -26,6 +26,15 @@ final class ChapterWatchTests: XCTestCase {
         XCTAssertEqual(watch.update(with: [chapter("a"), chapter("c")]).map(\.id), ["c"])
     }
 
+    func testServerWideKeyAlertsForSeriesNotInBaseline() {
+        var watch = ChapterWatch()
+        let book = { (id: String, title: String) in
+            WatchedChapter(id: id, series: "server/komga", seriesTitle: title, title: "Chapter \(id)")
+        }
+        _ = watch.update(with: [book("a", "One")])
+        XCTAssertEqual(watch.update(with: [book("a", "One"), book("n", "Never seen")]).map(\.id), ["n"])
+    }
+
     func testCapAndStillMarksAllSeen() {
         var watch = ChapterWatch()
         _ = watch.update(with: [chapter("0")])

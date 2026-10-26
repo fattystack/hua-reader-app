@@ -86,13 +86,14 @@ enum ChapterAlerts {
             )
             return page.content.compactMap { book in
                 guard let series = book.seriesId, KomgaAPI.isValidID(series), KomgaAPI.isValidID(book.id) else { return nil }
+                // One baseline per server: books/latest is a window, so per-series baselines would swallow a series' first alert.
                 return WatchedChapter(
-                    id: book.id, series: "\(prefix)/\(series)", seriesTitle: book.seriesTitle ?? target.source.username, title: book.title
+                    id: book.id, series: "\(prefix)/komga", seriesTitle: book.seriesTitle ?? "Komga", title: book.title
                 )
             }
         case .opds:
             let root = try await ServerClient.feed(base, source: target.source)
-            var found = chapters(in: root, series: "\(prefix)/root", prefix: prefix)
+            var found = chapters(in: root, series: "\(prefix)/root")
             for entry in root.entries.prefix(10) {
                 guard let link = entry.navigation, let feed = try? await ServerClient.feed(link, source: target.source) else { continue }
                 found += chapters(in: feed, series: "\(prefix)/\(link.absoluteString)", title: entry.title)
@@ -101,7 +102,7 @@ enum ChapterAlerts {
         }
     }
 
-    private static func chapters(in feed: OPDSFeed, series: String, title: String? = nil, prefix: String = "") -> [WatchedChapter] {
+    private static func chapters(in feed: OPDSFeed, series: String, title: String? = nil) -> [WatchedChapter] {
         feed.entries.filter { !$0.acquisitions.isEmpty }.map {
             WatchedChapter(id: $0.id, series: series, seriesTitle: title ?? feed.title, title: $0.title)
         }
