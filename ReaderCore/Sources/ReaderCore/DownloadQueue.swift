@@ -28,6 +28,8 @@ public struct DownloadItem: Identifiable, Equatable, Sendable {
     }
 }
 
+public enum ChapterDownloadStatus: Equatable, Sendable { case notDownloaded, inProgress, downloaded }
+
 /// Queue order and state for downloads, one at a time. No networking.
 public struct DownloadQueueState: Equatable, Sendable {
     public private(set) var items: [DownloadItem] = []
@@ -77,6 +79,17 @@ public struct DownloadQueueState: Equatable, Sendable {
 
     private mutating func set(_ id: String, _ state: DownloadItem.State) {
         if let index = items.firstIndex(where: { $0.id == id }) { items[index].state = state }
+    }
+
+    /// What a chapter row shows. In the library wins (it outlives the queue); else the queue's item decides.
+    /// `stem` is the importer's title for the chapter, `library` the titles already imported.
+    public static func status(of item: DownloadItem?, stem: String, library: Set<String>) -> ChapterDownloadStatus {
+        if library.contains(stem) { return .downloaded }
+        switch item?.state {
+        case .waiting, .downloading: return .inProgress
+        case .done: return .downloaded
+        case .failed, nil: return .notDownloaded
+        }
     }
 
     /// Zero-based positions for a 1-based inclusive range, in either order, clamped to `count`.

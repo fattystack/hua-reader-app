@@ -25,17 +25,29 @@ final class DownloadQueue {
     func item(_ id: URL) -> DownloadItem? { state.items.first { $0.id == id.absoluteString } }
 
     func add(_ entries: [OPDSEntry], series: String, source: ServerSource, importer: ImportController, context: ModelContext) {
-        self.importer = importer
-        self.context = context
-        let items = entries.compactMap { entry -> DownloadItem? in
+        let items = entries.compactMap { entry -> (DownloadItem, URL)? in
             guard let acquisition = entry.downloadAcquisition else { return nil }
-            sources[acquisition.url.absoluteString] = source
-            return DownloadItem(
+            return (DownloadItem(
                 id: acquisition.url.absoluteString, title: entry.title, series: series,
                 fileExtension: acquisition.fileExtension
-            )
+            ), acquisition.url)
         }
-        state.add(items)
+        enqueue(items, source: source, importer: importer, context: context)
+    }
+
+    func add(_ books: [KomgaBook], series: String, api: KomgaAPI, source: ServerSource, importer: ImportController, context: ModelContext) {
+        let items = books.compactMap { book -> (DownloadItem, URL)? in
+            guard let url = api.file(book: book.id) else { return nil }
+            return (DownloadItem(id: url.absoluteString, title: book.title, series: series, fileExtension: book.fileExtension), url)
+        }
+        enqueue(items, source: source, importer: importer, context: context)
+    }
+
+    private func enqueue(_ items: [(DownloadItem, URL)], source: ServerSource, importer: ImportController, context: ModelContext) {
+        self.importer = importer
+        self.context = context
+        for (item, url) in items { sources[url.absoluteString] = source }
+        state.add(items.map(\.0))
         pump()
     }
 

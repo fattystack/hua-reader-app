@@ -94,6 +94,8 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
                 let progress = komgaProgress[book.id].map { #","readProgress":{"page":\#($0.page),"completed":\#($0.completed)}"# } ?? ""
                 return #"{"id":"\#(book.id)","name":"\#(book.title)","media":{"pagesCount":3}\#(progress)}"#
             }))
+        } else if kind == "books", last == "file" {
+            return ("application/vnd.comicbook+zip", cbz())
         } else if last == "thumbnail" {
             return ("image/jpeg", Self.page(id == "s2" ? 2 : 0))
         } else if kind == "books", parts.count == 4, parts[2] == "pages" {
