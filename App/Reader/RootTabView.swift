@@ -25,6 +25,7 @@ struct RootTabView: View {
             MoreView()
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
         }
+        .tint(Theme.indigo)
         .modifier(SidebarTabStyle())
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)

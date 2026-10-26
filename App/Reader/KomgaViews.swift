@@ -162,23 +162,74 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
 
 private struct KomgaBooksView: View {
     let route: KomgaBooksRoute
+    @State private var books: [KomgaBook] = []
+    @State private var loaded = false
+    @State private var newestFirst = false
+    @State private var errorMessage: String?
     @State private var reading: KomgaBook?
     @State private var reload = 0
 
+    /// The book in progress, else the first unread one.
+    private var resumeBook: KomgaBook? {
+        books.last { $0.readProgress.map { !$0.completed } ?? false } ?? books.first { $0.readProgress == nil }
+    }
+
     var body: some View {
         let server = route.server
-        KomgaList(
-            title: route.series.title, source: server.source, reload: reload,
-            url: { server.api.books(series: route.series.id, page: $0) }
-        ) { (book: KomgaBook) in
-            Button { reading = book } label: {
-                KomgaRow(
-                    thumbnail: server.api.bookThumbnail(book.id), source: server.source,
-                    title: book.title, subtitle: book.statusText, done: book.readProgress?.completed == true
-                )
+        let shown = newestFirst ? Array(books.reversed()) : books
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                hero
+                HStack {
+                    Text("\(books.count) \(books.count == 1 ? "Chapter" : "Chapters")")
+                        .font(.title3.bold())
+                    Spacer()
+                    Button { newestFirst.toggle() } label: {
+                        Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Sort chapters")
+                    .accessibilityValue(newestFirst ? "Newest first" : "Oldest first")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 20)
+                ForEach(shown) { book in
+                    Button { reading = book } label: {
+                        ChapterRow(book: book)
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, 16)
+                }
             }
-            .foregroundStyle(.primary)
+            .padding(.bottom, 96)
         }
+        .background(alignment: .top) {
+            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 360).ignoresSafeArea()
+        }
+        .overlay {
+            if !loaded { ProgressView() } else if books.isEmpty && errorMessage == nil {
+                ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let book = resumeBook {
+                Button { reading = book } label: {
+                    Label(book.readProgress == nil ? "Start" : "Resume", systemImage: "book.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 50)
+                        .foregroundStyle(.white)
+                        .background(Color.accentColor, in: Capsule())
+                        .shadow(color: Color.accentColor.opacity(0.4), radius: 12, y: 6)
+                }
+                .padding(.bottom, 12)
+                .accessibilityLabel("\(book.readProgress == nil ? "Start" : "Resume") \(book.title)")
+            }
+        }
+        .navigationTitle(route.series.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: reload) { await load() }
+        .komgaAlert($errorMessage)
         .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
             RemoteReaderView(
                 cache: server.api.cacheKey(book: $0.id).map { "komga/" + $0 }, count: $0.media.pagesCount, start: $0.startIndex, source: server.source,
@@ -192,6 +243,66 @@ private struct KomgaBooksView: View {
                 }
             )
         }
+    }
+
+    private var hero: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            OPDSThumbnail(url: route.server.api.seriesThumbnail(route.series.id), source: route.server.source)
+                .frame(width: 112, height: 168)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(route.series.title).font(.title2.bold())
+                Text(route.server.title).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func load() async {
+        do {
+            var all: [KomgaBook] = []
+            var page = 0
+            while true {
+                let result: KomgaPage<KomgaBook> = try await komgaGet(route.server.api.books(series: route.series.id, page: page), source: route.server.source)
+                all += result.content
+                if result.last { break }
+                page += 1
+            }
+            books = all
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        loaded = true
+    }
+}
+
+private struct ChapterRow: View {
+    let book: KomgaBook
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(book.title).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(book.statusText)
+                    .font(.footnote)
+                    .foregroundStyle(book.readProgress.map { !$0.completed } ?? false ? Color.accentColor : .secondary)
+            }
+            Spacer(minLength: 0)
+            if book.readProgress?.completed == true {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
