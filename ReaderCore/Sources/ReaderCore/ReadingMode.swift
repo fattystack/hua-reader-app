@@ -23,6 +23,14 @@ public enum ReadingMode: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// UserDefaults key for the default reading mode of new imports. Missing or unknown means automatic.
+    public static let defaultPreferenceKey = "defaultReadingMode"
+
+    /// The mode a new import starts in: the user's fixed choice, else the page-shape guess.
+    public static func forNewImport(preference: String?, pages: [PixelSize]) -> ReadingMode {
+        preference.flatMap(ReadingMode.init(rawValue:)) ?? suggested(for: pages)
+    }
+
     /// New imports default to manga order, or vertical when most pages are tall strips.
     /// A page counts as tall when its height is more than 2.2× its width. A missing
     /// width counts as tall, matching the previous reader's division-by-zero behavior.

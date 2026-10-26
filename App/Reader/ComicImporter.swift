@@ -320,7 +320,10 @@ enum ComicImporter {
         // Last step: the comic appears in the library whole or not at all.
         try FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: directory, to: LibraryFiles.directory(id: id, root: libraryRoot))
-        let mode = ReadingMode.suggested(for: pages.map(\.pixelSize))
+        let mode = ReadingMode.forNewImport(
+            preference: UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey),
+            pages: pages.map(\.pixelSize)
+        )
         return BuiltComic(
             id: id,
             title: title,
