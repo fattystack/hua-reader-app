@@ -1,5 +1,6 @@
 import Foundation
 import ReaderCore
+import os
 import Security
 import SwiftData
 
@@ -10,8 +11,11 @@ final class ServerRecord {
     var urlString: String
     var username: String
     var createdAt: Date
+    /// "opds", "komga" or "kavita". The default keeps stores created before this field loadable.
+    var kindRaw: String = "opds"
 
-    init(name: String, urlString: String, username: String) {
+    init(name: String, urlString: String, username: String, kind: ServerKind = .opds) {
+        self.kindRaw = kind.rawValue
         self.id = UUID()
         self.name = name
         self.urlString = urlString
@@ -19,14 +23,34 @@ final class ServerRecord {
         self.createdAt = .now
     }
 
-    var source: ServerSource { ServerSource(id: id, username: username, baseURL: URL(string: urlString)) }
+    var source: ServerSource {
+        ServerSource(
+            id: id, username: username, baseURL: URL(string: urlString),
+            kavita: kind == .kavita ? URL(string: urlString).map(KavitaAPI.init) : nil
+        )
+    }
+    var kind: ServerKind { ServerKind(rawValue: kindRaw) ?? .opds }
+}
+
+enum ServerKind: String, CaseIterable, Identifiable {
+    case opds, komga, kavita
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .opds: "OPDS"
+        case .komga: "Komga"
+        case .kavita: "Kavita"
+        }
+    }
 }
 
 /// What a request needs to talk to a server. The password stays in the Keychain until a request is built.
+/// For Kavita the Keychain holds the API key instead, and `kavita` is set.
 struct ServerSource: Hashable, Sendable {
     var id: UUID
     var username: String
     var baseURL: URL?
+    var kavita: KavitaAPI?
 }
 
 enum Keychain {
@@ -36,23 +60,43 @@ enum Keychain {
          kSecAttrAccount as String: account]
     }
 
+    #if DEBUG
+    private static let debugSecrets = OSAllocatedUnfairLock(initialState: [UUID: String]())
+    #endif
+
     static func password(for id: UUID) -> String? {
         var request = query(id.uuidString)
         request[kSecReturnData as String] = true
         var result: AnyObject?
         guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            #if DEBUG
+            return debugSecrets.withLock { $0[id] }
+            #else
             return nil
+            #endif
         }
         return String(data: data, encoding: .utf8)
     }
 
-    static func setPassword(_ password: String, for id: UUID) {
+    /// False when the Keychain refused the write.
+    @discardableResult
+    static func setPassword(_ password: String, for id: UUID) -> Bool {
         SecItemDelete(query(id.uuidString) as CFDictionary)
-        guard !password.isEmpty else { return }
+        #if DEBUG
+        debugSecrets.withLock { $0[id] = nil }
+        #endif
+        guard !password.isEmpty else { return true }
         var item = query(id.uuidString)
         item[kSecValueData as String] = Data(password.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        let status = SecItemAdd(item as CFDictionary, nil)
+        #if DEBUG
+        // UI tests run unsigned, where the Keychain refuses writes; keep the secret in memory for the session.
+        if status != errSecSuccess { debugSecrets.withLock { $0[id] = password } }
+        return true
+        #else
+        return status == errSecSuccess
+        #endif
     }
 }
 
@@ -92,6 +136,22 @@ enum ServerClient {
             let (data, response) = try await URLSession.shared.data(for: request(url, source: source))
             try check(response)
             return data
+        } catch let error as ServerError {
+            throw error
+        } catch {
+            throw ServerError.network(error.localizedDescription)
+        }
+    }
+
+    /// A request with a body (Komga read-progress PATCH).
+    static func send(_ url: URL, method: String, body: Data, source: ServerSource) async throws {
+        var request = request(url, source: source)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            try check(response)
         } catch let error as ServerError {
             throw error
         } catch {

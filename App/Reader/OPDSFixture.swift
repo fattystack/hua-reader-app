@@ -3,15 +3,21 @@ import Foundation
 import SwiftData
 import UIKit
 
-/// `-UITestOPDSFixture`: serves a tiny OPDS catalog for the fake host https://opds.test/ and adds it as a server.
+/// `-UITestOPDSFixture`: serves a tiny OPDS catalog for the fake host https://opds.test/ and a fake Komga for
+/// https://komga.test/ (which remembers read-progress PATCHes), and adds both as servers. https://kavita.test/ is a
+/// fake Kavita (OPDS with page streaming plus the reader API); the UI test adds it through the form.
 final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "opds.test" }
+    override class func canInit(with request: URLRequest) -> Bool { ["opds.test", "komga.test", "kavita.test"].contains(request.url?.host) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let (type, body) = Self.respond(to: url)
+        let (type, body) = switch url.host {
+        case "komga.test": Self.komga(url, request)
+        case "kavita.test": Self.kavita(url, request)
+        default: Self.respond(to: url)
+        }
         let response = HTTPURLResponse(
             url: url, statusCode: body == nil ? 404 : 200, httpVersion: nil, headerFields: ["Content-Type": type]
         )!
@@ -55,8 +61,121 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: Komga
+
+    private static let komgaLock = NSLock()
+    nonisolated(unsafe) static var komgaProgress: [String: (page: Int, completed: Bool)] = ["v2": (2, false), "v3": (3, true)]
+    private static let komgaBooks: [String: [(id: String, title: String)]] = [
+        "s1": [("v1", "Fixture Volume 1"), ("v2", "Fixture Volume 2")],
+        "s2": [("v3", "Other Volume 1")],
+    ]
+
+    private static func komga(_ url: URL, _ request: URLRequest) -> (String, Data?) {
+        let json = "application/json"
+        let parts = url.path.split(separator: "/").map(String.init).dropFirst(2).map { $0 }
+        func page(_ items: [String]) -> Data { Data(#"{"content":[\#(items.joined(separator: ","))],"last":true}"#.utf8) }
+        guard url.path.hasPrefix("/api/v1/"), let kind = parts.first, let last = parts.last else { return ("text/plain", nil) }
+        let id = parts.count > 1 ? parts[1] : ""
+        if last == "latest", kind == "books" {
+            return (json, page(["s1": komgaBooks["s1"]!, "s2": komgaBooks["s2"]!].sorted { $0.key < $1.key }.flatMap { series in
+                series.value.map { #"{"id":"\#($0.id)","name":"\#($0.title)","seriesId":"\#(series.key)","seriesTitle":"Series \#(series.key)","media":{"pagesCount":3}}"# }
+            }))
+        } else if last == "libraries" {
+            return (json, Data(#"[{"id":"l1","name":"Fixture Manga"}]"#.utf8))
+        } else if last == "series" {
+            return (json, page([
+                #"{"id":"s1","name":"Fixture Series","booksCount":2}"#,
+                #"{"id":"s2","name":"Another Series","booksCount":1}"#,
+            ]))
+        } else if kind == "series", last == "books" {
+            komgaLock.lock()
+            defer { komgaLock.unlock() }
+            return (json, page((komgaBooks[id] ?? []).map { book in
+                let progress = komgaProgress[book.id].map { #","readProgress":{"page":\#($0.page),"completed":\#($0.completed)}"# } ?? ""
+                return #"{"id":"\#(book.id)","name":"\#(book.title)","media":{"pagesCount":3}\#(progress)}"#
+            }))
+        } else if last == "thumbnail" {
+            return ("image/jpeg", Self.page(id == "s2" ? 2 : 0))
+        } else if kind == "books", parts.count == 4, parts[2] == "pages" {
+            return ("image/jpeg", Self.page((Int(last) ?? 1) - 1))
+        } else if last == "read-progress", request.httpMethod == "PATCH" {
+            if let dict = try? JSONSerialization.jsonObject(with: bodyData(request)) as? [String: Any],
+               let number = dict["page"] as? Int, let done = dict["completed"] as? Bool {
+                komgaLock.lock()
+                komgaProgress[id] = (number, done)
+                komgaLock.unlock()
+            }
+            return (json, Data())
+        }
+        return ("text/plain", nil)
+    }
+
+    private static func bodyData(_ request: URLRequest) -> Data {
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                if read <= 0 { break }
+                body += buffer[..<read]
+            }
+            stream.close()
+        }
+        return body
+    }
+
+    // MARK: Kavita
+
+    /// 0-based page the fake server last saw for its one chapter; starts on the second page.
+    nonisolated(unsafe) static var kavitaPage = 1
+    private static let kavitaKey = "fixturekey"
+
+    private static func kavita(_ url: URL, _ request: URLRequest) -> (String, Data?) {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        let json = "application/json"
+        let root = "/api/opds/\(kavitaKey)"
+        switch url.path {
+        case root:
+            return (atom, feed("Fixture Kavita", """
+                <entry><title>Fixture Series</title><id>s</id>
+                <link rel="subsection" href="\(root)/series/2" type="\(atom)"/></entry>
+                """))
+        case root + "/series/2":
+            return (atom, feed("Fixture Series", """
+                <entry><title>Fixture Chapter</title><id>c</id><author><name>Fixture Author</name></author>
+                <summary>A generated Kavita chapter with three pages.</summary>
+                <link rel="http://opds-spec.org/image/thumbnail" href="/t/One.jpg" type="image/jpeg"/>
+                <link rel="http://vaemendis.net/opds-pse/stream" pse:count="3" type="image/jpeg"
+                 href="\(root)/image?libraryId=1&amp;seriesId=2&amp;volumeId=3&amp;chapterId=4&amp;pageNumber={pageNumber}&amp;apiKey=\(kavitaKey)"/>
+                </entry>
+                """))
+        case root + "/image":
+            return value("apiKey") == kavitaKey ? ("image/jpeg", page(Int(value("pageNumber") ?? "") ?? 0)) : ("text/plain", nil)
+        case "/t/One.jpg":
+            return respond(to: url)
+        case "/api/Plugin/authenticate":
+            return value("apiKey") == kavitaKey && request.httpMethod == "POST"
+                ? (json, Data(#"{"token":"fixture-jwt"}"#.utf8)) : ("text/plain", nil)
+        case "/api/reader/get-progress" where request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-jwt":
+            return (json, Data(#"{"pageNum":\#(kavitaPage),"chapterId":4}"#.utf8))
+        case "/api/reader/progress" where request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-jwt":
+            if let dict = try? JSONSerialization.jsonObject(with: bodyData(request)) as? [String: Any],
+               dict["chapterId"] as? Int == 4, dict["seriesId"] as? Int == 2, let number = dict["pageNum"] as? Int {
+                komgaLock.lock()
+                // A save that repeats the stored page is a needless push; reset so the UI test notices.
+                kavitaPage = number == kavitaPage ? 0 : number
+                komgaLock.unlock()
+            }
+            return (json, Data())
+        default:
+            return ("text/plain", nil)
+        }
+    }
+
     private static func feed(_ title: String, _ inner: String) -> Data {
-        Data(#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>\#(title)</title>\#(inner)</feed>"#.utf8)
+        Data(#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:pse="http://vaemendis.net/opds-pse/ns"><title>\#(title)</title>\#(inner)</feed>"#.utf8)
     }
 
     private static func entry(_ key: String) -> String {
@@ -117,10 +236,13 @@ enum OPDSFixture {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         guard ProcessInfo.processInfo.arguments.contains("-UITestOPDSFixture") else { return }
+        OPDSFixtureProtocol.komgaProgress = ["v2": (2, false), "v3": (3, true)]
+        OPDSFixtureProtocol.kavitaPage = 1
         URLProtocol.registerClass(OPDSFixtureProtocol.self)
         let context = container.mainContext
         try? context.delete(model: ServerRecord.self)
         context.insert(ServerRecord(name: "Fixture Library", urlString: "https://opds.test/", username: ""))
+        context.insert(ServerRecord(name: "Fixture Komga", urlString: "https://komga.test/", username: "", kind: .komga))
         try? context.save()
     }
 }
