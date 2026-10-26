@@ -30,9 +30,24 @@ struct MoreView: View {
 struct SettingsView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @Environment(ProStore.self) private var pro
+    @State private var showPaywall = false
 
     var body: some View {
         Form {
+            Section {
+                Button {
+                    showPaywall = true
+                } label: {
+                    LabeledContent {
+                        Text(pro.isPro ? "Active" : "Free")
+                    } label: {
+                        Label("Reader Pro", systemImage: "sparkles")
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+
             Section {
                 Picker("Appearance", selection: $appearanceRaw) {
                     ForEach(AppearancePreference.allCases) { preference in
@@ -52,6 +67,7 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 
