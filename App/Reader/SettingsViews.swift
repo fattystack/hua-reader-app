@@ -130,7 +130,7 @@ struct AboutView: View {
                 Text("There is no catalogue, no scrapers, and no plugin system.")
             }
             Section("Privacy") {
-                Text("Reader makes no network requests and has no ads or analytics. Your comics and reading progress stay on this device.")
+                Text("Reader only contacts catalog servers you add yourself, and has no ads or analytics. Your comics and reading progress stay on this device.")
             }
             Section {
                 NavigationLink("Credits") { CreditsView() }

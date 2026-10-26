@@ -19,13 +19,14 @@ final class ServerRecord {
         self.createdAt = .now
     }
 
-    var source: ServerSource { ServerSource(id: id, username: username) }
+    var source: ServerSource { ServerSource(id: id, username: username, baseURL: URL(string: urlString)) }
 }
 
 /// What a request needs to talk to a server. The password stays in the Keychain until a request is built.
 struct ServerSource: Hashable, Sendable {
     var id: UUID
     var username: String
+    var baseURL: URL?
 }
 
 enum Keychain {
@@ -73,7 +74,7 @@ enum ServerError: LocalizedError {
 enum ServerClient {
     static func request(_ url: URL, source: ServerSource) -> URLRequest {
         var request = URLRequest(url: url)
-        if !source.username.isEmpty {
+        if !source.username.isEmpty, let base = source.baseURL, shouldSendCredentials(server: base, to: url) {
             let login = "\(source.username):\(Keychain.password(for: source.id) ?? "")"
             request.setValue("Basic " + Data(login.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
         }

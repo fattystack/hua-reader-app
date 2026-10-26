@@ -40,6 +40,7 @@ final class ImportController {
     private struct ImportJob {
         var tokens: [SecurityScope]
         var deleteInboxCopies: Bool
+        var completion: CheckedContinuation<Bool, Never>?
     }
 
     private var queue: [ImportJob] = []
@@ -49,7 +50,9 @@ final class ImportController {
         showPicker = true
     }
 
-    func importFiles(_ tokens: [SecurityScope], context: ModelContext) async {
+    /// True when this import added at least one comic. Waits its turn if another import is running.
+    @discardableResult
+    func importFiles(_ tokens: [SecurityScope], context: ModelContext) async -> Bool {
         await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false), context: context)
     }
 
@@ -60,14 +63,21 @@ final class ImportController {
         await enqueue(ImportJob(tokens: [token], deleteInboxCopies: true), context: context)
     }
 
-    private func enqueue(_ job: ImportJob, context: ModelContext) async {
+    @discardableResult
+    private func enqueue(_ job: ImportJob, context: ModelContext) async -> Bool {
         if isImporting {
-            queue.append(job)
-            return
+            return await withCheckedContinuation { continuation in
+                var queued = job
+                queued.completion = continuation
+                queue.append(queued)
+            }
         }
+        var first = false
         var next: ImportJob? = job
         while let current = next {
             let accepted = await runImport(current.tokens, context: context)
+            if current.completion == nil { first = accepted }
+            current.completion?.resume(returning: accepted)
             if accepted, current.deleteInboxCopies {
                 for token in current.tokens {
                     InboxCopy.remove(token.url)
@@ -75,6 +85,7 @@ final class ImportController {
             }
             next = queue.isEmpty ? nil : queue.removeFirst()
         }
+        return first
     }
 
     private func runImport(_ tokens: [SecurityScope], context: ModelContext) async -> Bool {
