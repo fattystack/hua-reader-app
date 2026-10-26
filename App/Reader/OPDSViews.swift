@@ -11,6 +11,8 @@ struct OPDSLocation: Hashable {
 struct OPDSBook: Hashable {
     var source: ServerSource
     var entry: OPDSEntry
+    /// The title of the feed the entry was listed in.
+    var series: String
 }
 
 struct OPDSFeedView: View {
@@ -23,6 +25,12 @@ struct OPDSFeedView: View {
     @State private var loading = false
     @State private var generation = 0
     @State private var errorMessage: String?
+    @State private var rangeEntries: [OPDSEntry]?
+    @State private var nothingToDownload = false
+    @Environment(DownloadQueue.self) private var downloads
+    @Environment(ImportController.self) private var importer
+    @Environment(\.modelContext) private var modelContext
+    @Query private var comics: [ComicRecord]
 
     var body: some View {
         List {
@@ -43,6 +51,39 @@ struct OPDSFeedView: View {
         }
         .navigationTitle(location.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if entries.contains(where: { $0.downloadAcquisition != nil }) {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Download All") { Task { await queueEntries { $0 } } }
+                        // shortcut: OPDS has no read state, so unread means not in the library yet; same as All.
+                        Button("Download Unread") { Task { await queueEntries { $0 } } }
+                        Button("Download Range…") { Task {
+                            let feed = await downloadableFeed()
+                            let titles = feed.map { DownloadItem.stem(of: $0.title) }
+                            if DownloadQueueState.missing(titles, inLibrary: libraryTitles).isEmpty {
+                                nothingToDownload = true
+                            } else {
+                                rangeEntries = feed
+                            }
+                        } }
+                    } label: {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                    .accessibilityLabel("Download options")
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { rangeEntries != nil }, set: { if !$0 { rangeEntries = nil } })) {
+            if let rangeEntries {
+                DownloadRangeSheet(count: rangeEntries.count) { from, to in
+                    let titles = rangeEntries.map { DownloadItem.stem(of: $0.title) }
+                    let picked = DownloadQueueState.range(from: from, to: to, titles: titles, inLibrary: libraryTitles)
+                        .map { rangeEntries[$0] }
+                    if picked.isEmpty { nothingToDownload = true } else { queue(picked) }
+                }
+            }
+        }
         .modifier(SearchIf(enabled: search != nil, text: $query))
         .onSubmit(of: .search) { Task { await runSearch() } }
         .onChange(of: query) { _, text in
@@ -51,6 +92,11 @@ struct OPDSFeedView: View {
             Task { await load(location.url, append: false) }
         }
         .task { await load(location.url, append: false) }
+        .alert("Nothing to Download", isPresented: $nothingToDownload) {
+            Button("OK") {}
+        } message: {
+            Text("Everything here is already in your library.")
+        }
         .alert(
             "Couldn't load catalog",
             isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
@@ -68,7 +114,7 @@ struct OPDSFeedView: View {
                 Label(entry.title, systemImage: "folder")
             }
         } else {
-            NavigationLink(value: OPDSBook(source: location.source, entry: entry)) {
+            NavigationLink(value: OPDSBook(source: location.source, entry: entry, series: location.title)) {
                 HStack(spacing: 12) {
                     OPDSThumbnail(url: entry.thumbnail, source: location.source)
                         .frame(width: 44, height: 64)
@@ -101,6 +147,34 @@ struct OPDSFeedView: View {
             next = nil
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Every entry of this feed that can be downloaded, in feed order, following "next" pages.
+    private func downloadableFeed() async -> [OPDSEntry] {
+        let rest = await followPages(from: next) { url in
+            let feed = try await ServerClient.feed(url, source: location.source)
+            return (feed.entries, feed.next)
+        }
+        if let error = rest.error { errorMessage = error.localizedDescription }
+        return (entries + rest.items).filter { $0.downloadAcquisition != nil }
+    }
+
+    private var libraryTitles: Set<String> { Set(comics.map(\.title)) }
+
+    /// The downloadable entries that are not in the library.
+    private func downloadable() async -> [OPDSEntry] {
+        let candidates = await downloadableFeed()
+        let titles = candidates.map { DownloadItem.stem(of: $0.title) }
+        return DownloadQueueState.missing(titles, inLibrary: libraryTitles).map { candidates[$0] }
+    }
+
+    private func queueEntries(_ pick: ([OPDSEntry]) -> [OPDSEntry]) async {
+        let picked = pick(await downloadable())
+        if picked.isEmpty { nothingToDownload = true } else { queue(picked) }
+    }
+
+    private func queue(_ picked: [OPDSEntry]) {
+        downloads.add(picked, series: location.title, source: location.source, importer: importer, context: modelContext)
     }
 
     private func runSearch() async {
@@ -168,16 +242,22 @@ private struct KavitaReading: Identifiable {
 struct OPDSBookView: View {
     let book: OPDSBook
     @Environment(ImportController.self) private var importer
+    @Environment(DownloadQueue.self) private var downloads
     @Environment(\.modelContext) private var modelContext
-    @State private var downloading = false
-    @State private var added = false
+    @Query private var comics: [ComicRecord]
     @State private var opening = false
     @State private var reading: KavitaReading?
     @State private var errorMessage: String?
 
-    private var acquisition: OPDSAcquisition? {
-        book.entry.acquisitions.first { $0.kind == .archive } ?? book.entry.acquisitions.first { $0.kind == .pdf }
-            ?? book.entry.acquisitions.first { $0.kind == .image }
+    private var acquisition: OPDSAcquisition? { book.entry.downloadAcquisition }
+
+    private var queued: DownloadItem? { acquisition.flatMap { downloads.item($0.url) } }
+
+    private var added: Bool {
+        guard let item = queued else {
+            return comics.contains { $0.title == DownloadItem.stem(of: book.entry.title) }
+        }
+        return item.state == .done
     }
 
     private var unsupportedReason: String {
@@ -214,19 +294,22 @@ struct OPDSBookView: View {
                     .controlSize(.large)
                     .disabled(opening)
                 }
-                if let acquisition {
+                if acquisition != nil {
                     Button {
-                        Task { await download(acquisition) }
+                        downloads.add([book.entry], series: book.series, source: book.source, importer: importer, context: modelContext)
                     } label: {
                         HStack {
-                            if downloading { ProgressView() }
-                            Text(added ? "Added to Library" : downloading ? "Downloading…" : "Download")
+                            if queued?.state == .downloading { ProgressView() }
+                            Text(label)
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(downloading || added)
+                    .disabled(added || queued?.state == .waiting || queued?.state == .downloading)
+                    if case .failed(let message) = queued?.state {
+                        Text(message).font(.footnote).foregroundStyle(.red)
+                    }
                 } else if book.entry.stream == nil {
                     Text("\(unsupportedReason) Reader can't download this entry.")
                         .foregroundStyle(.secondary)
@@ -270,17 +353,12 @@ struct OPDSBookView: View {
         }
     }
 
-    private func download(_ acquisition: OPDSAcquisition) async {
-        downloading = true
-        defer { downloading = false }
-        let base = book.entry.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let name = (base.isEmpty ? "Download" : base) + "." + acquisition.fileExtension
-        do {
-            let file = try await ServerClient.download(acquisition.url, source: book.source, name: name)
-            // shortcut: the temp file is left for the system to purge; the import may be queued behind another one.
-            added = await importer.importFiles([SecurityScope(file)], context: modelContext)
-        } catch {
-            errorMessage = error.localizedDescription
+    private var label: String {
+        if added { return "Added to Library" }
+        switch queued?.state {
+        case .waiting: return downloads.state.isPaused ? "Queued (paused)" : "Queued"
+        case .downloading: return "Downloading…"
+        default: return "Download"
         }
     }
 }
@@ -375,5 +453,35 @@ struct AddServerView: View {
         modelContext.insert(server)
         try? modelContext.save()
         dismiss()
+    }
+}
+
+struct DownloadRangeSheet: View {
+    let count: Int
+    let start: (Int, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var from = 1
+    @State private var to = 1
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Stepper("From: \(from)", value: $from, in: 1...max(count, 1))
+                Stepper("To: \(to)", value: $to, in: 1...max(count, 1))
+            }
+            .navigationTitle("Download Range")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Download") {
+                        start(from, to)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { to = count }
+        }
+        .presentationDetents([.medium])
     }
 }

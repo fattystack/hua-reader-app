@@ -40,6 +40,7 @@ final class ImportController {
     private struct ImportJob {
         var tokens: [SecurityScope]
         var deleteInboxCopies: Bool
+        var series: String?
         var completion: CheckedContinuation<Bool, Never>?
     }
 
@@ -52,15 +53,15 @@ final class ImportController {
 
     /// True when this import added at least one comic. Waits its turn if another import is running.
     @discardableResult
-    func importFiles(_ tokens: [SecurityScope], context: ModelContext) async -> Bool {
-        await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false), context: context)
+    func importFiles(_ tokens: [SecurityScope], context: ModelContext, series: String? = nil) async -> Bool {
+        await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false, series: series), context: context)
     }
 
     /// File handed over by iOS because this app is registered for ZIP and CBZ.
     /// The security scope is already started. A copy that iOS placed in
     /// Documents/Inbox is removed after it has been copied into the library.
     func importOpenedFile(_ token: SecurityScope, context: ModelContext) async {
-        await enqueue(ImportJob(tokens: [token], deleteInboxCopies: true), context: context)
+        await enqueue(ImportJob(tokens: [token], deleteInboxCopies: true, series: nil), context: context)
     }
 
     @discardableResult
@@ -75,7 +76,7 @@ final class ImportController {
         var first = false
         var next: ImportJob? = job
         while let current = next {
-            let accepted = await runImport(current.tokens, context: context)
+            let accepted = await runImport(current.tokens, context: context, series: current.series)
             if current.completion == nil { first = accepted }
             current.completion?.resume(returning: accepted)
             if accepted, current.deleteInboxCopies {
@@ -88,7 +89,7 @@ final class ImportController {
         return first
     }
 
-    private func runImport(_ tokens: [SecurityScope], context: ModelContext) async -> Bool {
+    private func runImport(_ tokens: [SecurityScope], context: ModelContext, series: String?) async -> Bool {
         defer { tokens.forEach { $0.close() } }
         let urls = tokens.map(\.url)
         guard !urls.isEmpty else { return false }
@@ -141,17 +142,17 @@ final class ImportController {
         }
 
         for comic in batch.comics {
-            context.insert(
-                ComicRecord(
-                    id: comic.id,
-                    title: comic.title,
-                    pageCount: comic.pageCount,
-                    coverFileName: comic.coverFileName,
-                    sourceRaw: comic.sourceRaw,
-                    addedAt: .now,
-                    modeRaw: comic.modeRaw
-                )
+            let record = ComicRecord(
+                id: comic.id,
+                title: comic.title,
+                pageCount: comic.pageCount,
+                coverFileName: comic.coverFileName,
+                sourceRaw: comic.sourceRaw,
+                addedAt: .now,
+                modeRaw: comic.modeRaw
             )
+            record.seriesName = series
+            context.insert(record)
         }
         try? context.save()
 

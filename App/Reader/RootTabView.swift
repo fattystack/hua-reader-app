@@ -8,6 +8,7 @@ struct RootTabView: View {
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @State private var importAfterOnboarding = false
     @State private var importer = ImportController()
+    @State private var downloads = DownloadQueue()
     @State private var watched = WatchedFolderController()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -27,6 +28,11 @@ struct RootTabView: View {
         .modifier(SidebarTabStyle())
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)
+        .environment(downloads)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { downloads.enteredBackground() }
+            if phase == .active { downloads.enteredForeground() }
+        }
         .environment(watched)
         .fullScreenCover(
             isPresented: Binding(get: { !hasSeenOnboarding }, set: { _ in }),
