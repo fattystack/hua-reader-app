@@ -6,12 +6,22 @@ public struct WatchedChapter: Codable, Hashable, Sendable {
     public var series: String
     public var seriesTitle: String
     public var title: String
+    /// What the Updates list needs to show and open the chapter: the server, its cover, and the sub-catalog to open.
+    public var serverID: UUID?
+    public var thumbnail: URL?
+    public var link: URL?
 
-    public init(id: String, series: String, seriesTitle: String, title: String) {
+    public init(
+        id: String, series: String, seriesTitle: String, title: String,
+        serverID: UUID? = nil, thumbnail: URL? = nil, link: URL? = nil
+    ) {
         self.id = id
         self.series = series
         self.seriesTitle = seriesTitle
         self.title = title
+        self.serverID = serverID
+        self.thumbnail = thumbnail
+        self.link = link
     }
 }
 

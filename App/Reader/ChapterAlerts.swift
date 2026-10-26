@@ -11,6 +11,7 @@ enum ChapterAlerts {
     static let taskID = "com.fattystack.reader.chapter-refresh"
     static let enabledKey = "chapterAlertsEnabled"
     private static let watchKey = "chapterWatch"
+    static let checkedAtKey = "updatesCheckedAt"
 
     private struct Target: Sendable {
         var id: UUID
@@ -64,10 +65,28 @@ enum ChapterAlerts {
         }
         guard !Task.isCancelled else { return (0, []) }
         var watch = savedWatch()
-        let new = watch.update(with: fetched)
+        // The list keeps every new chapter; only the notifications are capped per run.
+        let new = watch.update(with: fetched, limit: .max)
         if let data = try? JSONEncoder().encode(watch) { UserDefaults.standard.set(data, forKey: watchKey) }
-        if notify { await post(new) }
+        record(new, servers: servers, in: container.mainContext)
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: checkedAtKey)
+        if notify { await post(Array(new.prefix(ChapterWatch.maxAlertsPerRun))) }
         return (Set(fetched.map(\.series)).count, new)
+    }
+
+    /// Stores new chapters for the Updates tab, skipping ones already listed, and keeps only the newest `UpdateFeed.cap`.
+    @MainActor
+    private static func record(_ new: [WatchedChapter], servers: [ServerRecord], in context: ModelContext) {
+        let names = Dictionary(servers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let existing = (try? context.fetch(FetchDescriptor<UpdateRecord>())) ?? []
+        let keys = Set(UpdateFeed.fresh(new.map(\.key), existing: Set(existing.map(\.key))))
+        var added = Set<String>()
+        for chapter in new where keys.contains(chapter.key) && added.insert(chapter.key).inserted {
+            context.insert(UpdateRecord(chapter, serverName: chapter.serverID.flatMap { names[$0] } ?? ""))
+        }
+        let all = (try? context.fetch(FetchDescriptor<UpdateRecord>())) ?? []
+        for old in UpdateFeed.expired(all, date: \.foundAt) { context.delete(old) }
+        try? context.save()
     }
 
     private static func savedWatch() -> ChapterWatch {
@@ -88,15 +107,16 @@ enum ChapterAlerts {
                 guard let series = book.seriesId, KomgaAPI.isValidID(series), KomgaAPI.isValidID(book.id) else { return nil }
                 // One baseline per server: books/latest is a window, so per-series baselines would swallow a series' first alert.
                 return WatchedChapter(
-                    id: book.id, series: "\(prefix)/komga", seriesTitle: book.seriesTitle ?? "Komga", title: book.title
+                    id: book.id, series: "\(prefix)/komga", seriesTitle: book.seriesTitle ?? "Komga", title: book.title,
+                    serverID: target.id, thumbnail: KomgaAPI(base: base).bookThumbnail(book.id)
                 )
             }
         case .opds:
             let root = try await ServerClient.feed(base, source: target.source)
-            var found = chapters(in: root, series: "\(prefix)/root")
+            var found = chapters(in: root, series: "\(prefix)/root", server: target.id, link: base)
             for entry in root.entries.prefix(10) {
                 guard let link = entry.navigation, let feed = try? await ServerClient.feed(link, source: target.source) else { continue }
-                found += chapters(in: feed, series: "\(prefix)/\(link.absoluteString)", title: entry.title)
+                found += chapters(in: feed, series: "\(prefix)/\(link.absoluteString)", title: entry.title, server: target.id, link: link)
             }
             return found
         case .kavita:
@@ -105,9 +125,14 @@ enum ChapterAlerts {
         }
     }
 
-    private static func chapters(in feed: OPDSFeed, series: String, title: String? = nil) -> [WatchedChapter] {
+    private static func chapters(
+        in feed: OPDSFeed, series: String, title: String? = nil, server: UUID, link: URL
+    ) -> [WatchedChapter] {
         feed.entries.filter { !$0.acquisitions.isEmpty }.map {
-            WatchedChapter(id: $0.id, series: series, seriesTitle: title ?? feed.title, title: $0.title)
+            WatchedChapter(
+                id: $0.id, series: series, seriesTitle: title ?? feed.title, title: $0.title,
+                serverID: server, thumbnail: $0.thumbnail, link: link
+            )
         }
     }
 

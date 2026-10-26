@@ -103,3 +103,28 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// A new chapter found by the background or pull-to-refresh check; listed in the Updates tab.
+@Model
+final class UpdateRecord {
+    var key: String
+    var serverID: UUID?
+    var serverName: String
+    var seriesTitle: String
+    var chapterTitle: String
+    var foundAt: Date
+    var thumbnailURL: String?
+    /// The OPDS sub-catalog that lists the chapter; nil for Komga, which opens at its server.
+    var linkURL: String?
+
+    init(_ chapter: WatchedChapter, serverName: String, foundAt: Date = .now) {
+        self.key = chapter.key
+        self.serverID = chapter.serverID
+        self.serverName = serverName
+        self.seriesTitle = chapter.seriesTitle
+        self.chapterTitle = chapter.title
+        self.foundAt = foundAt
+        self.thumbnailURL = chapter.thumbnail?.absoluteString
+        self.linkURL = chapter.link?.absoluteString
+    }
+}
