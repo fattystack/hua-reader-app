@@ -68,7 +68,9 @@ final class ComicRecord {
             title: title,
             addedAt: addedAt,
             lastReadAt: lastReadAt,
-            categoryID: category?.id.uuidString
+            categoryID: category?.id.uuidString,
+            source: sourceRaw,
+            pagesLeft: lastReadAt == nil ? pageCount : max(0, pageCount - lastPage - 1)
         )
     }
 }
