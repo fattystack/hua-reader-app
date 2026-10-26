@@ -54,10 +54,8 @@ final class SmokeTests: ReaderUITestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         snap("06-reader-webtoon")
 
-        // Tapping a webtoon page opens the settings sheet, where the reading mode is chosen.
+        // Tapping a webtoon page shows the reader controls, where the reading mode is chosen.
         first.tap()
-        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        app.swipeUp() // expands the sheet so the reading modes are on screen
         let manga = app.buttons["Right to Left, Manga"]
         XCTAssertTrue(manga.waitForExistence(timeout: 5))
         snap("07-reader-settings")
