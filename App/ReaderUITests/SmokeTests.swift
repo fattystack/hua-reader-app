@@ -33,6 +33,7 @@ final class SmokeTests: ReaderUITestCase {
         let card = comicCard("Sample Manga")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
 
         let first = page(1, of: 8)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -50,6 +51,7 @@ final class SmokeTests: ReaderUITestCase {
         let card = comicCard("Sample Webtoon")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
         let first = page(1, of: 5)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         snap("06-reader-webtoon")
@@ -66,6 +68,8 @@ final class SmokeTests: ReaderUITestCase {
         let back = app.buttons["Back to library"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
+        XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
     }
 

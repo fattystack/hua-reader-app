@@ -7,6 +7,7 @@ final class ReaderTests: ReaderUITestCase {
         let card = comicCard(title)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
         let first = page(1, of: pages)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         return first
@@ -73,9 +74,7 @@ final class ReaderTests: ReaderUITestCase {
         app.buttons["Done"].tap()
         app.buttons["Back to library"].tap()
         XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
-        let card = comicCard("Sample Webtoon")
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
+        tapRead() // back on the detail screen
         let reopened = page(1, of: 5)
         XCTAssertTrue(reopened.waitForExistence(timeout: 10))
         tapZone(reopened, x: 0.5)

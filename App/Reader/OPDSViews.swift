@@ -270,28 +270,53 @@ struct OPDSBookView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .bottom, spacing: 16) {
                     OPDSThumbnail(url: book.entry.thumbnail, source: book.source)
-                        .frame(width: 110, height: 160)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(book.entry.title).font(.title3.bold())
+                        .frame(width: 112, height: 168)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(book.entry.title).font(.title2.bold())
                         if let author = book.entry.author {
-                            Text(author).foregroundStyle(.secondary)
+                            Text(author).font(.subheadline).foregroundStyle(.secondary)
                         }
+                        Text(book.series).font(.subheadline).foregroundStyle(.secondary)
                     }
+                    Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if let summary = book.entry.summary {
+                    Text(summary).font(.body)
+                }
+                if case .failed(let message) = queued?.state {
+                    Text(message).font(.footnote).foregroundStyle(.red)
+                }
+                if acquisition == nil, book.entry.stream == nil {
+                    Text("\(unsupportedReason) Reader can't download this entry.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 140)
+        }
+        .background(alignment: .top) {
+            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 360).ignoresSafeArea()
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 10) {
                 if let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
                     Button {
                         Task { await read(api, stream, ids) }
                     } label: {
                         HStack {
-                            if opening { ProgressView() }
+                            if opening { ProgressView().tint(.white) } else { Image(systemName: "book.fill") }
                             Text("Read")
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(CapsuleButtonStyle())
                     .disabled(opening)
                 }
                 if acquisition != nil {
@@ -299,28 +324,17 @@ struct OPDSBookView: View {
                         downloads.add([book.entry], series: book.series, source: book.source, importer: importer, context: modelContext)
                     } label: {
                         HStack {
-                            if queued?.state == .downloading { ProgressView() }
+                            if queued?.state == .downloading { ProgressView().tint(.white) } else if !added { Image(systemName: "arrow.down.circle.fill") }
                             Text(label)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(CapsuleButtonStyle())
                     .disabled(added || queued?.state == .waiting || queued?.state == .downloading)
-                    if case .failed(let message) = queued?.state {
-                        Text(message).font(.footnote).foregroundStyle(.red)
-                    }
-                } else if book.entry.stream == nil {
-                    Text("\(unsupportedReason) Reader can't download this entry.")
-                        .foregroundStyle(.secondary)
-                }
-                if let summary = book.entry.summary {
-                    Text(summary)
                 }
             }
-            .padding()
+            .padding(.bottom, 12)
         }
-        .navigationTitle("Details")
+        .navigationTitle(book.entry.title)
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(
@@ -483,5 +497,21 @@ struct DownloadRangeSheet: View {
             .onAppear { to = count }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Accent capsule used for the prominent Read and Download buttons (same look as the Komga series screen).
+private struct CapsuleButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .padding(.horizontal, 22)
+            .frame(minHeight: 50)
+            .foregroundStyle(.white)
+            .background(Color.accentColor, in: Capsule())
+            .shadow(color: Color.accentColor.opacity(enabled ? 0.4 : 0), radius: 12, y: 6)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
     }
 }

@@ -31,6 +31,13 @@ class ReaderUITestCase: XCTestCase {
         add(attachment)
     }
 
+    /// Opens the reader from a comic's detail screen.
+    func tapRead() {
+        let button = app.buttons["read-button"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        button.tap()
+    }
+
     func tab(_ name: String) -> XCUIElement {
         app.tabBars.buttons[name]
     }
