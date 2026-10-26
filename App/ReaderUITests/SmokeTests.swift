@@ -55,8 +55,9 @@ final class SmokeTests: ReaderUITestCase {
         snap("06-reader-webtoon")
 
         // Tapping a webtoon page opens the settings sheet, where the reading mode is chosen.
-        // (Synthetic taps do not reach the paged reader's UIKit tap handling, so this uses the webtoon.)
         first.tap()
+        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
+        app.swipeUp() // expands the sheet so the reading modes are on screen
         let manga = app.buttons["Right to Left, Manga"]
         XCTAssertTrue(manga.waitForExistence(timeout: 5))
         snap("07-reader-settings")

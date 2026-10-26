@@ -19,7 +19,7 @@ struct FileImage: View {
                     .fill(Color.secondary.opacity(0.15))
             }
         }
-        .task(id: url) {
+        .task(id: "\(url?.path ?? "")|\(Int(maxPixel))") {
             guard let url else {
                 image = nil
                 return
