@@ -27,6 +27,8 @@ targets:
       - path: Reader
         excludes:
           - Info.plist
+      - path: ../Licenses
+        buildPhase: resources
     dependencies:
       - package: ReaderCore
         product: ReaderCore

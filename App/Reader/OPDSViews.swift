@@ -21,6 +21,7 @@ struct OPDSFeedView: View {
     @State private var query = ""
     @State private var showingSearch = false
     @State private var loading = false
+    @State private var generation = 0
     @State private var errorMessage: String?
 
     var body: some View {
@@ -84,14 +85,18 @@ struct OPDSFeedView: View {
 
     private func load(_ url: URL, append: Bool) async {
         guard !loading || !append else { return }
+        if !append { generation += 1 }
+        let mine = generation
         loading = true
-        defer { loading = false }
+        defer { if mine == generation { loading = false } }
         do {
             let feed = try await ServerClient.feed(url, source: location.source)
+            guard mine == generation else { return }
             entries = append ? entries + feed.entries : feed.entries
             next = feed.next
             if !showingSearch { search = feed.search }
         } catch {
+            guard mine == generation else { return }
             if !append { entries = [] }
             next = nil
             errorMessage = error.localizedDescription
@@ -227,8 +232,7 @@ struct OPDSBookView: View {
         do {
             let file = try await ServerClient.download(acquisition.url, source: book.source, name: name)
             // shortcut: the temp file is left for the system to purge; the import may be queued behind another one.
-            await importer.importFiles([SecurityScope(file)], context: modelContext)
-            added = importer.alertMessage == nil
+            added = await importer.importFiles([SecurityScope(file)], context: modelContext)
         } catch {
             errorMessage = error.localizedDescription
         }

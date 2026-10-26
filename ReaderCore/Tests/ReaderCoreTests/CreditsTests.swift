@@ -9,6 +9,10 @@ final class CreditsTests: XCTestCase {
             XCTAssertEqual(project.license, "Apache-2.0")
             XCTAssertTrue(project.url.hasPrefix("https://github.com/"))
         }
+        XCTAssertEqual(Credits.inspirations.map { $0.copyright.count }, [2, 1])
+        XCTAssertTrue(Credits.inspirations[0].copyright.contains("Copyright © 2024 Mihon Open Source Project"))
+        XCTAssertTrue(Credits.inspirations[1].copyright.contains("Copyright 2015 Javier Tomás"))
+        XCTAssertTrue(Credits.apacheNotice.contains("Apache License, Version 2.0"))
         XCTAssertTrue(Credits.noCodeStatement.contains("No code"))
         XCTAssertFalse(Credits.noCodeStatement.contains("React Native"))
     }
