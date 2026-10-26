@@ -66,6 +66,7 @@
 			<array>
 				<string>com.fattystack.reader.cbz</string>
 				<string>public.zip-archive</string>
+				<string>com.adobe.pdf</string>
 			</array>
 		</dict>
 	</array>

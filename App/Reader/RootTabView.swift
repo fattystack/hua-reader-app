@@ -41,7 +41,7 @@ struct RootTabView: View {
                 get: { importer.showPicker },
                 set: { importer.showPicker = $0 }
             ),
-            allowedContentTypes: [.item],
+            allowedContentTypes: [.item, .folder],
             allowsMultipleSelection: true
         ) { result in
             switch result {
@@ -53,6 +53,12 @@ struct RootTabView: View {
                 Task { await importer.importFiles(tokens, context: modelContext) }
             }
         }
+        #if DEBUG
+        .task {
+            let urls = UITestSeed.importFixtures()
+            if !urls.isEmpty { await importer.importFiles(urls.map(SecurityScope.init), context: modelContext) }
+        }
+        #endif
         .onOpenURL { url in
             let token = SecurityScope(url)
             Task { await importer.importOpenedFile(token, context: modelContext) }

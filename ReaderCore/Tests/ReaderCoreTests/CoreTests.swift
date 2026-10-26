@@ -41,13 +41,13 @@ final class PageListTests: XCTestCase {
         XCTAssertEqual(PageList.kind(forFileName: "Book.cbz"), .archive)
         XCTAssertEqual(PageList.kind(forFileName: "pages.ZIP"), .archive)
         XCTAssertEqual(PageList.kind(forFileName: "01.JPEG"), .image)
-        XCTAssertEqual(PageList.kind(forFileName: "chapter.pdf"), .unsupported("chapter.pdf: PDF isn't supported yet."))
+        XCTAssertEqual(PageList.kind(forFileName: "chapter.pdf"), .pdf)
         XCTAssertEqual(
             PageList.kind(forFileName: "book.cbr"),
             .unsupported("book.cbr: CBR/RAR isn't supported yet. Convert it to CBZ.")
         )
         XCTAssertEqual(PageList.kind(forFileName: "book.cb7"), .unsupported("book.cb7: CB7 isn't supported yet."))
-        XCTAssertEqual(PageList.kind(forFileName: "notes.txt"), .unsupported("notes.txt: not a CBZ, ZIP or image file."))
+        XCTAssertEqual(PageList.kind(forFileName: "notes.txt"), .unsupported("notes.txt: unsupported file type. Use CBZ, ZIP, PDF or images."))
     }
 
     func testStoredNamesNeverKeepArchivePaths() {

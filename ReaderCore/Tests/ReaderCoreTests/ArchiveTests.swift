@@ -63,6 +63,16 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(ComicArchive.maxUncompressedArchiveBytes, 2 * 1024 * 1024 * 1024)
     }
 
+    func testTruncatedZipIsRejected() throws {
+        let good = try makeArchive(entries: [("a.png", fakePNG(width: 8, height: 8))], method: .none)
+        let bytes = try Data(contentsOf: good)
+        let url = good.deletingLastPathComponent().appendingPathComponent("cut.cbz")
+        try bytes.prefix(bytes.count / 2).write(to: url)
+        XCTAssertThrowsError(try ComicArchive.listPages(at: url)) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .unreadable)
+        }
+    }
+
     func testNonZipIsRejected() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("not-\(UUID().uuidString).cbz")
         try Data(count: 100).write(to: url)

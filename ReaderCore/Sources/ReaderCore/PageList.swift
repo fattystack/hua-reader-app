@@ -3,6 +3,7 @@ import Foundation
 public enum ImportFileKind: Equatable, Sendable {
     case archive
     case image
+    case pdf
     case unsupported(String)
 }
 
@@ -46,16 +47,15 @@ public enum PageList {
         let ext = fileExtension(base)
         if archiveExtensions.contains(ext) { return .archive }
         if imageExtensions.contains(ext) { return .image }
+        if ext == "pdf" { return .pdf }
         let message: String
         switch ext {
-        case "pdf":
-            message = "\(base): PDF isn't supported yet."
         case "cbr", "rar":
             message = "\(base): CBR/RAR isn't supported yet. Convert it to CBZ."
         case "cb7", "7z":
             message = "\(base): CB7 isn't supported yet."
         default:
-            message = "\(base): not a CBZ, ZIP or image file."
+            message = "\(base): unsupported file type. Use CBZ, ZIP, PDF or images."
         }
         return .unsupported(message)
     }
