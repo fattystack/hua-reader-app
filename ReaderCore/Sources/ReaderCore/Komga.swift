@@ -78,7 +78,10 @@ public struct KomgaAPI: Hashable, Sendable {
         if root.hasSuffix("/") { root.removeLast() }
         guard var components = URLComponents(string: root + "/api/v1/" + path) else { return nil }
         if !query.isEmpty {
-            components.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // URLQueryItem leaves "+" alone, which servers read as a space.
+            let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#"))
+            components.percentEncodedQueryItems = query.sorted { $0.key < $1.key }
+                .map { URLQueryItem(name: $0.key, value: $0.value.addingPercentEncoding(withAllowedCharacters: allowed)) }
         }
         return components.url
     }
@@ -90,6 +93,8 @@ public struct KomgaAPI: Hashable, Sendable {
     public func books(series: String, page: Int) -> URL? {
         url("series/\(series)/books", ids: [series], ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
     }
+    public func searchSeries(_ term: String) -> URL? { url("series", ["search": term, "page": "0", "size": "20"]) }
+    public func latestSeries(page: Int) -> URL? { url("series/latest", ["page": "\(page)", "size": "50"]) }
     public var latestBooks: URL? { url("books/latest", ["page": "0", "size": "50"]) }
     public func seriesThumbnail(_ id: String) -> URL? { url("series/\(id)/thumbnail", ids: [id]) }
     public func bookThumbnail(_ id: String) -> URL? { url("books/\(id)/thumbnail", ids: [id]) }

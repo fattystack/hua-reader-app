@@ -9,80 +9,36 @@ struct BrowseView: View {
     @Environment(ProStore.self) private var pro
     @State private var showAddServer = false
     @State private var showPaywall = false
+    @State private var path = NavigationPath()
+    @State private var query = ""
+    @State private var results: [SearchGroup<BrowseHit>]?
+    @State private var searching = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
-                Section {
-                    Button {
-                        importer.requestPicker()
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Files")
-                                Text("Import CBZ, ZIP, or images from Files and iCloud Drive")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            IconTile(systemName: "folder", color: .blue)
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                    .accessibilityLabel("Import from Files and iCloud Drive")
-                } header: {
-                    Text("On this device")
+                if let results {
+                    ForEach(results, id: \.id) { searchSection($0) }
+                } else {
+                    deviceSection
+                    serversSection
+                    addSection
                 }
-
-                Section {
-                    ForEach(servers) { server in
-                        if let url = URL(string: server.urlString) {
-                            if server.kind == .kavita {
-                                if let key = Keychain.password(for: server.id) {
-                                    NavigationLink(value: OPDSLocation(
-                                        source: server.source, url: KavitaAPI(base: url).opds(apiKey: key), title: server.name
-                                    )) {
-                                        serverLabel(server, url)
-                                    }
-                                } else {
-                                    // Still listed so it can be swiped away (it counts toward the free server limit).
-                                    serverLabel(server, url, detail: "Key missing — delete and re-add")
-                                }
-                            } else if server.kind == .komga {
-                                NavigationLink(value: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name)) {
-                                    serverLabel(server, url)
-                                }
-                            } else {
-                                NavigationLink(value: OPDSLocation(source: server.source, url: url, title: server.name)) {
-                                    serverLabel(server, url)
-                                }
-                            }
-                        }
-                    }
-                    .onDelete(perform: delete)
-                } header: {
-                    Text("Servers")
-                } footer: {
-                    Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
-                }
-
-                Section {
-                    Button {
-                        if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
-                            showAddServer = true
-                        } else {
-                            showPaywall = true
-                        }
-                    } label: {
-                        Label("Add Server", systemImage: "plus")
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .tint(Theme.indigo)
+            }
+            .overlay {
+                if searching {
+                    ProgressView()
+                } else if let results, results.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 }
             }
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all sources")
+            .onSubmit(of: .search) { Task { await search() } }
+            .onChange(of: query) { _, text in
+                if text.isEmpty { results = nil }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
@@ -107,18 +63,90 @@ struct BrowseView: View {
         }
     }
 
-    private func serverLabel(_ server: ServerRecord, _ url: URL, detail: String? = nil) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(server.name)
-                Text(detail ?? url.host ?? server.urlString)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    private var deviceSection: some View {
+        Section {
+            Button {
+                importer.requestPicker()
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Files")
+                        Text("Import CBZ, ZIP, or images from Files and iCloud Drive")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    IconTile(systemName: "folder", color: .blue)
+                }
             }
-        } icon: {
-            IconTile(systemName: server.kind == .opds ? "dot.radiowaves.up.forward" : "server.rack",
-                     color: server.kind == .opds ? .orange : server.kind == .komga ? .green : .blue)
+            .foregroundStyle(.primary)
+            .accessibilityLabel("Import from Files and iCloud Drive")
+        } header: {
+            Text("On this device")
         }
+    }
+
+    private var serversSection: some View {
+        Section {
+            ForEach(servers.compactMap(BrowseSource.init)) { SourceRow(source: $0) { path.push($0) } }
+                .onDelete(perform: delete)
+        } header: {
+            Text("Servers")
+        } footer: {
+            Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
+        }
+    }
+
+    private var addSection: some View {
+        Section {
+            Button {
+                if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
+                    showAddServer = true
+                } else {
+                    showPaywall = true
+                }
+            } label: {
+                Label("Add Server", systemImage: "plus")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+            }
+            .tint(Theme.indigo)
+        }
+    }
+
+    private func searchSection(_ group: SearchGroup<BrowseHit>) -> some View {
+        Section(group.name) {
+            if let error = group.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            ForEach(group.items) { hit in
+                Button { path.push(hit.route) } label: {
+                    HStack(spacing: 12) {
+                        OPDSThumbnail(url: hit.thumbnail, source: hit.source).frame(width: 44, height: 64)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hit.title).lineLimit(2)
+                            if let subtitle = hit.subtitle {
+                                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func search() async {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        guard !term.isEmpty else { return }
+        searching = true
+        results = []
+        let found = await BrowseSearch.run(term, in: servers.compactMap(BrowseSource.init))
+        // A newer query or a cleared field wins over a slow answer.
+        guard term == query.trimmingCharacters(in: .whitespaces) else { return }
+        results = found
+        searching = false
     }
 
     private func delete(at offsets: IndexSet) {
@@ -127,5 +155,55 @@ struct BrowseView: View {
             modelContext.delete(servers[index])
         }
         try? modelContext.save()
+    }
+}
+
+/// A source row (name, host) with a trailing "Latest" shortcut when the source has recent additions.
+private struct SourceRow: View {
+    let source: BrowseSource
+    let push: (BrowseRoute) -> Void
+    @State private var latest: BrowseRoute?
+
+    var body: some View {
+        HStack {
+            if let route = source.route {
+                Button { push(route) } label: { label(detail: source.detail).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+            } else {
+                // Still listed so it can be swiped away (it counts toward the free server limit).
+                label(detail: "Key missing — delete and re-add").accessibilityElement(children: .combine)
+            }
+            if let latest {
+                Button("Latest") { push(latest) }
+                    .buttonStyle(.borderless)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.indigo)
+            }
+        }
+        .task { latest = await latestRoute() }
+    }
+
+    private func label(detail: String) -> some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(source.name)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+            } icon: {
+                IconTile(systemName: source.kind == .opds ? "dot.radiowaves.up.forward" : "server.rack",
+                         color: source.kind == .opds ? .orange : source.kind == .komga ? .green : .blue)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Komga always has one; OPDS and Kavita only when the root feed lists a "New" or "Latest" catalog.
+    private func latestRoute() async -> BrowseRoute? {
+        if let komga = source.komga { return .komgaLatest(komga) }
+        guard let root = source.catalogRoot,
+              let feed = try? await ServerClient.feed(root, source: source.source),
+              let entry = feed.latest, let url = entry.navigation else { return nil }
+        return .opds(OPDSLocation(source: source.source, url: url, title: entry.title))
     }
 }
