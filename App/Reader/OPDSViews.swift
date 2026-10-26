@@ -59,8 +59,13 @@ struct OPDSFeedView: View {
                         // shortcut: OPDS has no read state, so unread means not in the library yet; same as All.
                         Button("Download Unread") { Task { await queueEntries { $0 } } }
                         Button("Download Range…") { Task {
-                            let found = await downloadable()
-                            if found.isEmpty { nothingToDownload = true } else { rangeEntries = found }
+                            let feed = await downloadableFeed()
+                            let titles = feed.map { DownloadItem.stem(of: $0.title) }
+                            if DownloadQueueState.missing(titles, inLibrary: libraryTitles).isEmpty {
+                                nothingToDownload = true
+                            } else {
+                                rangeEntries = feed
+                            }
                         } }
                     } label: {
                         Image(systemName: "arrow.down.circle")
@@ -72,8 +77,10 @@ struct OPDSFeedView: View {
         .sheet(isPresented: Binding(get: { rangeEntries != nil }, set: { if !$0 { rangeEntries = nil } })) {
             if let rangeEntries {
                 DownloadRangeSheet(count: rangeEntries.count) { from, to in
-                    let picked = DownloadQueueState.range(from: from, to: to, count: rangeEntries.count).map { rangeEntries[$0] }
-                    queue(picked)
+                    let titles = rangeEntries.map { DownloadItem.stem(of: $0.title) }
+                    let picked = DownloadQueueState.range(from: from, to: to, titles: titles, inLibrary: libraryTitles)
+                        .map { rangeEntries[$0] }
+                    if picked.isEmpty { nothingToDownload = true } else { queue(picked) }
                 }
             }
         }
@@ -142,18 +149,23 @@ struct OPDSFeedView: View {
         }
     }
 
-    /// Every entry of this feed that can be downloaded and is not in the library, following "next" pages.
-    private func downloadable() async -> [OPDSEntry] {
+    /// Every entry of this feed that can be downloaded, in feed order, following "next" pages.
+    private func downloadableFeed() async -> [OPDSEntry] {
         let rest = await followPages(from: next) { url in
             let feed = try await ServerClient.feed(url, source: location.source)
             return (feed.entries, feed.next)
         }
         if let error = rest.error { errorMessage = error.localizedDescription }
-        let all = entries + rest.items
-        let candidates = all.filter { $0.downloadAcquisition != nil }
-        let library = Set(comics.map(\.title))
+        return (entries + rest.items).filter { $0.downloadAcquisition != nil }
+    }
+
+    private var libraryTitles: Set<String> { Set(comics.map(\.title)) }
+
+    /// The downloadable entries that are not in the library.
+    private func downloadable() async -> [OPDSEntry] {
+        let candidates = await downloadableFeed()
         let titles = candidates.map { DownloadItem.stem(of: $0.title) }
-        return DownloadQueueState.missing(titles, inLibrary: library).map { candidates[$0] }
+        return DownloadQueueState.missing(titles, inLibrary: libraryTitles).map { candidates[$0] }
     }
 
     private func queueEntries(_ pick: ([OPDSEntry]) -> [OPDSEntry]) async {

@@ -83,3 +83,15 @@ final class FollowPagesTests: XCTestCase {
         XCTAssertEqual(endless.items.count, 5)
     }
 }
+
+final class RangeWithLibraryTests: XCTestCase {
+    func testRangeCountsEntriesAlreadyInLibrary() {
+        let titles = (1...15).map { "Ch \($0)" }
+        let library = Set(titles[0..<5])
+        // Feed #6-#10 stays #6-#10 even though #1-#5 are downloaded.
+        XCTAssertEqual(DownloadQueueState.range(from: 6, to: 10, titles: titles, inLibrary: library), Array(5..<10))
+        // A range that overlaps the library only keeps what is missing.
+        XCTAssertEqual(DownloadQueueState.range(from: 4, to: 7, titles: titles, inLibrary: library), [5, 6])
+        XCTAssertEqual(DownloadQueueState.range(from: 1, to: 5, titles: titles, inLibrary: library), [])
+    }
+}

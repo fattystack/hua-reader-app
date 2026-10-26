@@ -90,6 +90,11 @@ public struct DownloadQueueState: Equatable, Sendable {
     public static func missing(_ titles: [String], inLibrary library: Set<String>) -> [Int] {
         titles.indices.filter { !library.contains(titles[$0]) }
     }
+
+    /// Positions in `from...to` (1-based, counted over all of `titles`) that are not in the library yet.
+    public static func range(from: Int, to: Int, titles: [String], inLibrary library: Set<String>) -> [Int] {
+        range(from: from, to: to, count: titles.count).filter { !library.contains(titles[$0]) }
+    }
 }
 
 /// Follows "next" links from `first`, stopping at a repeated page, after `maxPages`, or on an error.
