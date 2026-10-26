@@ -147,7 +147,7 @@ struct LibraryView: View {
                 Toggle("Unread only", systemImage: "circle.fill", isOn: $unreadOnly)
                 Picker("Source", selection: $sourceRaw) {
                     Text("All sources").tag("")
-                    ForEach(sources, id: \.self) { Text($0.uppercased()).tag($0) }
+                    ForEach(sources, id: \.self) { Text(sourceTitle($0)).tag($0) }
                 }
             } label: {
                 Image(systemName: unreadOnly || !sourceRaw.isEmpty
@@ -261,17 +261,23 @@ private struct UnreadBadge: View {
 
     var body: some View {
         let left = comic.libraryItem().pagesLeft
-        if left > 0 {
-            Text(comic.lastReadAt == nil ? "" : "\(left)")
+        if left > 0 && comic.lastReadAt == nil {
+            Circle().fill(Color.accentColor).frame(width: 10, height: 10).accessibilityHidden(true)
+        } else if left > 0 {
+            Text("\(left)")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
-                .frame(minWidth: 10, minHeight: 10)
-                .padding(.horizontal, comic.lastReadAt == nil ? 0 : 6)
-                .padding(.vertical, comic.lastReadAt == nil ? 0 : 2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
                 .background(Color.accentColor, in: Capsule())
                 .accessibilityHidden(true)
         }
     }
+}
+
+/// "CBZ", "ZIP", "Images".
+private func sourceTitle(_ raw: String) -> String {
+    raw == "images" ? "Images" : raw.uppercased()
 }
 
 private struct ComicRow: View {
@@ -286,7 +292,7 @@ private struct ComicRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(comic.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                Text("\(comic.progress.label) · \(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages") · \(comic.sourceRaw.uppercased())")
+                Text("\(comic.progress.label) · \(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages") · \(sourceTitle(comic.sourceRaw))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
