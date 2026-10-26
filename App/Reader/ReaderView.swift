@@ -129,7 +129,6 @@ struct ReaderView: View {
             )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Page \(page + 1) of \(pages.count)")
-                .accessibilityAddTraits(.adjustable)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment:
