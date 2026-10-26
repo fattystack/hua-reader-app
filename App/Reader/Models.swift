@@ -62,8 +62,8 @@ final class ComicRecord {
         ReadingProgress.make(lastPage: lastPage, pageCount: pageCount, hasBeenRead: lastReadAt != nil)
     }
 
-    func libraryItem() -> LibraryItem {
-        LibraryItem(
+    func libraryItem() -> ReaderCore.LibraryItem {
+        ReaderCore.LibraryItem(
             id: id.uuidString,
             title: title,
             addedAt: addedAt,
