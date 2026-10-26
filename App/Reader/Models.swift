@@ -31,6 +31,8 @@ final class ComicRecord {
     var lastPage: Int
     var modeRaw: String
     var category: CategoryRecord?
+    /// The OPDS feed title at download time; nil for files imported by hand.
+    var seriesName: String?
 
     init(
         id: UUID,
@@ -51,6 +53,7 @@ final class ComicRecord {
         self.lastPage = 0
         self.modeRaw = modeRaw
         self.category = nil
+        self.seriesName = nil
     }
 
     var mode: ReadingMode {

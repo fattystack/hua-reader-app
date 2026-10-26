@@ -63,6 +63,16 @@ struct BrowseView: View {
             }
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        DownloadsView()
+                    } label: {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                    .accessibilityLabel("Downloads")
+                }
+            }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .sheet(isPresented: $showAddServer) { AddServerView() }
