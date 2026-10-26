@@ -28,8 +28,9 @@ enum UITestSeed {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         let arguments = ProcessInfo.processInfo.arguments
+        let history = arguments.contains("-UITestSeedHistory")
         let large = arguments.contains("-UITestSeedLarge")
-        let seed = arguments.contains("-UITestSeedLibrary")
+        let seed = history || arguments.contains("-UITestSeedLibrary")
         let onboarding = arguments.contains("-UITestShowOnboarding")
         guard seed || large || onboarding || arguments.contains("-UITestReset") else { return }
         // Only the onboarding run shows the intro; every other UI test skips it.
@@ -46,6 +47,15 @@ enum UITestSeed {
             let now = Date.now
             for (index, sample) in samples.enumerated() {
                 if let comic = write(sample, addedAt: now.addingTimeInterval(-Double(index))) {
+                    if history { // `-UITestSeedHistory`: manga mid-book today, webtoon finished yesterday, long title unread-ish 3 days ago
+                        // Fixed clock times inside each day so the day groups never shift near midnight.
+                        let calendar = Calendar.current
+                        let today = calendar.startOfDay(for: now)
+                        let days = [0, -1, -3].map { calendar.date(byAdding: .day, value: $0, to: today)! }
+                        let slot = index % 3
+                        comic.lastPage = [3, sample.pages - 1, 1][slot]
+                        comic.lastReadAt = days[slot].addingTimeInterval(slot == 0 ? 300 : 12 * 3600)
+                    }
                     context.insert(comic)
                 }
             }
