@@ -5,11 +5,29 @@ final class KomgaTests: XCTestCase {
     private let api = KomgaAPI(base: URL(string: "https://host.test/komga/")!)
 
     func testURLs() {
-        XCTAssertEqual(api.libraries.absoluteString, "https://host.test/komga/api/v1/libraries")
-        XCTAssertEqual(api.series(library: "L1", page: 2).absoluteString,
+        XCTAssertEqual(api.libraries?.absoluteString, "https://host.test/komga/api/v1/libraries")
+        XCTAssertEqual(api.series(library: "L1", page: 2)?.absoluteString,
                        "https://host.test/komga/api/v1/series?library_id=L1&page=2&size=50")
-        XCTAssertEqual(api.page(book: "B", number: 3).path, "/komga/api/v1/books/B/pages/3")
-        XCTAssertTrue(api.books(series: "S", page: 0).absoluteString.hasSuffix("sort=metadata.numberSort,asc"))
+        XCTAssertEqual(api.page(book: "B", number: 3)?.path, "/komga/api/v1/books/B/pages/3")
+        XCTAssertTrue(api.books(series: "S", page: 0)?.absoluteString.hasSuffix("sort=metadata.numberSort,asc") ?? false)
+    }
+
+    func testHostileIDsAreRejected() {
+        for bad in ["../../../Documents/x", "a/b", "", "a b", "é"] {
+            XCTAssertFalse(KomgaAPI.isValidID(bad), bad)
+            XCTAssertNil(api.page(book: bad, number: 1))
+            XCTAssertNil(api.books(series: bad, page: 0))
+            XCTAssertNil(api.cacheKey(book: bad))
+        }
+        XCTAssertTrue(KomgaAPI.isValidID("0A1b2C"))
+    }
+
+    func testCacheKeyIsPerServer() throws {
+        let other = KomgaAPI(base: URL(string: "https://other.test/")!)
+        let key = try XCTUnwrap(api.cacheKey(book: "B1"))
+        XCTAssertNotEqual(key, other.cacheKey(book: "B1"))
+        XCTAssertEqual(key, api.cacheKey(book: "B1"))
+        XCTAssertTrue(KomgaAPI.isValidID(String(key.prefix(64))))
     }
 
     func testDecodeBooks() throws {

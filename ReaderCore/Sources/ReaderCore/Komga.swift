@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One page of a Komga paged response.
@@ -57,29 +58,41 @@ public struct KomgaAPI: Hashable, Sendable {
 
     public init(base: URL) { self.base = base }
 
-    private func url(_ path: String, _ query: [String: String] = [:]) -> URL {
+    /// Komga ids are alphanumeric; anything else (such as "../x") must never reach a URL or a file path.
+    public static func isValidID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) }
+    }
+
+    /// A folder name for a book's cache, unique per server and id; nil for an invalid id.
+    public func cacheKey(book: String) -> String? {
+        guard Self.isValidID(book) else { return nil }
+        return SHA256.hash(data: Data("\(base.absoluteString)\n\(book)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func url(_ path: String, ids: [String] = [], _ query: [String: String] = [:]) -> URL? {
+        guard ids.allSatisfy(Self.isValidID) else { return nil }
         var root = base.absoluteString
         if root.hasSuffix("/") { root.removeLast() }
-        var components = URLComponents(string: root + "/api/v1/" + path)!
+        guard var components = URLComponents(string: root + "/api/v1/" + path) else { return nil }
         if !query.isEmpty {
             components.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
-        return components.url!
+        return components.url
     }
 
-    public var libraries: URL { url("libraries") }
-    public func series(library: String, page: Int) -> URL {
-        url("series", ["library_id": library, "page": "\(page)", "size": "50"])
+    public var libraries: URL? { url("libraries") }
+    public func series(library: String, page: Int) -> URL? {
+        url("series", ids: [library], ["library_id": library, "page": "\(page)", "size": "50"])
     }
-    public func books(series: String, page: Int) -> URL {
-        url("series/\(series)/books", ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
+    public func books(series: String, page: Int) -> URL? {
+        url("series/\(series)/books", ids: [series], ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
     }
-    public func seriesThumbnail(_ id: String) -> URL { url("series/\(id)/thumbnail") }
-    public func bookThumbnail(_ id: String) -> URL { url("books/\(id)/thumbnail") }
-    public func pages(book: String) -> URL { url("books/\(book)/pages") }
+    public func seriesThumbnail(_ id: String) -> URL? { url("series/\(id)/thumbnail", ids: [id]) }
+    public func bookThumbnail(_ id: String) -> URL? { url("books/\(id)/thumbnail", ids: [id]) }
+    public func pages(book: String) -> URL? { url("books/\(book)/pages", ids: [book]) }
     /// `number` is 1-based, as the server counts.
-    public func page(book: String, number: Int) -> URL { url("books/\(book)/pages/\(number)") }
-    public func readProgress(book: String) -> URL { url("books/\(book)/read-progress") }
+    public func page(book: String, number: Int) -> URL? { url("books/\(book)/pages/\(number)", ids: [book]) }
+    public func readProgress(book: String) -> URL? { url("books/\(book)/read-progress", ids: [book]) }
 
     /// PATCH body for `readProgress(book:)`; `index` is the reader's 0-based page.
     public static func progressBody(index: Int, count: Int) -> Data {

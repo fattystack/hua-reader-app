@@ -37,7 +37,8 @@ extension View {
     }
 }
 
-private func komgaGet<T: Decodable>(_ url: URL, source: ServerSource) async throws -> T {
+private func komgaGet<T: Decodable>(_ url: URL?, source: ServerSource) async throws -> T {
+    guard let url else { throw ServerError.network("The server sent an invalid link.") }
     let data = try await ServerClient.data(url, source: source)
     do {
         return try JSONDecoder().decode(T.self, from: data)
@@ -47,7 +48,7 @@ private func komgaGet<T: Decodable>(_ url: URL, source: ServerSource) async thro
 }
 
 private struct KomgaRow: View {
-    let thumbnail: URL
+    let thumbnail: URL?
     let source: ServerSource
     let title: String
     let subtitle: String
@@ -107,7 +108,7 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
     let title: String
     let source: ServerSource
     var reload = 0
-    let url: (Int) -> URL
+    let url: (Int) -> URL?
     @ViewBuilder let row: (Item) -> Row
 
     @State private var items: [Item] = []
@@ -194,6 +195,7 @@ private struct KomgaReaderView: View {
     @State private var sent = -1
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
+    @State private var downloadError: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -211,6 +213,14 @@ private struct KomgaReaderView: View {
                     .ignoresSafeArea()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Page \(page + 1) of \(urls.count)")
+                }
+                if let downloadError {
+                    VStack(spacing: 8) {
+                        Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
+                        Button("Retry") { self.downloadError = nil; Task { await open() } }.buttonStyle(.borderedProminent)
+                    }
+                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
                 Button { close() } label: {
                     Image(systemName: "xmark").font(.body.weight(.semibold)).padding(12)
@@ -233,8 +243,12 @@ private struct KomgaReaderView: View {
     private func open() async {
         let count = book.media.pagesCount
         guard count > 0 else { return dismiss() }
+        guard let key = server.api.cacheKey(book: book.id) else {
+            errorMessage = "The server sent an invalid book."
+            return
+        }
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("komga/\(book.id)", isDirectory: true)
+            .appendingPathComponent("komga/\(key)", isDirectory: true)
         let files = (1...count).map { folder.appendingPathComponent(String(format: "%05d", $0)) }
         let start = book.startIndex
         do {
@@ -242,16 +256,18 @@ private struct KomgaReaderView: View {
             for step in 0..<count {
                 let index = (start + step) % count
                 if !FileManager.default.fileExists(atPath: files[index].path) {
-                    let data = try await ServerClient.data(server.api.page(book: book.id, number: index + 1), source: server.source)
+                    guard let url = server.api.page(book: book.id, number: index + 1) else { throw ServerError.network("Invalid page link.") }
+                    let data = try await ServerClient.data(url, source: server.source)
                     try data.write(to: files[index], options: .atomic)
                 }
                 if step == min(2, count - 1) {
                     page = start
+                    sent = start
                     urls = files
                 }
             }
         } catch {
-            if urls.isEmpty { errorMessage = error.localizedDescription }
+            if urls.isEmpty { errorMessage = error.localizedDescription } else { downloadError = "Couldn't download more pages. \(error.localizedDescription)" }
         }
     }
 
@@ -266,13 +282,12 @@ private struct KomgaReaderView: View {
     private func push() async {
         guard !urls.isEmpty, page != sent else { return }
         let index = page
-        sent = index
         let body = KomgaAPI.progressBody(index: index, count: urls.count)
         do {
-            try await ServerClient.send(server.api.readProgress(book: book.id), method: "PATCH", body: body, source: server.source)
-        } catch {
-            sent = -1
-        }
+            guard let url = server.api.readProgress(book: book.id) else { return }
+            try await ServerClient.send(url, method: "PATCH", body: body, source: server.source)
+            sent = index
+        } catch {}
     }
 
     private func close() {

@@ -59,7 +59,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
     // MARK: Komga
 
     private static let komgaLock = NSLock()
-    nonisolated(unsafe) static var komgaProgress: [String: (page: Int, completed: Bool)] = ["v2": (2, false)]
+    nonisolated(unsafe) static var komgaProgress: [String: (page: Int, completed: Bool)] = ["v2": (2, false), "v3": (3, true)]
     private static let komgaBooks: [String: [(id: String, title: String)]] = [
         "s1": [("v1", "Fixture Volume 1"), ("v2", "Fixture Volume 2")],
         "s2": [("v3", "Other Volume 1")],
@@ -174,7 +174,7 @@ enum OPDSFixture {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         guard ProcessInfo.processInfo.arguments.contains("-UITestOPDSFixture") else { return }
-        OPDSFixtureProtocol.komgaProgress = ["v2": (2, false)]
+        OPDSFixtureProtocol.komgaProgress = ["v2": (2, false), "v3": (3, true)]
         URLProtocol.registerClass(OPDSFixtureProtocol.self)
         let context = container.mainContext
         try? context.delete(model: ServerRecord.self)
