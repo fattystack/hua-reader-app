@@ -5,7 +5,6 @@ import SwiftUI
 struct ComicDetailView: View {
     let comic: ComicRecord
     @State private var reading = false
-    @Environment(\.dismiss) private var dismiss
 
     private var buttonTitle: String {
         switch comic.progress {
