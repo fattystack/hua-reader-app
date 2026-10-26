@@ -9,6 +9,7 @@ struct RootTabView: View {
     @State private var importAfterOnboarding = false
     @State private var importer = ImportController()
     @State private var downloads = DownloadQueue()
+    @State private var watched = WatchedFolderController()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -32,6 +33,7 @@ struct RootTabView: View {
             if phase == .background { downloads.enteredBackground() }
             if phase == .active { downloads.enteredForeground() }
         }
+        .environment(watched)
         .fullScreenCover(
             isPresented: Binding(get: { !hasSeenOnboarding }, set: { _ in }),
             onDismiss: {
@@ -59,6 +61,17 @@ struct RootTabView: View {
                 let tokens = urls.map(SecurityScope.init)
                 Task { await importer.importFiles(tokens, context: modelContext) }
             }
+        }
+        .task {
+            #if DEBUG
+            let urls = UITestSeed.importFixtures()
+            if !urls.isEmpty { await importer.importFiles(urls.map(SecurityScope.init), context: modelContext) }
+            if let folder = UITestSeed.watchedFolderFixture() { watched.watch(folder) }
+            #endif
+            await watched.check(importer: importer, context: modelContext)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await watched.check(importer: importer, context: modelContext) } }
         }
         .onOpenURL { url in
             let token = SecurityScope(url)

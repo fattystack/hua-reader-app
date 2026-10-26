@@ -13,6 +13,27 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.fattystack.reader.backup</string>
+			<key>UTTypeDescription</key>
+			<string>Reader backup</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mrbackup</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -50,6 +71,7 @@
 			<array>
 				<string>com.fattystack.reader.cbz</string>
 				<string>public.zip-archive</string>
+				<string>com.adobe.pdf</string>
 			</array>
 		</dict>
 	</array>

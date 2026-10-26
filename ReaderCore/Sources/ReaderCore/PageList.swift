@@ -3,6 +3,7 @@ import Foundation
 public enum ImportFileKind: Equatable, Sendable {
     case archive
     case image
+    case pdf
     case unsupported(String)
 }
 
@@ -46,16 +47,15 @@ public enum PageList {
         let ext = fileExtension(base)
         if archiveExtensions.contains(ext) { return .archive }
         if imageExtensions.contains(ext) { return .image }
+        if ext == "pdf" { return .pdf }
         let message: String
         switch ext {
-        case "pdf":
-            message = "\(base): PDF isn't supported yet."
         case "cbr", "rar":
             message = "\(base): CBR/RAR isn't supported yet. Convert it to CBZ."
         case "cb7", "7z":
             message = "\(base): CB7 isn't supported yet."
         default:
-            message = "\(base): not a CBZ, ZIP or image file."
+            message = "\(base): unsupported file type. Use CBZ, ZIP, PDF or images."
         }
         return .unsupported(message)
     }
@@ -90,7 +90,7 @@ public enum PageList {
     /// Pages to warm around `index`: the next two, then the previous one.
     public static func neighborIndices(around index: Int, count: Int) -> [Int] {
         guard count > 0 else { return [] }
-        return [1, 2, -1].compactMap { offset in
+        return [1, 2, 3, -1].compactMap { offset in
             let next = index + offset
             return (next >= 0 && next < count) ? next : nil
         }
