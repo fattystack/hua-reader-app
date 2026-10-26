@@ -8,7 +8,7 @@ DEST=~/actions-runner-manga-reader-review
 REPO=fattystack/manga-reader
 
 mkdir -p "$DEST"
-rsync -a --exclude _work --exclude _diag --exclude .runner --exclude '.credentials*' --exclude .service "$SRC/" "$DEST/"
+rsync -a --exclude _work --exclude _diag --exclude '.runner*' --exclude '.credentials*' --exclude .service "$SRC/" "$DEST/"
 cd "$DEST"
 token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
 ./config.sh --unattended --replace --url "https://github.com/$REPO" --token "$token" \
