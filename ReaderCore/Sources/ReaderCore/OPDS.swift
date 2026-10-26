@@ -36,6 +36,27 @@ public struct OPDSAcquisition: Hashable, Sendable {
     }
 }
 
+/// An OPDS-PSE page-streaming link: `url` is the first page, `count` the number of pages.
+public struct OPDSStream: Hashable, Sendable {
+    public var url: URL
+    public var count: Int
+
+    public init(url: URL, count: Int) {
+        self.url = url
+        self.count = count
+    }
+
+    /// The image URL of a 0-based page.
+    public func page(_ index: Int) -> URL {
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        var items = components.queryItems ?? []
+        items.removeAll { $0.name == "pageNumber" }
+        items.append(URLQueryItem(name: "pageNumber", value: "\(index)"))
+        components.queryItems = items
+        return components.url!
+    }
+}
+
 public struct OPDSEntry: Hashable, Sendable {
     public var id: String
     public var title: String
@@ -45,6 +66,7 @@ public struct OPDSEntry: Hashable, Sendable {
     /// Sub-catalog to open, for navigation entries.
     public var navigation: URL?
     public var acquisitions: [OPDSAcquisition]
+    public var stream: OPDSStream?
 
     public init(
         id: String, title: String, author: String? = nil, summary: String? = nil,
@@ -252,7 +274,8 @@ public enum OPDSParser {
         func link(_ attributes: [String: String]) {
             let rel = attributes["rel"] ?? ""
             let type = attributes["type"] ?? ""
-            guard let target = OPDSParser.resolve(attributes["href"], base) else { return }
+            guard let target = OPDSParser.resolve(attributes["href"], base) ?? OPDSParser.resolve(
+                attributes["href"]?.replacingOccurrences(of: "{pageNumber}", with: "0"), base) else { return }
             if entry == nil {
                 if rel == "next" { feed.next = target }
                 if rel == "search" {
@@ -264,7 +287,13 @@ public enum OPDSParser {
                 }
                 return
             }
-            if rel.hasPrefix("http://opds-spec.org/acquisition") {
+            if rel == "http://vaemendis.net/opds-pse/stream" {
+                // The href holds a {pageNumber} placeholder, which is not a valid URL until filled in.
+                let href = (attributes["href"] ?? "").replacingOccurrences(of: "{pageNumber}", with: "0")
+                if let first = OPDSParser.resolve(href, base), let count = attributes["pse:count"].flatMap(Int.init), count > 0 {
+                    entry?.stream = OPDSStream(url: first, count: count)
+                }
+            } else if rel.hasPrefix("http://opds-spec.org/acquisition") {
                 entry?.acquisitions.append(OPDSAcquisition(url: target, mimeType: type))
             } else if rel == "http://opds-spec.org/image/thumbnail" {
                 entry?.thumbnail = target

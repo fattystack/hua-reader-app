@@ -1,5 +1,6 @@
 import Foundation
 import ReaderCore
+import os
 import Security
 import SwiftData
 
@@ -10,7 +11,7 @@ final class ServerRecord {
     var urlString: String
     var username: String
     var createdAt: Date
-    /// "opds" or "komga". The default keeps stores created before this field loadable.
+    /// "opds", "komga" or "kavita". The default keeps stores created before this field loadable.
     var kindRaw: String = "opds"
 
     init(name: String, urlString: String, username: String, kind: ServerKind = .opds) {
@@ -22,20 +23,30 @@ final class ServerRecord {
         self.createdAt = .now
     }
 
-    var source: ServerSource { ServerSource(id: id, username: username) }
+    var source: ServerSource {
+        ServerSource(id: id, username: username, kavita: kind == .kavita ? URL(string: urlString).map(KavitaAPI.init) : nil)
+    }
     var kind: ServerKind { ServerKind(rawValue: kindRaw) ?? .opds }
 }
 
 enum ServerKind: String, CaseIterable, Identifiable {
-    case opds, komga
+    case opds, komga, kavita
     var id: String { rawValue }
-    var title: String { self == .opds ? "OPDS" : "Komga" }
+    var title: String {
+        switch self {
+        case .opds: "OPDS"
+        case .komga: "Komga"
+        case .kavita: "Kavita"
+        }
+    }
 }
 
 /// What a request needs to talk to a server. The password stays in the Keychain until a request is built.
+/// For Kavita the Keychain holds the API key instead, and `kavita` is set.
 struct ServerSource: Hashable, Sendable {
     var id: UUID
     var username: String
+    var kavita: KavitaAPI?
 }
 
 enum Keychain {
@@ -45,23 +56,38 @@ enum Keychain {
          kSecAttrAccount as String: account]
     }
 
+    #if DEBUG
+    private static let debugSecrets = OSAllocatedUnfairLock(initialState: [UUID: String]())
+    #endif
+
     static func password(for id: UUID) -> String? {
         var request = query(id.uuidString)
         request[kSecReturnData as String] = true
         var result: AnyObject?
         guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            #if DEBUG
+            return debugSecrets.withLock { $0[id] }
+            #else
             return nil
+            #endif
         }
         return String(data: data, encoding: .utf8)
     }
 
     static func setPassword(_ password: String, for id: UUID) {
         SecItemDelete(query(id.uuidString) as CFDictionary)
+        #if DEBUG
+        debugSecrets.withLock { $0[id] = nil }
+        #endif
         guard !password.isEmpty else { return }
         var item = query(id.uuidString)
         item[kSecValueData as String] = Data(password.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        let status = SecItemAdd(item as CFDictionary, nil)
+        #if DEBUG
+        // UI tests run unsigned, where the Keychain refuses writes; keep the secret in memory for the session.
+        if status != errSecSuccess { debugSecrets.withLock { $0[id] = password } }
+        #endif
     }
 }
 

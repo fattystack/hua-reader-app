@@ -34,7 +34,15 @@ struct BrowseView: View {
                 Section {
                     ForEach(servers) { server in
                         if let url = URL(string: server.urlString) {
-                            if server.kind == .komga {
+                            if server.kind == .kavita {
+                                if let key = Keychain.password(for: server.id) {
+                                    NavigationLink(value: OPDSLocation(
+                                        source: server.source, url: KavitaAPI(base: url).opds(apiKey: key), title: server.name
+                                    )) {
+                                        serverLabel(server, url)
+                                    }
+                                }
+                            } else if server.kind == .komga {
                                 NavigationLink(value: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name)) {
                                     serverLabel(server, url)
                                 }
@@ -51,11 +59,10 @@ struct BrowseView: View {
                     } label: {
                         Label("Add Server", systemImage: "plus")
                     }
-                    comingSoon("Kavita", systemImage: "server.rack")
                 } header: {
                     Text("Servers")
                 } footer: {
-                    Text("Reader only contacts the OPDS and Komga servers you add. Kavita isn’t available yet.")
+                    Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
                 }
             }
             .navigationTitle("Browse")
@@ -76,7 +83,7 @@ struct BrowseView: View {
                     .foregroundStyle(.secondary)
             }
         } icon: {
-            Image(systemName: server.kind == .komga ? "server.rack" : "books.vertical")
+            Image(systemName: server.kind == .opds ? "books.vertical" : "server.rack")
         }
     }
 
@@ -86,18 +93,5 @@ struct BrowseView: View {
             modelContext.delete(servers[index])
         }
         try? modelContext.save()
-    }
-
-    private func comingSoon(_ title: String, systemImage: String) -> some View {
-        HStack {
-            Label(title, systemImage: systemImage)
-            Spacer()
-            Text("Coming soon")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), coming soon")
     }
 }

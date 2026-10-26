@@ -152,12 +152,22 @@ struct OPDSThumbnail: View {
     }
 }
 
+private struct KavitaReading: Identifiable {
+    let id = UUID()
+    let session: KavitaSession
+    let ids: KavitaIDs
+    let stream: OPDSStream
+    let start: Int
+}
+
 struct OPDSBookView: View {
     let book: OPDSBook
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @State private var downloading = false
     @State private var added = false
+    @State private var opening = false
+    @State private var reading: KavitaReading?
     @State private var errorMessage: String?
 
     private var acquisition: OPDSAcquisition? {
@@ -184,6 +194,20 @@ struct OPDSBookView: View {
                         }
                     }
                 }
+                if let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
+                    Button {
+                        Task { await read(api, stream, ids) }
+                    } label: {
+                        HStack {
+                            if opening { ProgressView() }
+                            Text("Read")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(opening)
+                }
                 if let acquisition {
                     Button {
                         Task { await download(acquisition) }
@@ -197,7 +221,7 @@ struct OPDSBookView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(downloading || added)
-                } else {
+                } else if book.entry.stream == nil {
                     Text("\(unsupportedReason) Reader can't download this entry.")
                         .foregroundStyle(.secondary)
                 }
@@ -209,13 +233,33 @@ struct OPDSBookView: View {
         }
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $reading) { item in
+            RemoteReaderView(
+                cache: "kavita/\(item.ids.chapterId)", count: item.stream.count, start: item.start, source: book.source,
+                pageURL: { item.stream.page($0) },
+                save: { try await item.session.save(item.ids, index: $0) }
+            )
+        }
         .alert(
-            "Couldn't download",
+            "Something went wrong",
             isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
         ) {
             Button("OK") { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    /// Opens at the page the server has saved and reports page turns back to it.
+    private func read(_ api: KavitaAPI, _ stream: OPDSStream, _ ids: KavitaIDs) async {
+        opening = true
+        defer { opening = false }
+        do {
+            let session = try await KavitaSession.open(api, source: book.source)
+            let start = try await session.startPage(chapter: ids.chapterId)
+            reading = KavitaReading(session: session, ids: ids, stream: stream, start: start)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -244,6 +288,9 @@ struct AddServerView: View {
     @State private var password = ""
     @State private var kind = ServerKind.opds
 
+    /// Kavita: the pasted OPDS address split into the server address and the API key.
+    private var kavita: (api: KavitaAPI, apiKey: String)? { url.flatMap { KavitaAPI.parse(opdsAddress: $0) } }
+
     private var url: URL? {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let full = text.contains("://") ? text : "https://" + text
@@ -261,21 +308,25 @@ struct AddServerView: View {
                     }
                     .pickerStyle(.segmented)
                     TextField("Name", text: $name)
-                    TextField(kind == .opds ? "Catalog URL" : "Server URL", text: $address)
+                    TextField(kind == .komga ? "Server URL" : kind == .kavita ? "OPDS URL" : "Catalog URL", text: $address)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
-                    Text(kind == .opds
-                        ? "An OPDS 1.2 or 2.0 address, for example http://192.168.1.5:8080/opds."
-                        : "Your Komga address, for example http://192.168.1.5:25600.")
+                    switch kind {
+                    case .opds: Text("An OPDS 1.2 or 2.0 address, for example http://192.168.1.5:8080/opds.")
+                    case .komga: Text("Your Komga address, for example http://192.168.1.5:25600.")
+                    case .kavita: Text("Your Kavita OPDS address from User Settings, with the key at the end. The key is kept in the Keychain.")
+                    }
                 }
-                Section("Sign in (optional)") {
-                    TextField("Username", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password", text: $password)
+                if kind != .kavita {
+                    Section("Sign in (optional)") {
+                        TextField("Username", text: $username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Password", text: $password)
+                    }
                 }
             }
             .navigationTitle("Add Server")
@@ -283,25 +334,31 @@ struct AddServerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }.disabled(url == nil)
+                    Button("Add") { save() }.disabled(url == nil || (kind == .kavita && kavita == nil))
                 }
             }
         }
     }
 
     private func save() {
-        guard let url else { return }
+        guard var url else { return }
+        var secret = password
+        var user = username.trimmingCharacters(in: .whitespaces)
+        if kind == .kavita {
+            guard let found = kavita else { return }
+            (url, secret, user) = (found.api.base, found.apiKey, "")
+        }
         let title = name.trimmingCharacters(in: .whitespaces)
-        let user = username.trimmingCharacters(in: .whitespaces)
         let server = ServerRecord(
             name: title.isEmpty ? (url.host ?? "Server") : title,
             urlString: url.absoluteString,
             username: user,
             kind: kind
         )
+        // The secret goes in first: Browse reads the Kavita key as soon as the record shows up.
+        if !user.isEmpty || kind == .kavita { Keychain.setPassword(secret, for: server.id) }
         modelContext.insert(server)
         try? modelContext.save()
-        if !user.isEmpty { Keychain.setPassword(password, for: server.id) }
         dismiss()
     }
 }

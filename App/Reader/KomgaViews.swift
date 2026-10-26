@@ -179,14 +179,29 @@ private struct KomgaBooksView: View {
             .foregroundStyle(.primary)
         }
         .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
-            KomgaReaderView(server: server, book: $0)
+            RemoteReaderView(
+                cache: "komga/\($0.id)", count: $0.media.pagesCount, start: $0.startIndex, source: server.source,
+                pageURL: { [api = server.api, id = $0.id] in api.page(book: id, number: $0 + 1) },
+                save: { [api = server.api, id = $0.id, count = $0.media.pagesCount, source = server.source] index in
+                    try await ServerClient.send(
+                        api.readProgress(book: id), method: "PATCH",
+                        body: KomgaAPI.progressBody(index: index, count: count), source: source
+                    )
+                }
+            )
         }
     }
 }
 
-private struct KomgaReaderView: View {
-    let server: KomgaServer
-    let book: KomgaBook
+/// Streams the pages of a server book into the caches folder, opens at `start` and reports page turns through `save`.
+struct RemoteReaderView: View {
+    let cache: String
+    let count: Int
+    let start: Int
+    let source: ServerSource
+    /// URL of a 0-based page.
+    let pageURL: (Int) -> URL
+    let save: (Int) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var urls: [URL] = []
@@ -231,22 +246,21 @@ private struct KomgaReaderView: View {
     // shortcut: pages are fetched one at a time and never evicted; a very fast swipe can outrun the download,
     // and the folder is left to the system to purge. Fetch in parallel and re-trigger loads if that bites.
     private func open() async {
-        let count = book.media.pagesCount
         guard count > 0 else { return dismiss() }
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("komga/\(book.id)", isDirectory: true)
+            .appendingPathComponent(cache, isDirectory: true)
         let files = (1...count).map { folder.appendingPathComponent(String(format: "%05d", $0)) }
-        let start = book.startIndex
+        let first = min(max(0, start), count - 1)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             for step in 0..<count {
-                let index = (start + step) % count
+                let index = (first + step) % count
                 if !FileManager.default.fileExists(atPath: files[index].path) {
-                    let data = try await ServerClient.data(server.api.page(book: book.id, number: index + 1), source: server.source)
+                    let data = try await ServerClient.data(pageURL(index), source: source)
                     try data.write(to: files[index], options: .atomic)
                 }
                 if step == min(2, count - 1) {
-                    page = start
+                    page = first
                     urls = files
                 }
             }
@@ -267,9 +281,8 @@ private struct KomgaReaderView: View {
         guard !urls.isEmpty, page != sent else { return }
         let index = page
         sent = index
-        let body = KomgaAPI.progressBody(index: index, count: urls.count)
         do {
-            try await ServerClient.send(server.api.readProgress(book: book.id), method: "PATCH", body: body, source: server.source)
+            try await save(index)
         } catch {
             sent = -1
         }
@@ -287,7 +300,7 @@ private struct KomgaReaderView: View {
 private extension View {
     func komgaAlert(_ message: Binding<String?>, onDismiss: @escaping () -> Void = {}) -> some View {
         alert(
-            "Couldn't load Komga",
+            "Couldn't load from server",
             isPresented: Binding(get: { message.wrappedValue != nil }, set: { if !$0 { message.wrappedValue = nil } })
         ) {
             Button("OK") { message.wrappedValue = nil; onDismiss() }
