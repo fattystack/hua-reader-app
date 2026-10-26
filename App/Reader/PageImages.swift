@@ -74,6 +74,10 @@ final class PageImageCache {
         images[key(url, maxPixel)] = image
     }
 
+    func removeAll() {
+        images.removeAll()
+    }
+
     func preload(_ urls: [URL], maxPixel: CGFloat) {
         let missing = urls.filter { images[key($0, maxPixel)] == nil }
         guard !missing.isEmpty else { return }
