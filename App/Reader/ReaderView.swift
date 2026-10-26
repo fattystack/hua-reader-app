@@ -158,7 +158,7 @@ struct ReaderView: View {
             PagedReader(
                 urls: urls,
                 rtl: comic.mode == .rtl,
-                perSlot: spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1,
+                perSlot: perSlot(size),
                 maxPixel: maxPixel,
                 background: background.uiColor,
                 page: $page,
@@ -167,22 +167,24 @@ struct ReaderView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Page \(page + 1) of \(pages.count)")
                 .accessibilityAdjustableAction { direction in
+                    let slots = PageSlots(count: pages.count, perSlot: perSlot(size))
+                    let slot = slots.slot(of: page)
                     switch direction {
                     case .increment:
-                        page = min(page + 1, pages.count - 1)
+                        page = slots.settledPage(slot: min(slot + 1, slots.slotCount - 1))
                     case .decrement:
-                        page = max(page - 1, 0)
+                        page = slots.settledPage(slot: max(slot - 1, 0))
                     default:
                         break
                     }
                 }
                 .accessibilityAction(named: Text("Reader settings")) { chrome = true }
                 .onKeyPress(.leftArrow) {
-                    turn(visualDelta: -1)
+                    turn(visualDelta: -1, perSlot: perSlot(size))
                     return .handled
                 }
                 .onKeyPress(.rightArrow) {
-                    turn(visualDelta: 1)
+                    turn(visualDelta: 1, perSlot: perSlot(size))
                     return .handled
                 }
                 .focusable()
@@ -199,13 +201,19 @@ struct ReaderView: View {
         )
     }
 
-    private func turn(visualDelta: Int) {
-        let count = pages.count
-        guard count > 0 else { return }
-        let visual = comic.mode == .rtl ? (count - 1 - page) : page
+    private func perSlot(_ size: CGSize) -> Int {
+        spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1
+    }
+
+    private func turn(visualDelta: Int, perSlot: Int) {
+        let slots = PageSlots(count: pages.count, perSlot: perSlot)
+        let n = slots.slotCount
+        guard n > 0 else { return }
+        let slot = slots.slot(of: page)
+        let visual = comic.mode == .rtl ? (n - 1 - slot) : slot
         let nextVisual = visual + visualDelta
-        guard nextVisual >= 0, nextVisual < count else { return }
-        page = comic.mode == .rtl ? (count - 1 - nextVisual) : nextVisual
+        guard nextVisual >= 0, nextVisual < n else { return }
+        page = slots.settledPage(slot: comic.mode == .rtl ? (n - 1 - nextVisual) : nextVisual)
     }
 
     private func load() {

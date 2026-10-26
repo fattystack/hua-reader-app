@@ -63,14 +63,18 @@ final class PageImageCache: @unchecked Sendable {
     static let shared = PageImageCache()
     private let images = NSCache<NSString, UIImage>()
 
-    init() { images.countLimit = 12 }
+    init() {
+        images.countLimit = 12
+        images.totalCostLimit = 150_000_000
+    }
 
     func image(for url: URL, maxPixel: CGFloat) -> UIImage? {
         images.object(forKey: key(url, maxPixel))
     }
 
     func store(_ image: UIImage, for url: URL, maxPixel: CGFloat) {
-        images.setObject(image, forKey: key(url, maxPixel))
+        let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        images.setObject(image, forKey: key(url, maxPixel), cost: cost)
     }
 
     func removeAll() {

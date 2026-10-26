@@ -1,3 +1,4 @@
+import ReaderCore
 import SwiftUI
 import UIKit
 
@@ -92,7 +93,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var slotCount: Int { slotViews.count }
 
     func slot(of page: Int) -> Int {
-        min(max(0, page / perSlot), max(0, slotCount - 1))
+        PageSlots(count: pageURLs.count, perSlot: perSlot).slot(of: page)
     }
 
     func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, background: UIColor) {
@@ -210,7 +211,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         guard nextVisual >= 0, nextVisual < slotCount else { return }
         let nextSlot = rtl ? (slotCount - 1 - nextVisual) : nextVisual
         scrollTo(page: nextSlot * perSlot, animated: true)
-        onPageSettled?(nextSlot * perSlot)
+        onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: nextSlot))
     }
 
     /// Current slot plus the next three are decoded; the rest are released.
@@ -248,7 +249,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         }
         super.init(frame: .zero)
         minimumZoomScale = 1
-        maximumZoomScale = 4
+        maximumZoomScale = 2.5
         bouncesZoom = true
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false

@@ -245,3 +245,18 @@ private func fakeJPEG(width: UInt16, height: UInt16) -> Data {
     data[40] = 0xD9
     return data
 }
+
+final class PageSlotsTests: XCTestCase {
+    func testSpreadSettlesOnLastPageOfSlot() {
+        let slots = PageSlots(count: 20, perSlot: 2)
+        XCTAssertEqual(slots.slotCount, 10)
+        XCTAssertEqual(slots.settledPage(slot: 0), 1)
+        XCTAssertEqual(slots.settledPage(slot: 9), 19)
+        XCTAssertEqual(slots.slot(of: slots.settledPage(slot: 4)), 4)
+    }
+
+    func testOddCountClampsAndSinglePageIsIdentity() {
+        XCTAssertEqual(PageSlots(count: 5, perSlot: 2).settledPage(slot: 2), 4)
+        XCTAssertEqual(PageSlots(count: 5, perSlot: 1).settledPage(slot: 3), 3)
+    }
+}
