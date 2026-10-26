@@ -38,14 +38,11 @@ struct SettingsView: View {
                 } label: {
                     Label("Storage", systemImage: "internaldrive")
                 }
-                LabeledContent {
-                    Text("Coming soon").foregroundStyle(.secondary)
-                } label: {
-                    Label("Backups", systemImage: "icloud.and.arrow.up")
-                }
             } footer: {
                 Text("The default reading mode applies to comics you import from now on. Automatic picks right to left, or vertical for tall webtoon pages. Each comic remembers its own mode. Reader stores comics on this device and doesn’t upload them.")
             }
+
+            BackupSection()
 
             Section {
                 NavigationLink {
