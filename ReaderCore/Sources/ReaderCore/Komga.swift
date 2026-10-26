@@ -29,7 +29,10 @@ public struct KomgaReadProgress: Codable, Hashable, Sendable {
 }
 
 public struct KomgaBook: Codable, Hashable, Sendable, Identifiable {
-    public struct Media: Codable, Hashable, Sendable { public var pagesCount: Int }
+    public struct Media: Codable, Hashable, Sendable {
+        public var pagesCount: Int
+        public var mediaType: String?
+    }
     public struct Metadata: Codable, Hashable, Sendable { public var title: String? }
     public var id: String
     public var name: String
@@ -46,6 +49,15 @@ public struct KomgaBook: Codable, Hashable, Sendable, Identifiable {
     public var startIndex: Int {
         guard let progress = readProgress, !progress.completed else { return 0 }
         return min(max(0, progress.page - 1), max(0, media.pagesCount - 1))
+    }
+
+    /// Extension for the original file, which the importer uses to pick a reader; unknown types are assumed to be CBZ.
+    public var fileExtension: String {
+        switch media.mediaType {
+        case "application/pdf": "pdf"
+        case "application/x-rar-compressed", "application/vnd.rar", "application/x-cbr": "cbr"
+        default: "cbz"
+        }
     }
 
     /// "Unread", "Page 2 of 3" or "Read".
@@ -96,6 +108,8 @@ public struct KomgaAPI: Hashable, Sendable {
     public func pages(book: String) -> URL? { url("books/\(book)/pages", ids: [book]) }
     /// `number` is 1-based, as the server counts.
     public func page(book: String, number: Int) -> URL? { url("books/\(book)/pages/\(number)", ids: [book]) }
+    /// The original file of a book, for downloading.
+    public func file(book: String) -> URL? { url("books/\(book)/file", ids: [book]) }
     public func readProgress(book: String) -> URL? { url("books/\(book)/read-progress", ids: [book]) }
 
     /// PATCH body for `readProgress(book:)`; `index` is the reader's 0-based page.

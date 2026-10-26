@@ -1,4 +1,5 @@
 import ReaderCore
+import SwiftData
 import SwiftUI
 
 struct KomgaServer: Hashable {
@@ -168,6 +169,16 @@ private struct KomgaBooksView: View {
     @State private var errorMessage: String?
     @State private var reading: KomgaBook?
     @State private var reload = 0
+    @State private var openComic: UUID?
+    @Environment(DownloadQueue.self) private var downloads
+    @Environment(ImportController.self) private var importer
+    @Environment(\.modelContext) private var modelContext
+    @Query private var comics: [ComicRecord]
+
+    /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
+    private var seriesComics: [String: ComicRecord] {
+        Dictionary(comics.filter { $0.seriesName == route.series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
+    }
 
     /// The book in progress, else the first unread one.
     private var resumeBook: KomgaBook? {
@@ -193,10 +204,13 @@ private struct KomgaBooksView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 20)
                 ForEach(shown) { book in
-                    Button { reading = book } label: {
-                        ChapterRow(book: book)
+                    HStack(spacing: 0) {
+                        Button { reading = book } label: {
+                            ChapterRow(book: book)
+                        }
+                        .buttonStyle(.plain)
+                        downloadButton(book)
                     }
-                    .buttonStyle(.plain)
                     Divider().padding(.leading, 16)
                 }
             }
@@ -228,6 +242,7 @@ private struct KomgaBooksView: View {
         }
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(ReaderCover(comicID: $openComic))
         .task(id: reload) { await load() }
         .komgaAlert($errorMessage)
         .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
@@ -242,6 +257,34 @@ private struct KomgaBooksView: View {
                     )
                 }
             )
+        }
+    }
+
+    @ViewBuilder
+    private func downloadButton(_ book: KomgaBook) -> some View {
+        let stem = DownloadItem.stem(of: book.title)
+        let url = route.server.api.file(book: book.id)
+        let item = url.flatMap { downloads.item($0) }
+        let library = seriesComics
+        switch DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys)) {
+        case .notDownloaded:
+            Button {
+                downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
+                              importer: importer, context: modelContext)
+            } label: {
+                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Download \(book.title)")
+        case .inProgress:
+            ProgressView().frame(width: 44, height: 44)
+                .accessibilityLabel("Downloading \(book.title)")
+        case .downloaded:
+            Button { openComic = library[stem]?.id } label: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
+            }
+            .disabled(library[stem] == nil)
+            .accessibilityLabel("Downloaded \(book.title)")
+            .accessibilityHint("Opens the downloaded copy")
         }
     }
 
@@ -294,11 +337,8 @@ private struct ChapterRow: View {
                     .foregroundStyle(book.readProgress.map { !$0.completed } ?? false ? Color.accentColor : .secondary)
             }
             Spacer(minLength: 0)
-            if book.readProgress?.completed == true {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityHidden(true)
-            }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 44)
         .contentShape(Rectangle())

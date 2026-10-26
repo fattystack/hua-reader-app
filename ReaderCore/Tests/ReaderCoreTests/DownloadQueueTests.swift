@@ -6,6 +6,19 @@ final class DownloadQueueTests: XCTestCase {
         DownloadItem(id: id, title: id, series: "S", fileExtension: "cbz")
     }
 
+    func testChapterStatus() {
+        var running = item("a")
+        XCTAssertEqual(DownloadQueueState.status(of: nil, stem: "a", library: []), .notDownloaded)
+        XCTAssertEqual(DownloadQueueState.status(of: running, stem: "a", library: []), .inProgress)
+        running.state = .downloading
+        XCTAssertEqual(DownloadQueueState.status(of: running, stem: "a", library: []), .inProgress)
+        running.state = .failed("x")
+        XCTAssertEqual(DownloadQueueState.status(of: running, stem: "a", library: []), .notDownloaded)
+        running.state = .done
+        XCTAssertEqual(DownloadQueueState.status(of: running, stem: "a", library: []), .downloaded)
+        XCTAssertEqual(DownloadQueueState.status(of: nil, stem: "a", library: ["a"]), .downloaded)
+    }
+
     func testRunsOneAtATimeInOrder() {
         var queue = DownloadQueueState()
         queue.add([item("a"), item("b")])
