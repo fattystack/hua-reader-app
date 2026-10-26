@@ -5,12 +5,14 @@ public struct ProjectCredit: Equatable, Sendable {
     public var url: String
     public var license: String
     public var note: String
+    public var copyright: [String]
 
-    public init(name: String, url: String, license: String, note: String) {
+    public init(name: String, url: String, license: String, note: String, copyright: [String] = []) {
         self.name = name
         self.url = url
         self.license = license
         self.note = note
+        self.copyright = copyright
     }
 }
 
@@ -38,18 +40,28 @@ public enum Credits {
         "projects is included: Reader is a separate iOS app, written from scratch. It uses none of " +
         "their source code, assets, names, or logos, and they are not affiliated with it."
 
+    /// Neither upstream repository ships a NOTICE file; the copyright lines come from their READMEs.
+    public static let apacheNotice =
+        "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use these works " +
+        "except in compliance with the License. You may obtain a copy of the License at " +
+        "https://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in " +
+        "writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT " +
+        "WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied."
+
     public static let inspirations: [ProjectCredit] = [
         ProjectCredit(
             name: "Mihon",
             url: "https://github.com/mihonapp/mihon",
             license: "Apache-2.0",
-            note: "Open-source manga reader for Android."
+            note: "Open-source manga reader for Android.",
+            copyright: ["Copyright © 2015 Javier Tomás", "Copyright © 2024 Mihon Open Source Project"]
         ),
         ProjectCredit(
             name: "Komikku",
             url: "https://github.com/komikku-app/komikku",
             license: "Apache-2.0",
-            note: "Open-source manga reader for Android, based on Mihon."
+            note: "Open-source manga reader for Android, based on Mihon.",
+            copyright: ["Copyright 2015 Javier Tomás"]
         ),
     ]
 

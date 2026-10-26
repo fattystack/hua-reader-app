@@ -6,6 +6,7 @@ class ReaderUITestCase: XCTestCase {
     enum Library: String {
         case empty = "-UITestReset"
         case seeded = "-UITestSeedLibrary"
+        case onboarding = "-UITestShowOnboarding"
     }
 
     let app = XCUIApplication()

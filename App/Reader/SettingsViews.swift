@@ -1,0 +1,267 @@
+import ReaderCore
+import SwiftData
+import SwiftUI
+
+struct SettingsView: View {
+    @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = Self.automatic
+
+    private static let automatic = "auto"
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: $appearanceRaw) {
+                    ForEach(AppearancePreference.allCases) { preference in
+                        Text(preference.title).tag(preference.rawValue)
+                    }
+                }
+                .accessibilityLabel("Appearance")
+            } footer: {
+                Text("Follows the system setting unless you choose Light or Dark.")
+            }
+
+            Section("Reader") {
+                Picker("Default reading mode", selection: $defaultModeRaw) {
+                    Text("Automatic").tag(Self.automatic)
+                    ForEach(ReadingMode.allCases) { mode in
+                        Text(mode.label).tag(mode.rawValue)
+                    }
+                }
+                Toggle("Page-turn haptics", isOn: $hapticsEnabled)
+            }
+
+            Section {
+                NavigationLink {
+                    StorageView()
+                } label: {
+                    Label("Storage", systemImage: "internaldrive")
+                }
+                LabeledContent {
+                    Text("Coming soon").foregroundStyle(.secondary)
+                } label: {
+                    Label("Backups", systemImage: "icloud.and.arrow.up")
+                }
+            } footer: {
+                Text("The default reading mode applies to comics you import from now on. Automatic picks right to left, or vertical for tall webtoon pages. Each comic remembers its own mode. Reader stores comics on this device and doesn’t upload them.")
+            }
+
+            Section {
+                NavigationLink {
+                    AboutView()
+                } label: {
+                    Label("About", systemImage: "info.circle")
+                }
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct StorageView: View {
+    @Query(sort: \ComicRecord.title) private var comics: [ComicRecord]
+    @State private var total: Int64?
+    @State private var sizes: [UUID: Int64] = [:]
+    @State private var cacheCleared = false
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Library", value: total.map(Self.format) ?? "Calculating…")
+            } footer: {
+                Text("Space used by the comics you imported. Delete comics from the library.")
+            }
+
+            if !comics.isEmpty {
+                Section("Comics") {
+                    ForEach(comics.sorted { (sizes[$0.id] ?? 0) > (sizes[$1.id] ?? 0) }) { comic in
+                        LabeledContent {
+                            Text(sizes[comic.id].map(Self.format) ?? "…")
+                        } label: {
+                            Text(comic.title).lineLimit(2)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button("Clear image cache") {
+                    PageImageCache.shared.removeAll()
+                    cacheCleared = true
+                }
+                .disabled(cacheCleared)
+            } footer: {
+                Text(cacheCleared
+                    ? "Cleared. Pages decode again the next time you read."
+                    : "Frees decoded pages held in memory. Covers are saved with each comic and aren’t affected.")
+            }
+        }
+        .navigationTitle("Storage")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: comics.map(\.id)) {
+            let ids = comics.map(\.id)
+            let result = await Task.detached {
+                (
+                    DiskUsage.bytes(at: LibraryFiles.root()),
+                    Dictionary(uniqueKeysWithValues: ids.map { ($0, DiskUsage.bytes(at: LibraryFiles.directory(id: $0))) })
+                )
+            }.value
+            total = result.0
+            sizes = result.1
+        }
+    }
+
+    private static func format(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+struct AboutView: View {
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Version", value: info("CFBundleShortVersionString", "1.0"))
+                LabeledContent("Build", value: info("CFBundleVersion", "1"))
+            }
+            Section {
+                Text("Reader is a comic and manga reader for iPhone and iPad. It ships empty. You import CBZ, ZIP, and images you already have from Files or iCloud Drive.")
+                Text("There is no catalogue, no scrapers, and no plugin system.")
+            }
+            Section("Privacy") {
+                Text("Reader makes no network requests and has no ads or analytics. Your comics and reading progress stay on this device.")
+            }
+            Section {
+                NavigationLink("Credits") { CreditsView() }
+                NavigationLink("Licenses") { LicensesView() }
+            }
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func info(_ key: String, _ fallback: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? fallback
+    }
+}
+
+struct CreditsView: View {
+    var body: some View {
+        List {
+            Section {
+                Text(Credits.noCodeStatement)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(Credits.inspirations, id: \.name) { project in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(project.name)
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                            LicenseBadge(text: project.license)
+                        }
+                        Text(project.note)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        ForEach(project.copyright, id: \.self) { line in
+                            Text(line).font(.footnote)
+                        }
+                        Text(project.url)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(project.name), \(project.license). \(project.note) \(project.copyright.joined(separator: ". "))")
+                }
+            } header: {
+                Text("Inspired by")
+            } footer: {
+                Text(Credits.apacheNotice)
+            }
+
+            Section("Swift packages") {
+                ForEach(Credits.dependencies, id: \.name) { dependency in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(dependency.name)
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                            LicenseBadge(text: dependency.license)
+                        }
+                        Text("\(dependency.version) · \(dependency.copyright)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(dependency.url)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(dependency.name), \(dependency.license) license")
+                }
+            }
+
+            Section {
+                NavigationLink("Full license texts") { LicensesView() }
+            } footer: {
+                Text("Reader does not contact these sites.")
+            }
+        }
+        .navigationTitle("Credits")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct LicenseBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+    }
+}
+
+struct LicensesView: View {
+    var body: some View {
+        List {
+            NavigationLink("Apache License 2.0 (Mihon, Komikku)") {
+                LicenseTextView(title: "Apache-2.0", resource: "Apache-2.0")
+            }
+            NavigationLink("MIT License (ZIPFoundation)") {
+                LicenseTextView(title: "ZIPFoundation", resource: "ZIPFoundation-LICENSE")
+            }
+        }
+        .navigationTitle("Licenses")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct LicenseTextView: View {
+    let title: String
+    let resource: String
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var text: String {
+        Bundle.main.url(forResource: resource, withExtension: "txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "License text unavailable."
+    }
+}
