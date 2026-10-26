@@ -12,6 +12,10 @@ final class KomgaTests: XCTestCase {
         XCTAssertTrue(api.books(series: "S", page: 0)?.absoluteString.hasSuffix("sort=metadata.numberSort,asc") ?? false)
     }
 
+    func testLatestBooksURL() {
+        XCTAssertEqual(api.latestBooks?.absoluteString, "https://host.test/komga/api/v1/books/latest?page=0&size=50")
+    }
+
     func testHostileIDsAreRejected() {
         for bad in ["../../../Documents/x", "a/b", "", "a b", "é"] {
             XCTAssertFalse(KomgaAPI.isValidID(bad), bad)
