@@ -91,3 +91,23 @@ public struct DownloadQueueState: Equatable, Sendable {
         titles.indices.filter { !library.contains(titles[$0]) }
     }
 }
+
+/// Follows "next" links from `first`, stopping at a repeated page, after `maxPages`, or on an error.
+/// Returns what was fetched so far plus the error, if any.
+public func followPages<T>(
+    from first: URL?, maxPages: Int = 200, isolation: isolated (any Actor)? = #isolation, fetch: (URL) async throws -> (items: [T], next: URL?)
+) async -> (items: [T], error: Error?) {
+    var all: [T] = []
+    var seen = Set<URL>()
+    var page = first
+    while let url = page, seen.count < maxPages, seen.insert(url).inserted {
+        do {
+            let result = try await fetch(url)
+            all += result.items
+            page = result.next
+        } catch {
+            return (all, error)
+        }
+    }
+    return (all, nil)
+}

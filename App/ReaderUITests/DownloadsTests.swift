@@ -31,5 +31,20 @@ final class DownloadsTests: ReaderUITestCase {
         for title in ["Fixture Chapter One", "Fixture Chapter Two", "Hidden Chapter Three"] {
             XCTAssertTrue(comicCard(title).waitForExistence(timeout: 30), title)
         }
+        // Everything is in the library now, so Download Range has nothing left to offer.
+        tab("Browse").tap()
+        // Browse still shows the Downloads screen; go back to the server list.
+        if !app.buttons["Fixture Library, opds.test"].waitForExistence(timeout: 3) {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        app.buttons["Fixture Library, opds.test"].tap()
+        app.buttons["All Comics"].tap()
+        XCTAssertTrue(app.buttons["Download options"].waitForExistence(timeout: 10))
+        app.buttons["Download options"].tap()
+        app.buttons["Download Range…"].tap()
+        XCTAssertTrue(app.staticTexts["Everything here is already in your library."].waitForExistence(timeout: 10))
+        snap("32-nothing-to-download")
+        app.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["Download options"].exists)
     }
 }

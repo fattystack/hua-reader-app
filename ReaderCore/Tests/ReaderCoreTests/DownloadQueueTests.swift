@@ -63,3 +63,23 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(DownloadItem(id: "x", title: "", series: "", fileExtension: "cbz").fileStem, "Download")
     }
 }
+
+final class FollowPagesTests: XCTestCase {
+    func testSelfLinkingFeedStops() async {
+        let url = URL(string: "https://x/a")!
+        var calls = 0
+        let result = await followPages(from: url) { _ in calls += 1; return ([1], url) }
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(result.items, [1])
+        XCTAssertNil(result.error)
+    }
+
+    func testCyclesAndPageCap() async {
+        let a = URL(string: "https://x/a")!, b = URL(string: "https://x/b")!
+        let cycle = await followPages(from: a) { u in ([1], u == a ? b : a) }
+        XCTAssertEqual(cycle.items.count, 2)
+        var n = 0
+        let endless = await followPages(from: a, maxPages: 5) { _ in n += 1; return ([n], URL(string: "https://x/\(n)")!) }
+        XCTAssertEqual(endless.items.count, 5)
+    }
+}

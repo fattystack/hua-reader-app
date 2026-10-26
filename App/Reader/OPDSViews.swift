@@ -26,6 +26,7 @@ struct OPDSFeedView: View {
     @State private var generation = 0
     @State private var errorMessage: String?
     @State private var rangeEntries: [OPDSEntry]?
+    @State private var nothingToDownload = false
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
@@ -57,7 +58,10 @@ struct OPDSFeedView: View {
                         Button("Download All") { Task { await queueEntries { $0 } } }
                         // shortcut: OPDS has no read state, so unread means not in the library yet; same as All.
                         Button("Download Unread") { Task { await queueEntries { $0 } } }
-                        Button("Download Range…") { Task { rangeEntries = await downloadable() } }
+                        Button("Download Range…") { Task {
+                            let found = await downloadable()
+                            if found.isEmpty { nothingToDownload = true } else { rangeEntries = found }
+                        } }
                     } label: {
                         Image(systemName: "arrow.down.circle")
                     }
@@ -81,6 +85,11 @@ struct OPDSFeedView: View {
             Task { await load(location.url, append: false) }
         }
         .task { await load(location.url, append: false) }
+        .alert("Nothing to Download", isPresented: $nothingToDownload) {
+            Button("OK") {}
+        } message: {
+            Text("Everything here is already in your library.")
+        }
         .alert(
             "Couldn't load catalog",
             isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
@@ -135,17 +144,12 @@ struct OPDSFeedView: View {
 
     /// Every entry of this feed that can be downloaded and is not in the library, following "next" pages.
     private func downloadable() async -> [OPDSEntry] {
-        var all = entries
-        var page = next
-        do {
-            while let url = page, all.count < 5_000 {
-                let feed = try await ServerClient.feed(url, source: location.source)
-                all += feed.entries
-                page = feed.next
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+        let rest = await followPages(from: next) { url in
+            let feed = try await ServerClient.feed(url, source: location.source)
+            return (feed.entries, feed.next)
         }
+        if let error = rest.error { errorMessage = error.localizedDescription }
+        let all = entries + rest.items
         let candidates = all.filter { $0.downloadAcquisition != nil }
         let library = Set(comics.map(\.title))
         let titles = candidates.map { DownloadItem.stem(of: $0.title) }
@@ -153,7 +157,8 @@ struct OPDSFeedView: View {
     }
 
     private func queueEntries(_ pick: ([OPDSEntry]) -> [OPDSEntry]) async {
-        queue(pick(await downloadable()))
+        let picked = pick(await downloadable())
+        if picked.isEmpty { nothingToDownload = true } else { queue(picked) }
     }
 
     private func queue(_ picked: [OPDSEntry]) {
@@ -365,8 +370,8 @@ struct DownloadRangeSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Stepper("From: \(from)", value: $from, in: 1...count)
-                Stepper("To: \(to)", value: $to, in: 1...count)
+                Stepper("From: \(from)", value: $from, in: 1...max(count, 1))
+                Stepper("To: \(to)", value: $to, in: 1...max(count, 1))
             }
             .navigationTitle("Download Range")
             .navigationBarTitleDisplayMode(.inline)

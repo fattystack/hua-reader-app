@@ -97,6 +97,7 @@ final class DownloadQueue {
                     try Task.checkCancellation()
                     // shortcut: the temp file is left for the system to purge.
                     let added = await importer.importFiles([SecurityScope(file)], context: context, series: item.series)
+                    if Task.isCancelled { break }
                     if added { state.finish(item.id) } else { state.fail(item.id, "Couldn't import this file.") }
                 } catch {
                     if Task.isCancelled { break }
@@ -104,7 +105,10 @@ final class DownloadQueue {
                 }
             }
             // A pause starts its own task, so only clear the handle if it is still this one.
-            if !Task.isCancelled { task = nil }
+            if !Task.isCancelled {
+                task = nil
+                endBackgroundTask()
+            }
         }
     }
 }
