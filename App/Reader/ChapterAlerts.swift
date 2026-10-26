@@ -99,6 +99,9 @@ enum ChapterAlerts {
                 found += chapters(in: feed, series: "\(prefix)/\(link.absoluteString)", title: entry.title)
             }
             return found
+        case .kavita:
+            // shortcut: Kavita servers aren't watched for new chapters yet; add when its OPDS feed URL needs the key here.
+            return []
         }
     }
 
