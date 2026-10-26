@@ -37,16 +37,50 @@ final class ImportController {
     var alertTitle = "Import"
     var alertMessage: String?
 
+    private struct ImportJob {
+        var tokens: [SecurityScope]
+        var deleteInboxCopies: Bool
+    }
+
+    private var queue: [ImportJob] = []
+
     func requestPicker() {
         guard !isImporting else { return }
         showPicker = true
     }
 
     func importFiles(_ tokens: [SecurityScope], context: ModelContext) async {
+        await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false), context: context)
+    }
+
+    /// File handed over by iOS because this app is registered for ZIP and CBZ.
+    /// The security scope is already started. A copy that iOS placed in
+    /// Documents/Inbox is removed after it has been copied into the library.
+    func importOpenedFile(_ token: SecurityScope, context: ModelContext) async {
+        await enqueue(ImportJob(tokens: [token], deleteInboxCopies: true), context: context)
+    }
+
+    private func enqueue(_ job: ImportJob, context: ModelContext) async {
+        if isImporting {
+            queue.append(job)
+            return
+        }
+        var next: ImportJob? = job
+        while let current = next {
+            let accepted = await runImport(current.tokens, context: context)
+            if accepted, current.deleteInboxCopies {
+                for token in current.tokens {
+                    InboxCopy.remove(token.url)
+                }
+            }
+            next = queue.isEmpty ? nil : queue.removeFirst()
+        }
+    }
+
+    private func runImport(_ tokens: [SecurityScope], context: ModelContext) async -> Bool {
         defer { tokens.forEach { $0.close() } }
-        guard !isImporting else { return }
         let urls = tokens.map(\.url)
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty else { return false }
 
         isImporting = true
         title = "Copying"
@@ -92,7 +126,7 @@ final class ImportController {
         } catch {
             alertTitle = "Couldn't import"
             alertMessage = error.localizedDescription
-            return
+            return false
         }
 
         for comic in batch.comics {
@@ -110,11 +144,28 @@ final class ImportController {
         }
         try? context.save()
 
-        guard !batch.errors.isEmpty else { return }
+        guard !batch.errors.isEmpty else { return true }
         let imported = batch.comics.count
         alertTitle = imported > 0 ? "Imported \(imported), some files were skipped" : "Couldn't import"
         let body = batch.errors.joined(separator: "\n")
         alertMessage = body.count > 1_200 ? String(body.prefix(1_200)) + "…" : body
+        return true
+    }
+}
+
+/// A file iOS copied into this app's Documents/Inbox when the user opened it in Reader.
+enum InboxCopy {
+    static func remove(_ url: URL) {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return
+        }
+        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+        let file = url.resolvingSymlinksInPath().standardizedFileURL
+        let prefix = inbox.path.hasSuffix("/") ? inbox.path : inbox.path + "/"
+        guard file.path.hasPrefix(prefix) else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 }
 

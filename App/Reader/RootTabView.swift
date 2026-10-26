@@ -40,6 +40,10 @@ struct RootTabView: View {
                 Task { await importer.importFiles(tokens, context: modelContext) }
             }
         }
+        .onOpenURL { url in
+            let token = SecurityScope(url)
+            Task { await importer.importOpenedFile(token, context: modelContext) }
+        }
         .overlay {
             if importer.isImporting {
                 ImportProgressOverlay(controller: importer)

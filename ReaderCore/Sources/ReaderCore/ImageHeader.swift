@@ -51,8 +51,9 @@ public enum ImageHeader {
                 )
             }
             if chunk == "VP8X" {
-                let width = 1 + Int(bytes[24]) | (Int(bytes[25]) << 8) | (Int(bytes[26]) << 16)
-                let height = 1 + Int(bytes[27]) | (Int(bytes[28]) << 8) | (Int(bytes[29]) << 16)
+                // `+` and `|` share a precedence level, so the +1 has to stay outside the OR.
+                let width = 1 + (Int(bytes[24]) | (Int(bytes[25]) << 8) | (Int(bytes[26]) << 16))
+                let height = 1 + (Int(bytes[27]) | (Int(bytes[28]) << 8) | (Int(bytes[29]) << 16))
                 return PixelSize(width: width, height: height)
             }
             return nil

@@ -96,6 +96,15 @@ final class ImageHeaderTests: XCTestCase {
         webp[27] = 19
         XCTAssertEqual(ImageHeader.pixelSize(of: webp), PixelSize(width: 10, height: 20))
 
+        // 1024 and 512 are multiples of 256, so the 24-bit size must be assembled before adding 1.
+        webp[24] = 0xFF
+        webp[25] = 0x03
+        webp[26] = 0
+        webp[27] = 0xFF
+        webp[28] = 0x01
+        webp[29] = 0
+        XCTAssertEqual(ImageHeader.pixelSize(of: webp), PixelSize(width: 1024, height: 512))
+
         var bmp = Data(count: 26)
         bmp[0] = 0x42
         bmp[1] = 0x4D
