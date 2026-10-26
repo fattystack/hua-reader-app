@@ -204,9 +204,9 @@ private struct KomgaReaderView: View {
                         .accessibilityLabel("Opening book")
                 } else {
                     PagedReader(
-                        urls: urls, rtl: false,
+                        urls: urls, rtl: false, perSlot: 1,
                         maxPixel: min(8192, max(geo.size.width, geo.size.height) * displayScale * 4),
-                        page: $page, onCenterTap: {}
+                        background: .black, page: $page, onCenterTap: {}
                     )
                     .ignoresSafeArea()
                     .accessibilityElement(children: .ignore)
