@@ -31,6 +31,8 @@ struct KavitaSession: Sendable {
 
     private func authorized(_ request: URLRequest) -> URLRequest {
         var request = request
+        // The JWT only ever goes to the saved Kavita origin.
+        guard let url = request.url, shouldSendCredentials(server: api.base, to: url) else { return request }
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         return request
     }
