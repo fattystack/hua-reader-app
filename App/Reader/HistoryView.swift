@@ -75,7 +75,8 @@ struct HistoryView: View {
             .toolbar {
                 if !recent.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Clear") { confirmClear = true }
+                        Button { confirmClear = true } label: { Image(systemName: "trash") }
+                            .accessibilityLabel("Clear")
                     }
                 }
             }
@@ -109,7 +110,7 @@ private struct ContinueCard: View {
             HStack(spacing: 16) {
                 FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 480)
                     .frame(width: 96, height: 144)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 8) {
                     Text(comic.title)
                         .font(.title3.weight(.semibold))
@@ -118,7 +119,7 @@ private struct ContinueCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if let fraction = comic.progress.fraction {
-                        ProgressView(value: fraction)
+                        ProgressView(value: fraction).tint(Theme.indigo)
                     }
                 }
             }
@@ -140,18 +141,18 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(spacing: 12) {
             FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
-                .frame(width: 44, height: 66)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(width: 48, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(comic.title)
-                    .font(.body)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                 Text(comic.pageSummary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if let fraction = comic.progress.fraction {
-                    ProgressView(value: fraction)
+                    ProgressView(value: fraction).tint(Theme.indigo)
                 }
             }
         }

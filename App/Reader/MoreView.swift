@@ -5,20 +5,22 @@ struct MoreView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                NavigationLink {
-                    AboutView()
-                } label: {
-                    Label("About", systemImage: "info.circle")
-                }
-                NavigationLink {
-                    CreditsView()
-                } label: {
-                    Label("Credits", systemImage: "heart.text.square")
+                Section {
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        Label { Text("Settings") } icon: { IconTile(systemName: "gearshape", color: .gray) }
+                    }
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        Label { Text("About") } icon: { IconTile(systemName: "info.circle", color: .teal) }
+                    }
+                    NavigationLink {
+                        CreditsView()
+                    } label: {
+                        Label { Text("Credits") } icon: { IconTile(systemName: "heart.text.square", color: Theme.indigo) }
+                    }
                 }
             }
             .navigationTitle("More")

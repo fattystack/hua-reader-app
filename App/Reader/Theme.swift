@@ -46,3 +46,18 @@ struct CoverTitleOverlay: View {
             }
     }
 }
+
+/// Colored rounded-square icon used in the Browse and More rows.
+struct IconTile: View {
+    let systemName: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}

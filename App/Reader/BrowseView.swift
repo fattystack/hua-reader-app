@@ -25,9 +25,10 @@ struct BrowseView: View {
                                     .foregroundStyle(.secondary)
                             }
                         } icon: {
-                            Image(systemName: "folder")
+                            IconTile(systemName: "folder", color: .blue)
                         }
                     }
+                    .foregroundStyle(.primary)
                     .accessibilityLabel("Import from Files and iCloud Drive")
                 } header: {
                     Text("On this device")
@@ -59,6 +60,13 @@ struct BrowseView: View {
                         }
                     }
                     .onDelete(perform: delete)
+                } header: {
+                    Text("Servers")
+                } footer: {
+                    Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
+                }
+
+                Section {
                     Button {
                         if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
                             showAddServer = true
@@ -67,11 +75,10 @@ struct BrowseView: View {
                         }
                     } label: {
                         Label("Add Server", systemImage: "plus")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
                     }
-                } header: {
-                    Text("Servers")
-                } footer: {
-                    Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
+                    .tint(Theme.indigo)
                 }
             }
             .navigationTitle("Browse")
@@ -109,7 +116,8 @@ struct BrowseView: View {
                     .foregroundStyle(.secondary)
             }
         } icon: {
-            Image(systemName: server.kind == .opds ? "books.vertical" : "server.rack")
+            IconTile(systemName: server.kind == .opds ? "dot.radiowaves.up.forward" : "server.rack",
+                     color: server.kind == .opds ? .orange : server.kind == .komga ? .green : .blue)
         }
     }
 
