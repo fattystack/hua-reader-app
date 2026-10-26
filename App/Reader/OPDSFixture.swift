@@ -4,15 +4,20 @@ import SwiftData
 import UIKit
 
 /// `-UITestOPDSFixture`: serves a tiny OPDS catalog for the fake host https://opds.test/ and a fake Komga for
-/// https://komga.test/ (which remembers read-progress PATCHes), and adds both as servers.
+/// https://komga.test/ (which remembers read-progress PATCHes), and adds both as servers. https://kavita.test/ is a
+/// fake Kavita (OPDS with page streaming plus the reader API); the UI test adds it through the form.
 final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
-    override class func canInit(with request: URLRequest) -> Bool { ["opds.test", "komga.test"].contains(request.url?.host) }
+    override class func canInit(with request: URLRequest) -> Bool { ["opds.test", "komga.test", "kavita.test"].contains(request.url?.host) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let (type, body) = url.host == "komga.test" ? Self.komga(url, request) : Self.respond(to: url)
+        let (type, body) = switch url.host {
+        case "komga.test": Self.komga(url, request)
+        case "kavita.test": Self.kavita(url, request)
+        default: Self.respond(to: url)
+        }
         let response = HTTPURLResponse(
             url: url, statusCode: body == nil ? 404 : 200, httpVersion: nil, headerFields: ["Content-Type": type]
         )!
@@ -94,18 +99,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         } else if kind == "books", parts.count == 4, parts[2] == "pages" {
             return ("image/jpeg", Self.page((Int(last) ?? 1) - 1))
         } else if last == "read-progress", request.httpMethod == "PATCH" {
-            var body = Data()
-            if let stream = request.httpBodyStream {
-                stream.open()
-                var buffer = [UInt8](repeating: 0, count: 1024)
-                while stream.hasBytesAvailable {
-                    let read = stream.read(&buffer, maxLength: buffer.count)
-                    if read <= 0 { break }
-                    body += buffer[..<read]
-                }
-                stream.close()
-            }
-            if let dict = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+            if let dict = try? JSONSerialization.jsonObject(with: bodyData(request)) as? [String: Any],
                let number = dict["page"] as? Int, let done = dict["completed"] as? Bool {
                 komgaLock.lock()
                 komgaProgress[id] = (number, done)
@@ -116,8 +110,72 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         return ("text/plain", nil)
     }
 
+    private static func bodyData(_ request: URLRequest) -> Data {
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                if read <= 0 { break }
+                body += buffer[..<read]
+            }
+            stream.close()
+        }
+        return body
+    }
+
+    // MARK: Kavita
+
+    /// 0-based page the fake server last saw for its one chapter; starts on the second page.
+    nonisolated(unsafe) static var kavitaPage = 1
+    private static let kavitaKey = "fixturekey"
+
+    private static func kavita(_ url: URL, _ request: URLRequest) -> (String, Data?) {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        let json = "application/json"
+        let root = "/api/opds/\(kavitaKey)"
+        switch url.path {
+        case root:
+            return (atom, feed("Fixture Kavita", """
+                <entry><title>Fixture Series</title><id>s</id>
+                <link rel="subsection" href="\(root)/series/2" type="\(atom)"/></entry>
+                """))
+        case root + "/series/2":
+            return (atom, feed("Fixture Series", """
+                <entry><title>Fixture Chapter</title><id>c</id><author><name>Fixture Author</name></author>
+                <summary>A generated Kavita chapter with three pages.</summary>
+                <link rel="http://opds-spec.org/image/thumbnail" href="/t/One.jpg" type="image/jpeg"/>
+                <link rel="http://vaemendis.net/opds-pse/stream" pse:count="3" type="image/jpeg"
+                 href="\(root)/image?libraryId=1&amp;seriesId=2&amp;volumeId=3&amp;chapterId=4&amp;pageNumber={pageNumber}&amp;apiKey=\(kavitaKey)"/>
+                </entry>
+                """))
+        case root + "/image":
+            return value("apiKey") == kavitaKey ? ("image/jpeg", page(Int(value("pageNumber") ?? "") ?? 0)) : ("text/plain", nil)
+        case "/t/One.jpg":
+            return respond(to: url)
+        case "/api/Plugin/authenticate":
+            return value("apiKey") == kavitaKey && request.httpMethod == "POST"
+                ? (json, Data(#"{"token":"fixture-jwt"}"#.utf8)) : ("text/plain", nil)
+        case "/api/reader/get-progress" where request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-jwt":
+            return (json, Data(#"{"pageNum":\#(kavitaPage),"chapterId":4}"#.utf8))
+        case "/api/reader/progress" where request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-jwt":
+            if let dict = try? JSONSerialization.jsonObject(with: bodyData(request)) as? [String: Any],
+               dict["chapterId"] as? Int == 4, dict["seriesId"] as? Int == 2, let number = dict["pageNum"] as? Int {
+                komgaLock.lock()
+                // A save that repeats the stored page is a needless push; reset so the UI test notices.
+                kavitaPage = number == kavitaPage ? 0 : number
+                komgaLock.unlock()
+            }
+            return (json, Data())
+        default:
+            return ("text/plain", nil)
+        }
+    }
+
     private static func feed(_ title: String, _ inner: String) -> Data {
-        Data(#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>\#(title)</title>\#(inner)</feed>"#.utf8)
+        Data(#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:pse="http://vaemendis.net/opds-pse/ns"><title>\#(title)</title>\#(inner)</feed>"#.utf8)
     }
 
     private static func entry(_ key: String) -> String {
@@ -179,6 +237,7 @@ enum OPDSFixture {
     static func applyIfRequested(to container: ModelContainer) {
         guard ProcessInfo.processInfo.arguments.contains("-UITestOPDSFixture") else { return }
         OPDSFixtureProtocol.komgaProgress = ["v2": (2, false), "v3": (3, true)]
+        OPDSFixtureProtocol.kavitaPage = 1
         URLProtocol.registerClass(OPDSFixtureProtocol.self)
         let context = container.mainContext
         try? context.delete(model: ServerRecord.self)
