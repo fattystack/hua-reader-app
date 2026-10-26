@@ -51,6 +51,46 @@ import Testing
         #expect(throws: BackupError.invalid) { try Backup.decode(Data("nope".utf8)) }
     }
 
+    @Test func rejectsDuplicateCategoryIDs() throws {
+        let cat = UUID().uuidString
+        var b = sample()
+        b.categories = [BackupCategory(id: cat, name: "A", createdAt: .now), BackupCategory(id: cat, name: "B", createdAt: .now)]
+        #expect(throws: BackupError.invalid) { try Backup.decode(b.encode()) }
+        // Same id differing only by case is also a duplicate.
+        b.categories[1].id = cat.lowercased()
+        #expect(throws: BackupError.invalid) { try Backup.decode(b.encode()) }
+    }
+
+    @Test func normalisesIDCase() throws {
+        var b = sample()
+        let cat = UUID().uuidString
+        b.categories = [BackupCategory(id: cat.lowercased(), name: "A", createdAt: .now)]
+        b.comics[0].id = id.lowercased()
+        b.comics[0].categoryID = cat.lowercased()
+        let read = try Backup.decode(b.encode())
+        #expect(read.comics[0].id == id)
+        #expect(read.comics[0].categoryID == cat)
+        #expect(read.categories[0].id == cat)
+        // Upper- and lowercase forms of one comic collide.
+        var dup = sample()
+        dup.comics.append(dup.comics[0])
+        dup.comics[1].id = id.lowercased()
+        #expect(throws: BackupError.invalid) { try Backup.decode(dup.encode()) }
+    }
+
+    @Test func totalCapCountsRealBytesAndIgnoresRepeats() throws {
+        let dir = try temp()
+        let cover = dir.appendingPathComponent("cover.jpg")
+        try Data(repeating: 0, count: 4096).write(to: cover)
+        let file = dir.appendingPathComponent("b.mrbackup")
+        try BackupArchive.write(sample(), covers: [id: cover], to: file)
+        // Real bytes (4096) exceed a total cap of 1000 even though the header-size path is skipped.
+        #expect(throws: BackupError.tooLarge) {
+            try BackupArchive.read(from: file, coversInto: dir.appendingPathComponent("o1"), maxTotalBytes: 1000)
+        }
+        _ = try BackupArchive.read(from: file, coversInto: dir.appendingPathComponent("o2"), maxTotalBytes: 5000)
+    }
+
     @Test func mergeKeepsNewerProgress() {
         let comic = sample().comics[0]
         let older = Date(timeIntervalSince1970: 1)

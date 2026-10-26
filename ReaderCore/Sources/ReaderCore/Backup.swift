@@ -78,6 +78,8 @@ public struct Backup: Codable, Equatable, Sendable {
         self.settings = settings
     }
 
+    static func canonicalID(_ raw: String) -> String? { UUID(uuidString: raw)?.uuidString }
+
     /// Only a single path component, never a separator or a dot name.
     public static func isSafeFileName(_ file: String) -> Bool {
         !file.isEmpty && file != "." && file != ".." && !file.contains("/") && !file.contains("\\")
@@ -94,25 +96,32 @@ public struct Backup: Codable, Equatable, Sendable {
     public static func decode(_ data: Data) throws -> Backup {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let backup: Backup
+        var backup: Backup
         do { backup = try decoder.decode(Backup.self, from: data) } catch { throw BackupError.invalid }
         guard backup.version == currentVersion else { throw BackupError.unsupportedVersion(backup.version) }
-        try backup.validate()
+        try backup.validate()  // also normalises ids
         return backup
     }
 
-    func validate() throws {
+    /// Validates, and rewrites every id to canonical uppercase so lookups and duplicate checks agree.
+    mutating func validate() throws {
         guard comics.count <= Self.maxComics, categories.count <= Self.maxCategories else { throw BackupError.invalid }
         let text = [settings.appearance, settings.defaultReadingMode].compactMap { $0 }
             + categories.flatMap { [$0.id, $0.name] }
             + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
-        guard Set(comics.map(\.id)).count == comics.count else { throw BackupError.invalid }
-        for comic in comics {
-            guard UUID(uuidString: comic.id) != nil, Self.isSafeFileName(comic.coverFileName),
-                  comic.pageCount >= 0, comic.lastPage >= 0 else { throw BackupError.invalid }
+        for i in comics.indices {
+            guard let id = Self.canonicalID(comics[i].id), Self.isSafeFileName(comics[i].coverFileName),
+                  comics[i].pageCount >= 0, comics[i].lastPage >= 0 else { throw BackupError.invalid }
+            comics[i].id = id
+            comics[i].categoryID = comics[i].categoryID.map { Self.canonicalID($0) ?? $0 }
         }
-        guard categories.allSatisfy({ UUID(uuidString: $0.id) != nil }) else { throw BackupError.invalid }
+        for i in categories.indices {
+            guard let id = Self.canonicalID(categories[i].id) else { throw BackupError.invalid }
+            categories[i].id = id
+        }
+        guard Set(comics.map(\.id)).count == comics.count,
+              Set(categories.map(\.id)).count == categories.count else { throw BackupError.invalid }
     }
 
     public enum RestoreAction: Equatable, Sendable {
@@ -175,7 +184,7 @@ public enum BackupArchive {
 
     /// Reads and validates an untrusted archive. Covers land in `coverDirectory` named by comic id.
     public static func read(
-        from url: URL, coversInto coverDirectory: URL,
+        from url: URL, coversInto coverDirectory: URL, maxTotalBytes: UInt64 = BackupArchive.maxTotalBytes,
         progress: (_ done: Int, _ total: Int) -> Void = { _, _ in }
     ) throws -> Backup {
         let archive: Archive
@@ -187,19 +196,25 @@ public enum BackupArchive {
         let backup = try Backup.decode(json)
 
         let wanted = Set(backup.comics.map(\.id))
-        let covers = archive.filter { entry in
-            entry.type == .file && entry.path.hasPrefix("covers/") && wanted.contains(String(entry.path.dropFirst(7)))
+        var covers: [(id: String, entry: Entry)] = []
+        var seenIDs = Set<String>()
+        for entry in archive where entry.type == .file && entry.path.hasPrefix("covers/") {
+            // Repeated entries for one cover are ignored; only the first counts.
+            guard let id = Backup.canonicalID(String(entry.path.dropFirst(7))), wanted.contains(id),
+                  seenIDs.insert(id).inserted else { continue }
+            covers.append((id, entry))
         }
         try FileManager.default.createDirectory(at: coverDirectory, withIntermediateDirectories: true)
         var total: UInt64 = 0
-        for (index, entry) in covers.enumerated() {
-            total += entry.uncompressedSize
-            guard entry.uncompressedSize <= maxCoverBytes, total <= maxTotalBytes else { throw BackupError.tooLarge }
+        for (index, cover) in covers.enumerated() {
+            guard cover.entry.uncompressedSize <= maxCoverBytes else { throw BackupError.tooLarge }
             // Name comes from a validated comic id, never from the archive entry.
-            let id = String(entry.path.dropFirst(7))
-            let handle = try openForWriting(coverDirectory.appendingPathComponent(id))
+            let handle = try openForWriting(coverDirectory.appendingPathComponent(cover.id))
             defer { try? handle.close() }
-            try extract(entry, from: archive, limit: maxCoverBytes) { try? handle.write(contentsOf: $0) }
+            // Count the bytes really written, not the size the header claims.
+            total += try extract(cover.entry, from: archive, limit: min(maxCoverBytes, maxTotalBytes - total)) {
+                try handle.write(contentsOf: $0)
+            }
             progress(index + 1, covers.count)
         }
         return backup
@@ -211,15 +226,21 @@ public enum BackupArchive {
     }
 
     /// Streams an entry, stopping at `limit` actual bytes whatever the header claimed.
-    private static func extract(_ entry: Entry, from archive: Archive, limit: UInt64, _ sink: (Data) -> Void) throws {
+    @discardableResult
+    private static func extract(_ entry: Entry, from archive: Archive, limit: UInt64, _ sink: (Data) throws -> Void) throws -> UInt64 {
         var seen: UInt64 = 0
         var exceeded = false
+        var sinkError: Error?
         do {
             _ = try archive.extract(entry) { chunk in
+                guard !exceeded, sinkError == nil else { return }
                 seen += UInt64(chunk.count)
-                if seen > limit { exceeded = true } else { sink(chunk) }
+                if seen > limit { exceeded = true; return }
+                do { try sink(chunk) } catch { sinkError = error }
             }
         } catch { throw BackupError.invalid }
+        if let sinkError { throw sinkError }
         if exceeded { throw BackupError.tooLarge }
+        return seen
     }
 }

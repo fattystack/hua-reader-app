@@ -96,7 +96,8 @@ struct BackupSection: View {
                 )
             )
             let covers = Dictionary(uniqueKeysWithValues: comics.compactMap { comic in
-                LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName).map { (comic.id.uuidString, $0) }
+                LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName)
+                    .flatMap { FileManager.default.fileExists(atPath: $0.path) ? (comic.id.uuidString, $0) : nil }
             })
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mrbackup")
             defer { try? FileManager.default.removeItem(at: file) }
@@ -125,7 +126,9 @@ struct BackupSection: View {
         }
         do {
             let backup = try await Task.detached {
-                try BackupArchive.read(from: source, coversInto: covers)
+                try BackupArchive.read(from: source, coversInto: covers) { done, total in
+                    Task { @MainActor in progress = (done, total) }
+                }
             }.value
             message = try apply(backup, covers: covers)
         } catch {
@@ -174,8 +177,9 @@ struct BackupSection: View {
             }
             // Put back a cover that went missing; never replace one that is there.
             if hasFiles, let url = LibraryFiles.pageURL(id: id, file: comic.coverFileName),
-               !FileManager.default.fileExists(atPath: url.path) {
-                try? FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
+               !FileManager.default.fileExists(atPath: url.path),
+               FileManager.default.fileExists(atPath: covers.appendingPathComponent(comic.id).path) {
+                try FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
             }
         }
         try context.save()
