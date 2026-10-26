@@ -8,6 +8,8 @@ struct RootTabView: View {
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @State private var importAfterOnboarding = false
     @State private var importer = ImportController()
+    @State private var watched = WatchedFolderController()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView {
@@ -25,6 +27,7 @@ struct RootTabView: View {
         .modifier(SidebarTabStyle())
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)
+        .environment(watched)
         .fullScreenCover(
             isPresented: Binding(get: { !hasSeenOnboarding }, set: { _ in }),
             onDismiss: {
@@ -53,12 +56,17 @@ struct RootTabView: View {
                 Task { await importer.importFiles(tokens, context: modelContext) }
             }
         }
-        #if DEBUG
         .task {
+            #if DEBUG
             let urls = UITestSeed.importFixtures()
             if !urls.isEmpty { await importer.importFiles(urls.map(SecurityScope.init), context: modelContext) }
+            if let folder = UITestSeed.watchedFolderFixture() { watched.watch(folder) }
+            #endif
+            await watched.check(importer: importer, context: modelContext)
         }
-        #endif
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await watched.check(importer: importer, context: modelContext) } }
+        }
         .onOpenURL { url in
             let token = SecurityScope(url)
             Task { await importer.importOpenedFile(token, context: modelContext) }
