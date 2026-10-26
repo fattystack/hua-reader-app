@@ -71,7 +71,11 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         func page(_ items: [String]) -> Data { Data(#"{"content":[\#(items.joined(separator: ","))],"last":true}"#.utf8) }
         guard url.path.hasPrefix("/api/v1/"), let kind = parts.first, let last = parts.last else { return ("text/plain", nil) }
         let id = parts.count > 1 ? parts[1] : ""
-        if last == "libraries" {
+        if last == "latest", kind == "books" {
+            return (json, page(["s1": komgaBooks["s1"]!, "s2": komgaBooks["s2"]!].sorted { $0.key < $1.key }.flatMap { series in
+                series.value.map { #"{"id":"\#($0.id)","name":"\#($0.title)","seriesId":"\#(series.key)","seriesTitle":"Series \#(series.key)","media":{"pagesCount":3}}"# }
+            }))
+        } else if last == "libraries" {
             return (json, Data(#"[{"id":"l1","name":"Fixture Manga"}]"#.utf8))
         } else if last == "series" {
             return (json, page([

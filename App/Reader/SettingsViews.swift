@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = Self.automatic
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
+    @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
 
     @Environment(WatchedFolderController.self) private var watched
     @Environment(ImportController.self) private var importer
@@ -50,6 +51,14 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Page-turn haptics", isOn: $hapticsEnabled)
+                Toggle("New-chapter alerts (Pro)", isOn: Binding(
+                    get: { chapterAlerts },
+                    set: { on in
+                        guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
+                        guard pro.isPro else { showPaywall = true; return }
+                        Task { chapterAlerts = await ChapterAlerts.enable() }
+                    }
+                ))
             }
 
             Section {

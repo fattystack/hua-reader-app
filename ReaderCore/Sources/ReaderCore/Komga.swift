@@ -36,6 +36,9 @@ public struct KomgaBook: Codable, Hashable, Sendable, Identifiable {
     public var media: Media
     public var metadata: Metadata?
     public var readProgress: KomgaReadProgress?
+    /// Present on Komga's book listings; used to group the latest books by series.
+    public var seriesId: String?
+    public var seriesTitle: String?
 
     public var title: String { metadata?.title ?? name }
 
@@ -87,6 +90,7 @@ public struct KomgaAPI: Hashable, Sendable {
     public func books(series: String, page: Int) -> URL? {
         url("series/\(series)/books", ids: [series], ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
     }
+    public var latestBooks: URL? { url("books/latest", ["page": "0", "size": "50"]) }
     public func seriesThumbnail(_ id: String) -> URL? { url("series/\(id)/thumbnail", ids: [id]) }
     public func bookThumbnail(_ id: String) -> URL? { url("books/\(id)/thumbnail", ids: [id]) }
     public func pages(book: String) -> URL? { url("books/\(book)/pages", ids: [book]) }

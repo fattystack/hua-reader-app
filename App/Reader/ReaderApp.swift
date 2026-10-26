@@ -4,10 +4,17 @@ import SwiftUI
 @main
 struct ReaderApp: App {
     private let container: ModelContainer
-    @State private var pro = ProStore()
+    @State private var pro: ProStore
+    @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG
+    @State private var alertsReport = ""
+    #endif
 
     init() {
         container = Self.makeContainer()
+        let store = ProStore()
+        _pro = State(initialValue: store)
+        ChapterAlerts.register(container: container, pro: store)
         #if DEBUG
         UITestSeed.applyIfRequested(to: container)
         OPDSFixture.applyIfRequested(to: container)
@@ -18,6 +25,17 @@ struct ReaderApp: App {
         WindowGroup {
             RootTabView()
                 .environment(pro)
+                #if DEBUG
+                .overlay(alignment: .bottom) {
+                    if !alertsReport.isEmpty { Text(alertsReport).font(.caption2).accessibilityIdentifier("chapterAlertsReport") }
+                }
+                .task {
+                    if let report = await ChapterAlertsDebug.runIfRequested(container: container) { alertsReport = report }
+                }
+                #endif
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, UserDefaults.standard.bool(forKey: ChapterAlerts.enabledKey) { ChapterAlerts.schedule() }
         }
         .modelContainer(container)
     }
