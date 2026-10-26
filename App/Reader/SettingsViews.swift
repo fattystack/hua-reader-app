@@ -9,6 +9,11 @@ struct SettingsView: View {
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
 
+    @Environment(WatchedFolderController.self) private var watched
+    @Environment(ImportController.self) private var importer
+    @Environment(\.modelContext) private var modelContext
+    @State private var pickingFolder = false
+
     private static let automatic = "auto"
 
     var body: some View {
@@ -53,13 +58,39 @@ struct SettingsView: View {
                 } label: {
                     Label("Storage", systemImage: "internaldrive")
                 }
-                LabeledContent {
-                    Text("Coming soon").foregroundStyle(.secondary)
-                } label: {
-                    Label("Backups", systemImage: "icloud.and.arrow.up")
-                }
             } footer: {
                 Text("The default reading mode applies to comics you import from now on. Automatic picks right to left, or vertical for tall webtoon pages. Each comic remembers its own mode. Reader stores comics on this device and doesn’t upload them.")
+            }
+
+            BackupSection()
+
+            Section {
+                if let name = watched.folderName {
+                    LabeledContent {
+                        Text(name).foregroundStyle(.secondary).lineLimit(1)
+                    } label: {
+                        Label("Watched Folder", systemImage: "folder.badge.gearshape")
+                    }
+                    Button("Check Now") {
+                        Task { await watched.check(importer: importer, context: modelContext) }
+                    }
+                    .disabled(watched.isChecking || importer.isImporting)
+                    Button("Stop Watching", role: .destructive) { watched.stop() }
+                } else {
+                    Button {
+                        pickingFolder = true
+                    } label: {
+                        Label("Watched Folder", systemImage: "folder.badge.gearshape")
+                    }
+                }
+            } footer: {
+                Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Reader.")
+            }
+            .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result {
+                    watched.watch(url)
+                    Task { await watched.check(importer: importer, context: modelContext) }
+                }
             }
 
             Section {

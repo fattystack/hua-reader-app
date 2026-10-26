@@ -41,13 +41,13 @@ final class PageListTests: XCTestCase {
         XCTAssertEqual(PageList.kind(forFileName: "Book.cbz"), .archive)
         XCTAssertEqual(PageList.kind(forFileName: "pages.ZIP"), .archive)
         XCTAssertEqual(PageList.kind(forFileName: "01.JPEG"), .image)
-        XCTAssertEqual(PageList.kind(forFileName: "chapter.pdf"), .unsupported("chapter.pdf: PDF isn't supported yet."))
+        XCTAssertEqual(PageList.kind(forFileName: "chapter.pdf"), .pdf)
         XCTAssertEqual(
             PageList.kind(forFileName: "book.cbr"),
             .unsupported("book.cbr: CBR/RAR isn't supported yet. Convert it to CBZ.")
         )
         XCTAssertEqual(PageList.kind(forFileName: "book.cb7"), .unsupported("book.cb7: CB7 isn't supported yet."))
-        XCTAssertEqual(PageList.kind(forFileName: "notes.txt"), .unsupported("notes.txt: not a CBZ, ZIP or image file."))
+        XCTAssertEqual(PageList.kind(forFileName: "notes.txt"), .unsupported("notes.txt: unsupported file type. Use CBZ, ZIP, PDF or images."))
     }
 
     func testStoredNamesNeverKeepArchivePaths() {
@@ -65,7 +65,7 @@ final class PageListTests: XCTestCase {
     }
 
     func testNeighborIndices() {
-        XCTAssertEqual(PageList.neighborIndices(around: 0, count: 5), [1, 2])
+        XCTAssertEqual(PageList.neighborIndices(around: 0, count: 5), [1, 2, 3])
         XCTAssertEqual(PageList.neighborIndices(around: 3, count: 5), [4, 2])
         XCTAssertEqual(PageList.neighborIndices(around: 1, count: 0), [])
     }
@@ -171,6 +171,20 @@ final class LibraryOrganizerTests: XCTestCase {
         XCTAssertEqual(LibraryOrganizer.recentlyRead(items).map(\.id), ["a"])
     }
 
+    func testGroupedByDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let day1 = Date(timeIntervalSince1970: 1_700_000_000)
+        func item(_ id: String, _ read: Date?) -> ReaderCore.LibraryItem {
+            ReaderCore.LibraryItem(id: id, title: id, addedAt: day1, lastReadAt: read, categoryID: nil)
+        }
+        let groups = LibraryOrganizer.groupedByDay(
+            [item("a", day1.addingTimeInterval(3600)), item("b", day1), item("c", day1.addingTimeInterval(-86400)), item("d", nil)],
+            calendar: calendar
+        )
+        XCTAssertEqual(groups.map { $0.items.map(\.id) }, [["a", "b"], ["c"]])
+    }
+
     func testUnreadSourceFilterAndLargeLibrary() {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         var items: [ReaderCore.LibraryItem] = []
@@ -244,4 +258,19 @@ private func fakeJPEG(width: UInt16, height: UInt16) -> Data {
     data[39] = 0xFF
     data[40] = 0xD9
     return data
+}
+
+final class PageSlotsTests: XCTestCase {
+    func testSpreadSettlesOnLastPageOfSlot() {
+        let slots = PageSlots(count: 20, perSlot: 2)
+        XCTAssertEqual(slots.slotCount, 10)
+        XCTAssertEqual(slots.settledPage(slot: 0), 1)
+        XCTAssertEqual(slots.settledPage(slot: 9), 19)
+        XCTAssertEqual(slots.slot(of: slots.settledPage(slot: 4)), 4)
+    }
+
+    func testOddCountClampsAndSinglePageIsIdentity() {
+        XCTAssertEqual(PageSlots(count: 5, perSlot: 2).settledPage(slot: 2), 4)
+        XCTAssertEqual(PageSlots(count: 5, perSlot: 1).settledPage(slot: 3), 3)
+    }
 }
