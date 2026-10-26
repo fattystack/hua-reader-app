@@ -28,9 +28,10 @@ enum UITestSeed {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         let arguments = ProcessInfo.processInfo.arguments
+        let large = arguments.contains("-UITestSeedLarge")
         let seed = arguments.contains("-UITestSeedLibrary")
         let onboarding = arguments.contains("-UITestShowOnboarding")
-        guard seed || onboarding || arguments.contains("-UITestReset") else { return }
+        guard seed || large || onboarding || arguments.contains("-UITestReset") else { return }
         // Only the onboarding run shows the intro; every other UI test skips it.
         UserDefaults.standard.set(!onboarding, forKey: "hasSeenOnboarding")
 
@@ -38,7 +39,7 @@ enum UITestSeed {
         try? context.delete(model: ComicRecord.self)
         try? context.delete(model: CategoryRecord.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
-        for key in ["librarySort", "categoryFilter", "appearance"] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         if seed {
@@ -49,7 +50,33 @@ enum UITestSeed {
                 }
             }
         }
+        if large { seedLarge(into: context) }
         try? context.save()
+    }
+
+    /// 1,000 series whose covers hard-link one file; checks list/grid scrolling and search, not image decoding cost.
+    @MainActor
+    private static func seedLarge(into context: ModelContext) {
+        let shared = LibraryFiles.root().appendingPathComponent("shared-cover", isDirectory: true)
+        try? FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        guard let data = page(number: 0, hue: 0.6, size: CGSize(width: 400, height: 600)).jpegData(compressionQuality: 0.7),
+              (try? data.write(to: shared.appendingPathComponent("cover.jpg"))) != nil else { return }
+        let now = Date.now
+        for index in 0..<1000 {
+            let id = UUID()
+            let directory = LibraryFiles.directory(id: id)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? FileManager.default.linkItem(
+                at: shared.appendingPathComponent("cover.jpg"), to: directory.appendingPathComponent("cover.jpg")
+            )
+            let comic = ComicRecord(
+                id: id, title: "Series \(index + 1)", pageCount: 10, coverFileName: "cover.jpg",
+                sourceRaw: index % 2 == 0 ? "cbz" : "zip", addedAt: now.addingTimeInterval(-Double(index)),
+                modeRaw: ReadingMode.rtl.rawValue
+            )
+            if index % 3 == 0 { comic.lastReadAt = now; comic.lastPage = 9 }
+            context.insert(comic)
+        }
     }
 
     private static func write(_ sample: Sample, addedAt: Date) -> ComicRecord? {
