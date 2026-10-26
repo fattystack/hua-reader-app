@@ -1,0 +1,35 @@
+import XCTest
+
+@MainActor
+final class BookmarkTests: ReaderUITestCase {
+    private func openSampleChrome() {
+        let card = comicCard("Sample Manga")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Page '")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    func testBookmarkSurvivesRelaunchAndSubtitleShows() {
+        app.launchArguments = ["-UITestSeedLibrary", "-UITestSeries", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        openSampleChrome()
+        XCTAssertTrue(app.staticTexts["Ashen Tide"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sample Manga"].exists)
+        app.buttons["Add bookmark"].tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
+        snap("40-reader-bookmarked")
+
+        app.terminate()
+        app.launchArguments = [] // relaunch without reset
+        app.launch()
+        openSampleChrome()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
+
+        app.buttons["Display settings"].tap()
+        XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: 5))
+        snap("41-reader-bookmarks-list")
+    }
+}

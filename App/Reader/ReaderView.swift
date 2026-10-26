@@ -73,7 +73,7 @@ struct ReaderView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
-            ReaderSettingsSheet()
+            ReaderSettingsSheet(bookmarks: comic.bookmarks) { goTo($0); showDisplay = false }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -141,21 +141,36 @@ struct ReaderView: View {
                 .foregroundStyle(.primary)
                 .chromeGlass(Circle())
                 .accessibilityLabel("Back to library")
+                let heading = ChapterSubtitle.make(title: comic.title, seriesName: comic.seriesName)
                 VStack(spacing: 1) {
-                    Text(comic.title)
+                    Text(heading.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                    Text("Page \(page + 1) of \(pages.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if let subtitle = heading.subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .chromeGlass(Capsule())
                 .accessibilityElement(children: .combine)
-                // Mirrors the back button so the title stays centered; bookmarks aren't built yet.
-                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                let marked = comic.bookmarks.contains(page)
+                Button {
+                    comic.bookmarks = Bookmarks.toggled(comic.bookmarks, page: page)
+                    try? modelContext.save()
+                } label: {
+                    Image(systemName: marked ? "bookmark.fill" : "bookmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(marked ? Color.accentColor : .primary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .chromeGlass(Circle())
+                .accessibilityLabel(marked ? "Remove bookmark" : "Add bookmark")
+                .sensoryFeedback(.selection, trigger: marked) { _, _ in hapticsEnabled }
             }
             Spacer()
             if pages.count > 1 {
@@ -376,6 +391,8 @@ struct ReaderSettingsSheet: View {
     @AppStorage("readerBrightness") private var brightness = 1.0
     @AppStorage("readerKeepAwake") private var keepAwake = true
     @AppStorage("readerSpreads") private var spreads = true
+    var bookmarks: [Int] = []
+    var jump: (Int) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -392,6 +409,13 @@ struct ReaderSettingsSheet: View {
                 Toggle("Keep screen on", isOn: $keepAwake)
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     Toggle("Two-page spreads in landscape", isOn: $spreads)
+                }
+                if !bookmarks.isEmpty {
+                    Section("Bookmarks") {
+                        ForEach(bookmarks, id: \.self) { index in
+                            Button("Page \(index + 1)") { jump(index) }
+                        }
+                    }
                 }
             }
             .navigationTitle("Display")

@@ -35,6 +35,8 @@ final class ComicRecord {
     var category: CategoryRecord?
     /// The OPDS feed title at download time; nil for files imported by hand.
     var seriesName: String?
+    /// Bookmarked page indexes, sorted. Defaulted so existing stores migrate.
+    var bookmarks: [Int] = []
 
     init(
         id: UUID,

@@ -9,7 +9,7 @@ import Testing
         let comic = BackupComic(
             id: id, title: "Sample", pageCount: 8, coverFileName: "cover.jpg", sourceRaw: "images",
             addedAt: Date(timeIntervalSince1970: 1000), lastReadAt: Date(timeIntervalSince1970: 2000),
-            lastPage: 3, modeRaw: "rtl", categoryID: nil
+            lastPage: 3, modeRaw: "rtl", categoryID: nil, bookmarks: [1, 4]
         )
         return Backup(
             createdAt: Date(timeIntervalSince1970: 3000), categories: [],
