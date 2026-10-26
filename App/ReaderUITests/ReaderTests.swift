@@ -16,7 +16,7 @@ final class ReaderTests: ReaderUITestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
     }
 
-    private var settingsSheet: XCUIElement { app.switches["Keep screen on"] }
+    private var settingsSheet: XCUIElement { app.buttons["Display settings"] }
 
     func testRTLTapZones() {
         let first = open("Sample Manga", pages: 8)
@@ -60,17 +60,17 @@ final class ReaderTests: ReaderUITestCase {
         let first = open("Sample Webtoon", pages: 5)
         first.tap()
         XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.sliders["Brightness"].exists)
-        XCTAssertTrue(app.buttons["White"].exists)
-        app.buttons["White"].tap()
-        app.swipeUp() // expands the sheet so the reading modes are on screen
         app.buttons["Left to Right, Comics"].tap()
         XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
         snap("23-reader-overlay-controls")
 
-        // Reset the background pref so other tests stay black, then reopen to check the mode stuck.
-        app.swipeDown()
-        app.buttons["Black"].tap()
+        settingsSheet.tap()
+        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["Brightness"].exists)
+        app.buttons["White"].tap()
+        snap("25-reader-display-sheet")
+        app.buttons["Black"].tap() // reset the pref so other tests stay black
+        app.buttons["Done"].tap()
         app.buttons["Back to library"].tap()
         XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
         let card = comicCard("Sample Webtoon")
@@ -80,7 +80,6 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(reopened.waitForExistence(timeout: 10))
         tapZone(reopened, x: 0.5)
         XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
-        app.swipeUp() // reading mode sits below the display controls
         snap("24-reader-mode-reopened")
         XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
     }
