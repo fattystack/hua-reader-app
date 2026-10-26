@@ -32,5 +32,11 @@ final class HistoryTests: ReaderUITestCase {
         app.buttons["Clear"].tap()
         app.buttons["Clear History"].tap()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
+
+        // Clearing history must not reset Library progress.
+        tab("Library").tap()
+        let finished = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Finished")).firstMatch
+        XCTAssertTrue(finished.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Sample Manga", "New")).firstMatch.exists)
     }
 }

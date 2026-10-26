@@ -22,8 +22,18 @@ public struct LibraryItem: Equatable, Sendable, Identifiable {
     public var addedAt: Date
     public var lastReadAt: Date?
     public var categoryID: String?
+    public var source: String
+    /// Pages not yet reached; 0 once finished.
+    public var pagesLeft: Int
 
-    public init(id: String, title: String, addedAt: Date, lastReadAt: Date?, categoryID: String?) {
+    public var isUnread: Bool { pagesLeft > 0 }
+
+    public init(
+        id: String, title: String, addedAt: Date, lastReadAt: Date?, categoryID: String?,
+        source: String = "", pagesLeft: Int = 0
+    ) {
+        self.source = source
+        self.pagesLeft = pagesLeft
         self.id = id
         self.title = title
         self.addedAt = addedAt
@@ -69,12 +79,20 @@ public enum LibraryOrganizer {
         _ items: [LibraryItem],
         filter: CategoryFilter,
         sort: LibrarySort,
-        query: String
+        query: String,
+        unreadOnly: Bool = false,
+        source: String? = nil
     ) -> [LibraryItem] {
-        sorted(filtered(items, filter: filter, query: query), by: sort)
+        sorted(filtered(items, filter: filter, query: query, unreadOnly: unreadOnly, source: source), by: sort)
     }
 
-    public static func filtered(_ items: [LibraryItem], filter: CategoryFilter, query: String) -> [LibraryItem] {
+    public static func filtered(
+        _ items: [LibraryItem],
+        filter: CategoryFilter,
+        query: String,
+        unreadOnly: Bool = false,
+        source: String? = nil
+    ) -> [LibraryItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { item in
             let categoryMatches: Bool
@@ -87,6 +105,8 @@ public enum LibraryOrganizer {
                 categoryMatches = item.categoryID == id
             }
             guard categoryMatches else { return false }
+            if unreadOnly, !item.isUnread { return false }
+            if let source, item.source != source { return false }
             guard !trimmed.isEmpty else { return true }
             return item.title.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }

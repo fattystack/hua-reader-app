@@ -29,6 +29,8 @@ final class ComicRecord {
     var addedAt: Date
     var lastReadAt: Date?
     var lastPage: Int
+    /// History hides a comic without touching its reading progress; reading it again (newer lastReadAt) brings it back.
+    var hiddenFromHistoryAt: Date?
     var modeRaw: String
     var category: CategoryRecord?
 
@@ -68,7 +70,9 @@ final class ComicRecord {
             title: title,
             addedAt: addedAt,
             lastReadAt: lastReadAt,
-            categoryID: category?.id.uuidString
+            categoryID: category?.id.uuidString,
+            source: sourceRaw,
+            pagesLeft: lastReadAt == nil ? pageCount : max(0, pageCount - lastPage - 1)
         )
     }
 }

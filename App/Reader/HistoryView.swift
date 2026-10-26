@@ -4,12 +4,17 @@ import SwiftUI
 
 struct HistoryView: View {
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
+    @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
     @State private var confirmClear = false
 
     private var recent: [ComicRecord] {
-        let byID = Dictionary(uniqueKeysWithValues: comics.map { ($0.id.uuidString, $0) })
-        return LibraryOrganizer.recentlyRead(comics.map { $0.libraryItem() }).compactMap { byID[$0.id] }
+        let visible = comics.filter { comic in
+            guard let hidden = comic.hiddenFromHistoryAt else { return true }
+            return (comic.lastReadAt ?? .distantPast) > hidden
+        }
+        let byID = Dictionary(uniqueKeysWithValues: visible.map { ($0.id.uuidString, $0) })
+        return LibraryOrganizer.recentlyRead(visible.map { $0.libraryItem() }).compactMap { byID[$0.id] }
     }
 
     /// Everything after the Continue Reading card, grouped by day.
@@ -48,7 +53,10 @@ struct HistoryView: View {
                                     .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
                                     .accessibilityHint("Resumes reading")
                                     .swipeActions {
-                                        Button("Remove", role: .destructive) { comic.lastReadAt = nil }
+                                        Button("Remove", role: .destructive) {
+                                            comic.hiddenFromHistoryAt = .now
+                                            try? modelContext.save()
+                                        }
                                     }
                                 }
                             }
@@ -73,7 +81,8 @@ struct HistoryView: View {
             }
             .confirmationDialog("Clear reading history?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Clear History", role: .destructive) {
-                    for comic in comics { comic.lastReadAt = nil }
+                    for comic in comics { comic.hiddenFromHistoryAt = .now }
+                    try? modelContext.save()
                 }
             } message: {
                 Text("Comics stay in your library.")
