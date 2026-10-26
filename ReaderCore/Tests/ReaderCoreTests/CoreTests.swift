@@ -171,6 +171,20 @@ final class LibraryOrganizerTests: XCTestCase {
         XCTAssertEqual(LibraryOrganizer.recentlyRead(items).map(\.id), ["a"])
     }
 
+    func testGroupedByDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let day1 = Date(timeIntervalSince1970: 1_700_000_000)
+        func item(_ id: String, _ read: Date?) -> ReaderCore.LibraryItem {
+            ReaderCore.LibraryItem(id: id, title: id, addedAt: day1, lastReadAt: read, categoryID: nil)
+        }
+        let groups = LibraryOrganizer.groupedByDay(
+            [item("a", day1.addingTimeInterval(3600)), item("b", day1), item("c", day1.addingTimeInterval(-86400)), item("d", nil)],
+            calendar: calendar
+        )
+        XCTAssertEqual(groups.map { $0.items.map(\.id) }, [["a", "b"], ["c"]])
+    }
+
     func testCategoryNamesAndFilterKeys() {
         XCTAssertNil(CategoryName.normalized("   "))
         XCTAssertNil(CategoryName.normalized(String(repeating: "a", count: 41)))

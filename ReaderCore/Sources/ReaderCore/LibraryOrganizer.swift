@@ -132,4 +132,19 @@ public enum LibraryOrganizer {
                 return lhs.id < rhs.id
             }
     }
+
+    /// Splits items (already newest first) into calendar-day groups, keeping order.
+    public static func groupedByDay(_ items: [LibraryItem], calendar: Calendar = .current) -> [(day: Date, items: [LibraryItem])] {
+        var groups: [(day: Date, items: [LibraryItem])] = []
+        for item in items {
+            guard let read = item.lastReadAt else { continue }
+            let day = calendar.startOfDay(for: read)
+            if let last = groups.last, last.day == day {
+                groups[groups.count - 1].items.append(item)
+            } else {
+                groups.append((day, [item]))
+            }
+        }
+        return groups
+    }
 }

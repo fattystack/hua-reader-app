@@ -28,7 +28,8 @@ enum UITestSeed {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         let arguments = ProcessInfo.processInfo.arguments
-        let seed = arguments.contains("-UITestSeedLibrary")
+        let history = arguments.contains("-UITestSeedHistory")
+        let seed = history || arguments.contains("-UITestSeedLibrary")
         guard seed || arguments.contains("-UITestReset") else { return }
 
         let context = container.mainContext
@@ -42,6 +43,12 @@ enum UITestSeed {
             let now = Date.now
             for (index, sample) in samples.enumerated() {
                 if let comic = write(sample, addedAt: now.addingTimeInterval(-Double(index))) {
+                    if history { // `-UITestSeedHistory`: manga mid-book today, webtoon finished yesterday, long title unread-ish 3 days ago
+                        let pages = [3, sample.pages - 1, 1]
+                        let ago: [TimeInterval] = [60, 86_400, 3 * 86_400]
+                        comic.lastPage = pages[index]
+                        comic.lastReadAt = now.addingTimeInterval(-ago[index])
+                    }
                     context.insert(comic)
                 }
             }
