@@ -67,7 +67,7 @@ Founder offer (pending Eric): 50% off lifetime for the first 100 signups.
 ## 8. Architecture
 - **Platform**: iOS/iPadOS 17+, Swift 5.10+, SwiftUI, and the Observation framework.
 - **Modules** (Swift Package in the repo):
-  - `ReaderCore`: archive and page decoding (ZIPFoundation for CBZ/ZIP, PDFKit for PDF, ImageIO for images including WebP), page cache, and prefetch. CBR/RAR is v1.1 and is not part of this module for the MVP.
+  - `ReaderCore`: archive and page decoding (ZIPFoundation for CBZ/ZIP, ImageIO for images including WebP), page cache, and prefetch. PDF is in the MVP and is rendered with PDFKit in the app target, because PDFKit is not available to the Linux package tests. CBR/RAR is v1.1 and is not part of this module.
   - `Library`: a SwiftData model store, with CloudKit mirroring enabled only for Pro.
   - `Sources`: a `ContentSource` protocol (`browse`, `search`, `series`, `chapters`, `pages`, `reportProgress`) with `LocalSource`, `FolderSource`, `OPDSSource`, `KomgaSource`, and `KavitaSource` implementations, using URLSession async/await.
   - `Downloads`: a background URLSession queue that writes to Application Support, with a per-series storage index.
