@@ -1,0 +1,194 @@
+import ReaderCore
+import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let readerBackup = UTType(exportedAs: "com.fattystack.reader.backup")
+}
+
+/// shortcut: the whole backup is held in memory for the exporter; fine for metadata plus covers, revisit if backups reach hundreds of MB.
+private struct BackupDocument: FileDocument {
+    static let readableContentTypes = [UTType.readerBackup]
+    var data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct BackupSection: View {
+    @Environment(\.modelContext) private var context
+    @State private var working: String?
+    @State private var progress: (done: Int, total: Int)?
+    @State private var exportDocument: BackupDocument?
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            Button("Create backup") { Task { await create() } }
+                .disabled(working != nil)
+            Button("Restore backup") { importing = true }
+                .disabled(working != nil)
+            if let working {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let progress, progress.total > 0 {
+                        ProgressView(value: Double(progress.done), total: Double(progress.total))
+                        Text("\(working) \(progress.done) of \(progress.total)")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView(working)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Backups")
+        } footer: {
+            Text("A backup saves your library list, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
+        }
+        .fileExporter(
+            isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
+            defaultFilename: "Reader \(Date.now.formatted(.iso8601.year().month().day()))"
+        ) { result in
+            if case .failure(let error) = result { message = error.localizedDescription }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.readerBackup]) { result in
+            switch result {
+            case .success(let url): Task { await restore(from: url) }
+            case .failure(let error): message = error.localizedDescription
+            }
+        }
+        .alert("Backups", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(message ?? "")
+        }
+    }
+
+    private func create() async {
+        working = "Adding cover"
+        progress = nil
+        defer { working = nil }
+        do {
+            let comics = try context.fetch(FetchDescriptor<ComicRecord>())
+            let categories = try context.fetch(FetchDescriptor<CategoryRecord>())
+            let defaults = UserDefaults.standard
+            let backup = Backup(
+                categories: categories.map { BackupCategory(id: $0.id.uuidString, name: $0.name, createdAt: $0.createdAt) },
+                comics: comics.map {
+                    BackupComic(
+                        id: $0.id.uuidString, title: $0.title, pageCount: $0.pageCount, coverFileName: $0.coverFileName,
+                        sourceRaw: $0.sourceRaw, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt, lastPage: $0.lastPage,
+                        modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString
+                    )
+                },
+                settings: BackupSettings(
+                    appearance: defaults.string(forKey: "appearance"),
+                    hapticsEnabled: defaults.object(forKey: "hapticsEnabled") as? Bool,
+                    defaultReadingMode: defaults.string(forKey: ReadingMode.defaultPreferenceKey)
+                )
+            )
+            let covers = Dictionary(uniqueKeysWithValues: comics.compactMap { comic in
+                LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName)
+                    .flatMap { FileManager.default.fileExists(atPath: $0.path) ? (comic.id.uuidString, $0) : nil }
+            })
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mrbackup")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let data = try await Task.detached {
+                try BackupArchive.write(backup, covers: covers, to: file) { done, total in
+                    Task { @MainActor in progress = (done, total) }
+                }
+                return try Data(contentsOf: file)
+            }.value
+            exportDocument = BackupDocument(data: data)
+            exporting = true
+        } catch {
+            message = "Couldn’t create the backup. \(error.localizedDescription)"
+        }
+    }
+
+    private func restore(from source: URL) async {
+        working = "Restoring comic"
+        progress = nil
+        let scoped = source.startAccessingSecurityScopedResource()
+        let covers = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            try? FileManager.default.removeItem(at: covers)
+            working = nil
+        }
+        do {
+            let backup = try await Task.detached {
+                try BackupArchive.read(from: source, coversInto: covers) { done, total in
+                    Task { @MainActor in progress = (done, total) }
+                }
+            }.value
+            message = try apply(backup, covers: covers)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func apply(_ backup: Backup, covers: URL) throws -> String {
+        var categories = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<CategoryRecord>()).map { ($0.id.uuidString, $0) })
+        let existing = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<ComicRecord>()).map { ($0.id.uuidString, $0) })
+        let incomingCategories = Dictionary(uniqueKeysWithValues: backup.categories.map { ($0.id, $0) })
+        var created = 0, updated = 0, skipped = 0
+        for (index, comic) in backup.comics.enumerated() {
+            progress = (index + 1, backup.comics.count)
+            let id = UUID(uuidString: comic.id)!
+            let found = existing[comic.id]
+            let hasFiles = FileManager.default.fileExists(atPath: LibraryFiles.directory(id: id).appendingPathComponent("manifest.json").path)
+            switch Backup.action(for: comic, existingLastReadAt: found.map(\.lastReadAt), hasPageFiles: hasFiles) {
+            case .skip:
+                skipped += 1
+            case .keep:
+                break
+            case .updateProgress:
+                found?.lastPage = comic.lastPage
+                found?.lastReadAt = comic.lastReadAt
+                updated += 1
+            case .create:
+                let record = ComicRecord(
+                    id: id, title: comic.title, pageCount: comic.pageCount, coverFileName: comic.coverFileName,
+                    sourceRaw: comic.sourceRaw, addedAt: comic.addedAt, modeRaw: comic.modeRaw
+                )
+                record.lastReadAt = comic.lastReadAt
+                record.lastPage = comic.lastPage
+                if let categoryID = comic.categoryID {
+                    if categories[categoryID] == nil, let source = incomingCategories[categoryID], let uuid = UUID(uuidString: source.id) {
+                        let category = CategoryRecord(name: source.name)
+                        category.id = uuid
+                        category.createdAt = source.createdAt
+                        context.insert(category)
+                        categories[categoryID] = category
+                    }
+                    record.category = categories[categoryID]
+                }
+                context.insert(record)
+                created += 1
+            }
+            // Put back a cover that went missing; never replace one that is there.
+            if hasFiles, let url = LibraryFiles.pageURL(id: id, file: comic.coverFileName),
+               !FileManager.default.fileExists(atPath: url.path),
+               FileManager.default.fileExists(atPath: covers.appendingPathComponent(comic.id).path) {
+                try FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
+            }
+        }
+        try context.save()
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "appearance") == nil, let value = backup.settings.appearance { defaults.set(value, forKey: "appearance") }
+        if defaults.object(forKey: "hapticsEnabled") == nil, let value = backup.settings.hapticsEnabled { defaults.set(value, forKey: "hapticsEnabled") }
+        if defaults.object(forKey: ReadingMode.defaultPreferenceKey) == nil, let value = backup.settings.defaultReadingMode {
+            defaults.set(value, forKey: ReadingMode.defaultPreferenceKey)
+        }
+        return "Added \(created), updated progress on \(updated), skipped \(skipped) whose pages aren’t on this device."
+    }
+}

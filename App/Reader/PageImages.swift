@@ -59,37 +59,41 @@ enum PageDecoder {
     }
 }
 
-@MainActor
-final class PageImageCache {
+final class PageImageCache: @unchecked Sendable {
     static let shared = PageImageCache()
-    private var images: [String: UIImage] = [:]
-    private let limit = 24
+    private let images = NSCache<NSString, UIImage>()
+
+    init() {
+        images.countLimit = 12
+        images.totalCostLimit = 150_000_000
+    }
 
     func image(for url: URL, maxPixel: CGFloat) -> UIImage? {
-        images[key(url, maxPixel)]
+        images.object(forKey: key(url, maxPixel))
     }
 
     func store(_ image: UIImage, for url: URL, maxPixel: CGFloat) {
-        if images.count >= limit { images.removeAll() }
-        images[key(url, maxPixel)] = image
+        let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        images.setObject(image, forKey: key(url, maxPixel), cost: cost)
     }
 
     func removeAll() {
-        images.removeAll()
+        images.removeAllObjects()
     }
 
+    /// Decodes off the main thread; ImageIO downsamples to `maxPixel`.
     func preload(_ urls: [URL], maxPixel: CGFloat) {
-        let missing = urls.filter { images[key($0, maxPixel)] == nil }
+        let missing = urls.filter { image(for: $0, maxPixel: maxPixel) == nil }
         guard !missing.isEmpty else { return }
-        Task.detached {
+        Task.detached(priority: .utility) {
             for url in missing {
                 guard let loaded = PageDecoder.load(url: url, maxPixel: maxPixel) else { continue }
-                await PageImageCache.shared.store(loaded.image, for: url, maxPixel: maxPixel)
+                PageImageCache.shared.store(loaded.image, for: url, maxPixel: maxPixel)
             }
         }
     }
 
-    private func key(_ url: URL, _ maxPixel: CGFloat) -> String {
-        "\(url.path)|\(Int(maxPixel.rounded()))"
+    private func key(_ url: URL, _ maxPixel: CGFloat) -> NSString {
+        "\(url.path)|\(Int(maxPixel.rounded()))" as NSString
     }
 }

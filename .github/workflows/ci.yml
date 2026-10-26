@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # PR branches are built by pull_request; building their pushes too ran CI twice on the one runner.
   push:
+    branches: [main]
   pull_request:
 
 permissions:

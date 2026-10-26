@@ -6,7 +6,8 @@ struct VerticalReader: View {
     let urls: [URL]
     @Binding var page: Int
     var seekToken: Int
-    var maxPixel: CGFloat
+    var background: Color
+    @Environment(\.displayScale) private var displayScale
     var onCenterTap: () -> Void
 
     var body: some View {
@@ -15,8 +16,13 @@ struct VerticalReader: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(pages.enumerated()), id: \.offset) { index, stored in
-                            FileImage(url: urls[index], maxPixel: maxPixel, contentMode: .fit)
-                                .frame(width: geo.size.width, height: displayHeight(stored, width: geo.size.width))
+                            let height = displayHeight(stored, width: geo.size.width)
+                            FileImage(
+                                url: urls[index],
+                                maxPixel: min(8192, max(geo.size.width, height) * displayScale),
+                                contentMode: .fit
+                            )
+                                .frame(width: geo.size.width, height: height)
                                 .background(alignmentReader(index: index))
                                 .id(index)
                                 .onTapGesture(perform: onCenterTap)
@@ -38,7 +44,7 @@ struct VerticalReader: View {
                 }
             }
         }
-        .background(Color.black)
+        .background(background)
         .accessibilityAction(named: Text("Reader settings")) { onCenterTap() }
     }
 

@@ -1,12 +1,16 @@
+import ReaderCore
 import SwiftUI
 import UIKit
 
 /// Horizontal pager. Right-to-left places page 0 on the right, so a swipe to
 /// the right moves forward, the same way a printed manga turns.
+/// `perSlot` is 2 for iPad landscape spreads: each slot shows two pages side by side.
 struct PagedReader: UIViewRepresentable {
     let urls: [URL]
     let rtl: Bool
+    let perSlot: Int
     let maxPixel: CGFloat
+    let background: UIColor
     @Binding var page: Int
     var onCenterTap: () -> Void
 
@@ -27,8 +31,9 @@ struct PagedReader: UIViewRepresentable {
     func updateUIView(_ view: PagingScrollView, context: Context) {
         context.coordinator.parent = self
         view.maxPixel = maxPixel
-        view.setPages(urls, rtl: rtl)
-        if view.currentPage != page {
+        view.backgroundColor = background
+        view.setPages(urls, rtl: rtl, perSlot: perSlot, background: background)
+        if view.currentSlot != view.slot(of: page) {
             view.scrollTo(page: page, animated: false)
         }
     }
@@ -50,10 +55,11 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onPageSettled: (@MainActor (Int) -> Void)?
     var onCenterTap: (@MainActor () -> Void)?
     var maxPixel: CGFloat = 4096
-    private(set) var currentPage = 0
+    private(set) var currentSlot = 0
     private var rtl = false
+    private var perSlot = 1
     private var pageURLs: [URL] = []
-    private var pageViews: [ZoomingPageView] = []
+    private var slotViews: [ZoomingPageView] = []
     private var ignoreScroll = false
     private var appliedWidth: CGFloat = 0
 
@@ -61,7 +67,6 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         super.init(frame: frame)
         isPagingEnabled = true
         bounces = true
-        backgroundColor = .black
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
         decelerationRate = .fast
@@ -70,6 +75,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         isAccessibilityElement = false
         accessibilityElementsHidden = true
         delegate = self
+
+        // Tap zones and double-tap zoom live here, on the pager, so one recognizer sees every touch.
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        singleTap.require(toFail: doubleTap)
+        addGestureRecognizer(doubleTap)
+        addGestureRecognizer(singleTap)
     }
 
     @available(*, unavailable)
@@ -77,62 +90,67 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    var pageCount: Int { pageViews.count }
+    private var slotCount: Int { slotViews.count }
 
-    func setPages(_ urls: [URL], rtl: Bool) {
-        let changed = urls != pageURLs || rtl != self.rtl
-        self.rtl = rtl
+    func slot(of page: Int) -> Int {
+        PageSlots(count: pageURLs.count, perSlot: perSlot).slot(of: page)
+    }
+
+    func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, background: UIColor) {
+        let changed = urls != pageURLs || rtl != self.rtl || perSlot != self.perSlot
+        slotViews.forEach { $0.backgroundColor = background }
         guard changed else { return }
+        let page = currentSlot * self.perSlot
+        self.rtl = rtl
+        self.perSlot = perSlot
         pageURLs = urls
-        pageViews.forEach { $0.removeFromSuperview() }
-        pageViews = urls.map { url in
-            let page = ZoomingPageView(url: url)
-            page.onTap = { @MainActor [weak self] visibleX in
-                self?.handleTap(visibleX: visibleX)
-            }
-            page.onZoomed = { @MainActor [weak self] _ in
+        slotViews.forEach { $0.removeFromSuperview() }
+        slotViews = stride(from: 0, to: urls.count, by: perSlot).map { start in
+            let slot = ZoomingPageView(urls: Array(urls[start..<min(start + perSlot, urls.count)]), rtl: rtl)
+            slot.backgroundColor = background
+            slot.onZoomed = { @MainActor [weak self] _ in
                 guard let self else { return }
-                self.isScrollEnabled = !self.pageViews.contains(where: \.isZoomed)
+                self.isScrollEnabled = !self.slotViews.contains(where: \.isZoomed)
             }
-            addSubview(page)
-            return page
+            addSubview(slot)
+            return slot
         }
+        currentSlot = min(page / perSlot, max(0, slotViews.count - 1))
         appliedWidth = 0
         setNeedsLayout()
     }
 
     func scrollTo(page: Int, animated: Bool) {
-        guard pageCount > 0 else { return }
-        currentPage = min(max(0, page), pageCount - 1)
+        guard slotCount > 0 else { return }
+        currentSlot = slot(of: page)
         guard bounds.width > 1 else { return }
-        let offset = offsetFor(page: currentPage)
         ignoreScroll = true
-        setContentOffset(offset, animated: animated)
+        setContentOffset(offsetFor(slot: currentSlot), animated: animated)
         if !animated { ignoreScroll = false }
         refreshImages()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layoutPages()
+        layoutSlots()
         guard bounds.width > 1 else { return }
         if abs(appliedWidth - bounds.width) > 0.5 {
             appliedWidth = bounds.width
             ignoreScroll = true
-            contentOffset = offsetFor(page: currentPage)
+            contentOffset = offsetFor(slot: currentSlot)
             ignoreScroll = false
             refreshImages()
         }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !ignoreScroll, bounds.width > 1, pageCount > 0 else { return }
-        let settled = pageForOffset()
-        guard settled != currentPage else { return }
-        currentPage = settled
-        onPageSettled?(settled)
-        for (index, page) in pageViews.enumerated() where index != settled {
-            page.resetZoom()
+        guard !ignoreScroll, bounds.width > 1, slotCount > 0 else { return }
+        let settled = slotForOffset()
+        guard settled != currentSlot else { return }
+        currentSlot = settled
+        onPageSettled?(settled * perSlot)
+        for (index, view) in slotViews.enumerated() where index != settled {
+            view.resetZoom()
         }
         refreshImages()
     }
@@ -141,105 +159,108 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         ignoreScroll = false
     }
 
-    private func layoutPages() {
+    private func layoutSlots() {
         let width = bounds.width
         let height = bounds.height
         guard width > 1, height > 1 else { return }
-        contentSize = CGSize(width: width * CGFloat(pageCount), height: height)
-        for (index, page) in pageViews.enumerated() {
-            let visual = rtl ? (pageCount - 1 - index) : index
-            page.frame = CGRect(x: CGFloat(visual) * width, y: 0, width: width, height: height)
+        contentSize = CGSize(width: width * CGFloat(slotCount), height: height)
+        for (index, view) in slotViews.enumerated() {
+            let visual = rtl ? (slotCount - 1 - index) : index
+            view.frame = CGRect(x: CGFloat(visual) * width, y: 0, width: width, height: height)
         }
     }
 
-    private func offsetFor(page: Int) -> CGPoint {
-        let visual = rtl ? (pageCount - 1 - page) : page
+    private func offsetFor(slot: Int) -> CGPoint {
+        let visual = rtl ? (slotCount - 1 - slot) : slot
         return CGPoint(x: CGFloat(visual) * bounds.width, y: 0)
     }
 
-    private func pageForOffset() -> Int {
+    private func slotForOffset() -> Int {
         let width = bounds.width
-        guard width > 1, pageCount > 0 else { return 0 }
-        let visual = Int((contentOffset.x / width).rounded())
-        let clamped = min(max(0, visual), pageCount - 1)
-        return rtl ? (pageCount - 1 - clamped) : clamped
+        guard width > 1, slotCount > 0 else { return 0 }
+        let visual = min(max(0, Int((contentOffset.x / width).rounded())), slotCount - 1)
+        return rtl ? (slotCount - 1 - visual) : visual
     }
 
-    private func handleTap(visibleX: CGFloat) {
-        if pageViews.contains(where: \.isZoomed) {
-            onCenterTap?()
-            return
-        }
+    @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
         let width = bounds.width
         guard width > 1 else { return }
-        if visibleX < width / 3 {
+        // Position relative to the visible screen, not the scrolled content.
+        let x = gesture.location(in: self).x - contentOffset.x
+        if slotViews.contains(where: \.isZoomed) {
+            onCenterTap?()
+        } else if x < width / 3 {
             step(visualDelta: -1)
-        } else if visibleX > width * 2 / 3 {
+        } else if x > width * 2 / 3 {
             step(visualDelta: 1)
         } else {
             onCenterTap?()
         }
     }
 
-    private func step(visualDelta: Int) {
-        guard pageCount > 0 else { return }
-        let visual = rtl ? (pageCount - 1 - currentPage) : currentPage
-        let nextVisual = visual + visualDelta
-        guard nextVisual >= 0, nextVisual < pageCount else { return }
-        let nextPage = rtl ? (pageCount - 1 - nextVisual) : nextVisual
-        scrollTo(page: nextPage, animated: true)
-        onPageSettled?(nextPage)
+    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        guard slotViews.indices.contains(currentSlot) else { return }
+        let view = slotViews[currentSlot]
+        view.toggleZoom(at: gesture.location(in: view))
     }
 
+    private func step(visualDelta: Int) {
+        guard slotCount > 0 else { return }
+        let visual = rtl ? (slotCount - 1 - currentSlot) : currentSlot
+        let nextVisual = visual + visualDelta
+        guard nextVisual >= 0, nextVisual < slotCount else { return }
+        let nextSlot = rtl ? (slotCount - 1 - nextVisual) : nextVisual
+        scrollTo(page: nextSlot * perSlot, animated: true)
+        onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: nextSlot))
+    }
+
+    /// Current slot plus the next three are decoded; the rest are released.
     private func refreshImages() {
-        for (index, page) in pageViews.enumerated() {
-            if abs(index - currentPage) <= 2 {
-                page.loadIfNeeded(maxPixel: maxPixel)
+        for (index, view) in slotViews.enumerated() {
+            if index >= currentSlot - 1, index <= currentSlot + 3 {
+                view.loadIfNeeded(maxPixel: maxPixel)
             } else {
-                page.unload()
+                view.unload()
             }
         }
     }
 }
 
+/// One slot: a single page, or two pages side by side, zoomable as a unit.
 @MainActor
 final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
-    let url: URL
-    var onTap: (@MainActor (CGFloat) -> Void)?
+    let urls: [URL]
     var onZoomed: (@MainActor (Bool) -> Void)?
-    private let imageView = UIImageView()
-    private var loadToken: UUID?
-    private var isLoading = false
-    private let doubleTapRecognizer = UITapGestureRecognizer()
-    private let singleTapRecognizer = UITapGestureRecognizer()
+    private let rtl: Bool
+    private let content = UIView()
+    private let imageViews: [UIImageView]
+    private var loading: Set<Int> = []
+    private var generation = 0
 
     var isZoomed: Bool { zoomScale > 1.01 }
 
-    init(url: URL) {
-        self.url = url
+    init(urls: [URL], rtl: Bool) {
+        self.urls = urls
+        self.rtl = rtl
+        imageViews = urls.map { _ in
+            let view = UIImageView()
+            view.contentMode = .scaleAspectFit
+            return view
+        }
         super.init(frame: .zero)
-        backgroundColor = .black
         minimumZoomScale = 1
-        maximumZoomScale = 4
+        maximumZoomScale = 2.5
         bouncesZoom = true
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
         contentInsetAdjustmentBehavior = .never
         delaysContentTouches = false
         isScrollEnabled = false
-        delegate = self
-        imageView.contentMode = .scaleAspectFit
-        imageView.isUserInteractionEnabled = false
-        addSubview(imageView)
-
-        doubleTapRecognizer.numberOfTapsRequired = 2
-        doubleTapRecognizer.addTarget(self, action: #selector(handleDoubleTap(_:)))
-        singleTapRecognizer.numberOfTapsRequired = 1
-        singleTapRecognizer.require(toFail: doubleTapRecognizer)
-        singleTapRecognizer.addTarget(self, action: #selector(handleSingleTap(_:)))
-        addGestureRecognizer(doubleTapRecognizer)
-        addGestureRecognizer(singleTapRecognizer)
         panGestureRecognizer.isEnabled = false
+        delegate = self
+        addSubview(content)
+        // Two-page spreads read in page order: right to left in manga mode.
+        for view in (rtl ? imageViews.reversed() : imageViews) { content.addSubview(view) }
     }
 
     @available(*, unavailable)
@@ -249,13 +270,16 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if zoomScale <= 1.01 {
-            imageView.frame = bounds
-            contentSize = bounds.size
+        guard zoomScale <= 1.01 else { return }
+        content.frame = bounds
+        contentSize = bounds.size
+        let cell = bounds.width / CGFloat(max(1, imageViews.count))
+        for (position, view) in content.subviews.enumerated() {
+            view.frame = CGRect(x: cell * CGFloat(position), y: 0, width: cell, height: bounds.height)
         }
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         let zoomed = isZoomed
@@ -265,25 +289,30 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     func loadIfNeeded(maxPixel: CGFloat) {
-        guard imageView.image == nil, !isLoading else { return }
-        isLoading = true
-        let token = UUID()
-        loadToken = token
-        let url = self.url
-        Task {
-            let loaded = await Task.detached {
-                PageDecoder.load(url: url, maxPixel: maxPixel)
-            }.value
-            guard loadToken == token else { return }
-            isLoading = false
-            imageView.image = loaded?.image
+        for (index, url) in urls.enumerated() where imageViews[index].image == nil && !loading.contains(index) {
+            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel) {
+                imageViews[index].image = cached
+                continue
+            }
+            loading.insert(index)
+            let token = generation
+            Task {
+                let loaded = await Task.detached(priority: .userInitiated) {
+                    PageDecoder.load(url: url, maxPixel: maxPixel)
+                }.value
+                guard token == generation else { return }
+                loading.remove(index)
+                guard let image = loaded?.image else { return }
+                PageImageCache.shared.store(image, for: url, maxPixel: maxPixel)
+                imageViews[index].image = image
+            }
         }
     }
 
     func unload() {
-        loadToken = UUID()
-        isLoading = false
-        imageView.image = nil
+        generation += 1
+        loading.removeAll()
+        imageViews.forEach { $0.image = nil }
         resetZoom()
     }
 
@@ -295,7 +324,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         panGestureRecognizer.isEnabled = false
     }
 
-    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+    func toggleZoom(at point: CGPoint) {
         if isZoomed {
             setZoomScale(1, animated: true)
             return
@@ -303,22 +332,6 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         let scale: CGFloat = 2.5
         let width = bounds.width / scale
         let height = bounds.height / scale
-        let point = gesture.location(in: imageView)
-        zoom(
-            to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height),
-            animated: true
-        )
-    }
-
-    @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
-        guard let window else { return }
-        var host: UIView? = self
-        while let current = host, !(current is PagingScrollView) {
-            host = current.superview
-        }
-        guard let pager = host else { return }
-        let windowX = gesture.location(in: window).x
-        let originX = pager.convert(CGPoint.zero, to: window).x
-        onTap?(windowX - originX)
+        zoom(to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height), animated: true)
     }
 }
