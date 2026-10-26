@@ -50,7 +50,7 @@ struct RootTabView: View {
                 get: { importer.showPicker },
                 set: { importer.showPicker = $0 }
             ),
-            allowedContentTypes: [.item],
+            allowedContentTypes: [.item, .folder],
             allowsMultipleSelection: true
         ) { result in
             switch result {
