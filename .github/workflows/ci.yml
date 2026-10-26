@@ -31,20 +31,51 @@ jobs:
         run: |
           set -euo pipefail
           developer=$(python3 -c '
-          import glob, os, subprocess, sys
-          apps = [path for path in glob.glob("/Applications/Xcode*.app") if os.path.isdir(path)]
-          def version(app):
-              binary = os.path.join(app, "Contents/Developer/usr/bin/xcodebuild")
+          import glob, os, plistlib, subprocess, sys
+
+          def framework_version(framework):
+              for info in (
+                  os.path.join(framework, "Versions/A/Resources/Info.plist"),
+                  os.path.join(framework, "Resources/Info.plist"),
+              ):
+                  if not os.path.exists(info):
+                      continue
+                  with open(info, "rb") as handle:
+                      data = plistlib.load(handle)
+                  raw = str(data.get("CFBundleShortVersionString") or data.get("CFBundleVersion") or "")
+                  parts = []
+                  for part in raw.split("."):
+                      digits = "".join(ch for ch in part if ch.isdigit())
+                      parts.append(int(digits) if digits else 0)
+                  return tuple(parts)
+              return None
+
+          system = framework_version("/Library/Developer/PrivateFrameworks/CoreSimulator.framework")
+          found = []
+          for app in glob.glob("/Applications/Xcode*.app"):
+              dev = os.path.join(app, "Contents/Developer")
+              binary = os.path.join(dev, "usr/bin/xcodebuild")
+              if not os.path.isfile(binary):
+                  continue
               out = subprocess.check_output([binary, "-version"], text=True)
-              numbers = out.splitlines()[0].split()[-1].split(".")
-              return tuple(int(part) if part.isdigit() else 0 for part in numbers)
-          if not apps:
+              numbers = tuple(int(part) if part.isdigit() else 0 for part in out.splitlines()[0].split()[-1].split("."))
+              bundled = framework_version(os.path.join(dev, "Library/PrivateFrameworks/CoreSimulator.framework"))
+              found.append((numbers, bundled, dev))
+          if not found:
               sys.exit("No Xcode is installed in /Applications")
-          app = max(apps, key=version)
-          print(os.path.join(app, "Contents/Developer"))
+          # A newer Xcode than the installed CoreSimulator cannot see simulators
+          # until an administrator runs xcodebuild -runFirstLaunch.
+          compatible = [item for item in found if system and item[1] and item[1] <= system]
+          chosen = max(compatible or found)
+          print(chosen[2])
           ')
           echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
           "$developer/usr/bin/xcodebuild" -version
+          # Install this Xcode's CoreSimulator when the runner is allowed to. A missing
+          # password is not a failure; the compatible-Xcode choice above is the fallback.
+          if sudo -n "$developer/usr/bin/xcodebuild" -runFirstLaunch; then
+            killall com.apple.CoreSimulator.CoreSimulatorService >/dev/null 2>&1 || true
+          fi
 
       - name: Cache Swift packages
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -64,6 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          export HOMEBREW_NO_AUTO_UPDATE=1
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec App/project.yml
 
