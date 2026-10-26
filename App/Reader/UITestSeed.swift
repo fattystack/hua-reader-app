@@ -30,7 +30,10 @@ enum UITestSeed {
         let arguments = ProcessInfo.processInfo.arguments
         let history = arguments.contains("-UITestSeedHistory")
         let seed = history || arguments.contains("-UITestSeedLibrary")
-        guard seed || arguments.contains("-UITestReset") else { return }
+        let onboarding = arguments.contains("-UITestShowOnboarding")
+        guard seed || onboarding || arguments.contains("-UITestReset") else { return }
+        // Only the onboarding run shows the intro; every other UI test skips it.
+        UserDefaults.standard.set(!onboarding, forKey: "hasSeenOnboarding")
 
         let context = container.mainContext
         try? context.delete(model: ComicRecord.self)

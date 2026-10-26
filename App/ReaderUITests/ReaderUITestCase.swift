@@ -7,6 +7,7 @@ class ReaderUITestCase: XCTestCase {
         case empty = "-UITestReset"
         case seeded = "-UITestSeedLibrary"
         case seededWithHistory = "-UITestSeedHistory"
+        case onboarding = "-UITestShowOnboarding"
     }
 
     let app = XCUIApplication()
