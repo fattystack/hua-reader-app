@@ -52,6 +52,7 @@ jobs:
           permission-pull-requests: write
       - uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1
         with:
+          allowed_bots: cursor
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
           claude_args: >-

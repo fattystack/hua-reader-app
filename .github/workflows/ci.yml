@@ -1,7 +1,11 @@
+# Paused until GitHub Actions billing is fixed (a payment failed or the spending
+# limit was hit). The macOS job cannot start, so this workflow no longer runs on
+# every pull request. Restore the push and pull_request triggers after billing
+# works again.
 name: CI
 
 on:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
