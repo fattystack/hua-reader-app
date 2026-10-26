@@ -1,0 +1,122 @@
+import Foundation
+import ReaderCore
+import Security
+import SwiftData
+
+@Model
+final class ServerRecord {
+    var id: UUID
+    var name: String
+    var urlString: String
+    var username: String
+    var createdAt: Date
+
+    init(name: String, urlString: String, username: String) {
+        self.id = UUID()
+        self.name = name
+        self.urlString = urlString
+        self.username = username
+        self.createdAt = .now
+    }
+
+    var source: ServerSource { ServerSource(id: id, username: username) }
+}
+
+/// What a request needs to talk to a server. The password stays in the Keychain until a request is built.
+struct ServerSource: Hashable, Sendable {
+    var id: UUID
+    var username: String
+}
+
+enum Keychain {
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.fattystack.reader.server",
+         kSecAttrAccount as String: account]
+    }
+
+    static func password(for id: UUID) -> String? {
+        var request = query(id.uuidString)
+        request[kSecReturnData as String] = true
+        var result: AnyObject?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func setPassword(_ password: String, for id: UUID) {
+        SecItemDelete(query(id.uuidString) as CFDictionary)
+        guard !password.isEmpty else { return }
+        var item = query(id.uuidString)
+        item[kSecValueData as String] = Data(password.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
+enum ServerError: LocalizedError {
+    case unauthorized
+    case http(Int)
+    case network(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unauthorized: "Wrong username or password."
+        case .http(let code): "The server answered with error \(code)."
+        case .network(let message): message
+        }
+    }
+}
+
+/// Plain authenticated GETs against a server. Shared by anything that talks to one.
+enum ServerClient {
+    static func request(_ url: URL, source: ServerSource) -> URLRequest {
+        var request = URLRequest(url: url)
+        if !source.username.isEmpty {
+            let login = "\(source.username):\(Keychain.password(for: source.id) ?? "")"
+            request.setValue("Basic " + Data(login.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    static func check(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        if http.statusCode == 401 { throw ServerError.unauthorized }
+        if !(200..<300).contains(http.statusCode) { throw ServerError.http(http.statusCode) }
+    }
+
+    static func data(_ url: URL, source: ServerSource) async throws -> Data {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request(url, source: source))
+            try check(response)
+            return data
+        } catch let error as ServerError {
+            throw error
+        } catch {
+            throw ServerError.network(error.localizedDescription)
+        }
+    }
+
+    /// Downloads to a temporary file named `name`, ready for the importer.
+    static func download(_ url: URL, source: ServerSource, name: String) async throws -> URL {
+        do {
+            let (file, response) = try await URLSession.shared.download(for: request(url, source: source))
+            try check(response)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let destination = folder.appendingPathComponent(name)
+            try FileManager.default.moveItem(at: file, to: destination)
+            return destination
+        } catch let error as ServerError {
+            throw error
+        } catch {
+            throw ServerError.network(error.localizedDescription)
+        }
+    }
+
+    static func feed(_ url: URL, source: ServerSource) async throws -> OPDSFeed {
+        let data = try await data(url, source: source)
+        return try OPDSParser.parse(data, url: url)
+    }
+}
