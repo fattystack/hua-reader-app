@@ -125,7 +125,7 @@ private struct MigrateTargetView: View {
         ) {
             Button("Migrate") { if let hit = chosen { Task { await migrate(to: hit) } } }
         } message: {
-            Text("Chapters are matched by number and keep their reading progress.")
+            Text("Chapters are matched by chapter or volume number and keep their reading progress.")
         }
         .alert("Migration", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { if message?.hasPrefix("Moved") == true { dismiss() } }
@@ -148,12 +148,21 @@ private struct MigrateTargetView: View {
             message = "No chapter of \(hit.title) could be matched by number, so \(seriesName) was kept as it is."
             return
         }
+        // A chapter already downloaded from the target keeps its own record; the migrated copy keeps its old title.
+        let existing = Set(comics.filter { $0.seriesName == hit.title }.map(\.title))
+        var matched = 0
         for (comic, index) in zip(mine, pairs) {
-            if let index { comic.title = titles[index] }
+            if let index, !existing.contains(titles[index]) {
+                comic.title = titles[index]
+                matched += 1
+            }
             comic.seriesName = hit.title
         }
-        try? modelContext.save()
-        let matched = pairs.compactMap { $0 }.count
+        do { try modelContext.save() } catch {
+            modelContext.rollback()
+            message = "Couldn\u{2019}t save the migration (\(error.localizedDescription)). \(seriesName) was kept as it is."
+            return
+        }
         message = "Moved \(seriesName) to \(hit.title). \(matched) of \(mine.count) chapters matched; reading progress and library entries were kept."
     }
 

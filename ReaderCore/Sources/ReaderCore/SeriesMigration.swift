@@ -11,21 +11,30 @@ public enum SeriesMigration {
         return stripped.isEmpty ? title : stripped
     }
 
-    /// The chapter or volume number: the last number in the title, ignoring bracketed tags such as "(2019)".
-    public static func chapterNumber(_ title: String) -> Double? {
+    /// Whether a title counts volumes or chapters, so a volume is never paired with a chapter.
+    public enum Unit: Sendable { case volume, chapter }
+
+    /// The number a title counts by: the one after "Ch."/"Chapter"/"#" (so "Ch. 5 Part 2" is chapter 5), else after
+    /// "Vol."/"Volume", else the last number. Bare numbers count as chapters. Bracketed tags such as "(2019)" are ignored.
+    public static func chapterKey(_ title: String) -> (unit: Unit, number: Double)? {
         let clean = title.replacingOccurrences(of: brackets, with: "", options: .regularExpression)
-        let found = clean.matches(of: /\d+(?:\.\d+)?/)
-        return found.last.flatMap { Double($0.output) }
+        let number = #"\.?\s*(\d+(?:\.\d+)?)"#
+        for (unit, label) in [(Unit.chapter, #"(?i)\b(?:ch(?:apter)?|ep(?:isode)?)"#), (.chapter, "#"), (.volume, #"(?i)\b(?:vol(?:ume)?|tome)"#)] {
+            if let range = clean.range(of: label + number, options: .regularExpression),
+               let digits = clean[range].firstMatch(of: /\d+(?:\.\d+)?/), let value = Double(digits.output) {
+                return (unit, value)
+            }
+        }
+        return clean.matches(of: /\d+(?:\.\d+)?/).last.flatMap { Double($0.output) }.map { (.chapter, $0) }
     }
 
-    /// For each local chapter, the index of the target chapter with the same number (each target used once), else nil.
+    /// For each local chapter, the index of the target chapter with the same unit and number (each target used once), else nil.
     public static func match(local: [String], target: [String]) -> [Int?] {
-        var byNumber: [Double: Int] = [:]
+        var byKey: [String: Int] = [:]
+        func key(_ title: String) -> String? { chapterKey(title).map { "\($0.unit)-\($0.number)" } }
         for (index, title) in target.enumerated() {
-            if let number = chapterNumber(title), byNumber[number] == nil { byNumber[number] = index }
+            if let key = key(title), byKey[key] == nil { byKey[key] = index }
         }
-        return local.map { title in
-            chapterNumber(title).flatMap { byNumber.removeValue(forKey: $0) }
-        }
+        return local.map { title in key(title).flatMap { byKey.removeValue(forKey: $0) } }
     }
 }

@@ -7,10 +7,19 @@ final class SeriesMigrationTests: XCTestCase {
         XCTAssertEqual(SeriesMigration.searchTerm("(Only Tag)"), "(Only Tag)")
     }
 
-    func testChapterNumber() {
-        XCTAssertEqual(SeriesMigration.chapterNumber("Vol. 2 Ch. 15.5"), 15.5)
-        XCTAssertEqual(SeriesMigration.chapterNumber("Fixture Volume 1 (2019)"), 1)
-        XCTAssertNil(SeriesMigration.chapterNumber("Prologue"))
+    func testChapterKey() {
+        XCTAssertEqual(SeriesMigration.chapterKey("Vol. 2 Ch. 15.5")?.number, 15.5)
+        XCTAssertEqual(SeriesMigration.chapterKey("Ch. 5 Part 2")?.number, 5)
+        XCTAssertEqual(SeriesMigration.chapterKey("Fixture Volume 1 (2019)")?.unit, .volume)
+        XCTAssertEqual(SeriesMigration.chapterKey("Fixture Volume 1 (2019)")?.number, 1)
+        XCTAssertEqual(SeriesMigration.chapterKey("Ashen #12")?.number, 12)
+        XCTAssertEqual(SeriesMigration.chapterKey("012")?.unit, .chapter)
+        XCTAssertNil(SeriesMigration.chapterKey("Prologue"))
+    }
+
+    func testMatchNeverPairsVolumesWithChapters() {
+        let result = SeriesMigration.match(local: ["Ch. 1", "Ch. 2", "Ch. 5 Part 2", "Vol. 3"], target: ["Vol. 1", "Vol. 2", "Chapter 2", "Volume 3"])
+        XCTAssertEqual(result, [nil, 2, nil, 3])
     }
 
     func testMatchPairsByNumberOnce() {
