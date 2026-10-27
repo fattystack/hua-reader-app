@@ -36,8 +36,9 @@ struct BrowseView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all sources")
             .onSubmit(of: .search) { Task { await search() } }
-            .onChange(of: query) { _, text in
-                if text.isEmpty { results = nil }
+            .onChange(of: query) { // Editing or clearing drops stale results; the in-flight answer is ignored below.
+                results = nil
+                searching = false
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -150,9 +151,11 @@ struct BrowseView: View {
     }
 
     private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            Keychain.setPassword("", for: servers[index].id)
-            modelContext.delete(servers[index])
+        // Offsets index the visible rows, which skip records with an unparseable URL.
+        let ids = Set(offsets.map { servers.compactMap(BrowseSource.init)[$0].id })
+        for server in servers where ids.contains(server.id) {
+            Keychain.setPassword("", for: server.id)
+            modelContext.delete(server)
         }
         try? modelContext.save()
     }
