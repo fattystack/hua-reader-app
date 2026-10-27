@@ -148,7 +148,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         let settled = slotForOffset()
         guard settled != currentSlot else { return }
         currentSlot = settled
-        onPageSettled?(settled * perSlot)
+        // The slot's last page, so the final spread reports the final page (as `step` does).
+        onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: settled))
         for (index, view) in slotViews.enumerated() where index != settled {
             view.resetZoom()
         }

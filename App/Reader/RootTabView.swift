@@ -34,7 +34,10 @@ struct RootTabView: View {
         .environment(tracking)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { downloads.enteredBackground() }
-            if phase == .active { downloads.enteredForeground() }
+            if phase == .active {
+                downloads.enteredForeground()
+                Task { await tracking.retryPending() }
+            }
         }
         .environment(watched)
         .fullScreenCover(
