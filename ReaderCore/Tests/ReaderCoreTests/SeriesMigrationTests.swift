@@ -37,4 +37,17 @@ final class SeriesMigrationTests: XCTestCase {
         XCTAssertEqual(target, ["Vol. 1- Arrival", "Vol. 2-Return"])
         XCTAssertEqual(SeriesMigration.match(local: ["Ashen Tide v02", "Ashen Tide Vol 1"], target: target), [1, 0])
     }
+
+    func testRetitleCountsAlreadyMatchingTitles() {
+        // Same-name target: titles already line up, so they count and are not renamed.
+        let same = SeriesMigration.retitle(local: ["Vol. 1", "Vol. 2"], target: ["Vol. 1", "Vol. 2"], existing: [])
+        XCTAssertEqual(same.titles, ["Vol. 1", "Vol. 2"])
+        XCTAssertEqual(same.matched, 2)
+    }
+
+    func testRetitleKeepsDuplicateGuard() {
+        let result = SeriesMigration.retitle(local: ["Ashen v1", "Ashen v2", "Extra"], target: ["Vol. 1", "Vol. 2"], existing: ["Vol. 1"])
+        XCTAssertEqual(result.titles, ["Ashen v1", "Vol. 2", "Extra"])
+        XCTAssertEqual(result.matched, 1)
+    }
 }

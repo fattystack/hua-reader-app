@@ -442,14 +442,7 @@ private struct KomgaBooksView: View {
 
     private func load() async {
         do {
-            var all: [KomgaBook] = []
-            var page = 0
-            while true {
-                let result: KomgaPage<KomgaBook> = try await komgaGet(route.server.api.books(series: route.series.id, page: page), source: route.server.source)
-                all += result.content
-                if result.last || result.content.isEmpty { break }
-                page += 1
-            }
+            let all = try await komgaBooks(route)
             books = all
         } catch {
             errorMessage = error.localizedDescription
@@ -649,5 +642,17 @@ private struct ChipFlow: Layout {
             }
             y += height + spacing
         }
+    }
+}
+
+/// Every book of a series, paging through the server.
+func komgaBooks(_ route: KomgaBooksRoute) async throws -> [KomgaBook] {
+    var all: [KomgaBook] = []
+    var page = 0
+    while true {
+        let result: KomgaPage<KomgaBook> = try await komgaGet(route.server.api.books(series: route.series.id, page: page), source: route.server.source)
+        all += result.content
+        if result.last || result.content.isEmpty { return all }
+        page += 1
     }
 }
