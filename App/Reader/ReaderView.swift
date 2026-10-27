@@ -29,6 +29,7 @@ struct ReaderView: View {
     @AppStorage("readerKeepAwake") private var keepAwake = true
 
     @State private var pages: [StoredPage] = []
+    @AppStorage(Privacy.incognitoKey) private var incognito = false
     @State private var failed = false
     @State private var page = 0
     @State private var seekToken = 0
@@ -82,9 +83,11 @@ struct ReaderView: View {
         .onChange(of: page) { _, newValue in
             guard ready, !pages.isEmpty else { return }
             let clamped = min(max(0, newValue), pages.count - 1)
-            comic.lastPage = clamped
-            comic.lastReadAt = .now
-            try? modelContext.save()
+            if Privacy.recordsProgress {
+                comic.lastPage = clamped
+                comic.lastReadAt = .now
+                try? modelContext.save()
+            }
             preload()
         }
         .onDisappear {
@@ -115,7 +118,10 @@ struct ReaderView: View {
     private var pagePill: some View {
         VStack {
             Spacer()
-            Text("\(page + 1) / \(max(pages.count, 1))")
+            HStack(spacing: 4) {
+                if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
+                Text("\(page + 1) / \(max(pages.count, 1))")
+            }
                 .font(.caption.monospacedDigit())
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -143,9 +149,13 @@ struct ReaderView: View {
                 .accessibilityLabel("Back to library")
                 let heading = ChapterSubtitle.make(title: comic.title, seriesName: comic.seriesName)
                 VStack(spacing: 1) {
-                    Text(heading.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                    Label {
+                        Text(heading.title)
+                    } icon: {
+                        if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                     if let subtitle = heading.subtitle {
                         Text(subtitle)
                             .font(.caption)
@@ -329,8 +339,10 @@ struct ReaderView: View {
             pages = manifest.pages
             let clamped = min(max(0, comic.lastPage), manifest.pages.count - 1)
             page = clamped
-            comic.lastPage = clamped
-            comic.lastReadAt = .now
+            if Privacy.recordsProgress {
+                comic.lastPage = clamped
+                comic.lastReadAt = .now
+            }
             if comic.pageCount != manifest.pages.count {
                 comic.pageCount = manifest.pages.count
             }

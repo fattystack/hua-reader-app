@@ -145,6 +145,7 @@ enum ServerClient {
 
     /// A request with a body (Komga read-progress PATCH).
     static func send(_ url: URL, method: String, body: Data, source: ServerSource) async throws {
+        guard Privacy.recordsProgress else { return } // incognito
         var request = request(url, source: source)
         request.httpMethod = method
         request.httpBody = body
