@@ -91,7 +91,12 @@ jobs:
             ${{ runner.os }}-spm-
 
       - name: Test ReaderCore
-        run: swift test --package-path ReaderCore
+        run: |
+          set -euo pipefail
+          # Something on the runner deletes this tracked file between runs; log it and put it back.
+          git status --short
+          git checkout -- ReaderCore/Package.resolved
+          swift test --package-path ReaderCore
 
       - name: Generate Xcode project
         run: |
