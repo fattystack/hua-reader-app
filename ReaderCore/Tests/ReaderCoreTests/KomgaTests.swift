@@ -13,6 +13,19 @@ final class KomgaTests: XCTestCase {
         XCTAssertTrue(api.books(series: "S", page: 0)?.absoluteString.hasSuffix("sort=metadata.numberSort,asc") ?? false)
     }
 
+    func testSimilarSeriesRanksSharedGenresAndAuthors() {
+        func make(_ id: String, _ genres: [String], _ authors: [String] = []) -> KomgaSeries {
+            KomgaSeries(id: id, name: id, booksCount: 1, metadata: .init(title: nil, status: nil, genres: genres, tags: nil),
+                        booksMetadata: .init(authors: authors.map { .init(name: $0, role: nil) }))
+        }
+        let me = make("me", ["Fantasy", "Drama"], ["Mika"])
+        let all = [me, make("none", ["Sports"]), make("one", ["fantasy"]), make("two", ["Drama"], ["MIKA"]), make("b", ["Drama"]), make("a", ["Drama"])]
+        XCTAssertEqual(me.similar(in: all).map(\.id), ["two", "a", "b", "one"])
+        XCTAssertEqual(me.similar(in: all, limit: 2).map(\.id), ["two", "a"])
+        XCTAssertTrue(make("x", []).similar(in: all).isEmpty)
+        XCTAssertEqual(api.someSeries?.absoluteString, "https://host.test/komga/api/v1/series?page=0&size=200")
+    }
+
     func testLatestBooksURL() {
         XCTAssertEqual(api.latestBooks?.absoluteString, "https://host.test/komga/api/v1/books/latest?page=0&size=50")
     }

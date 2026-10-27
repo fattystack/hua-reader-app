@@ -87,9 +87,15 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
             let term = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "search" }?.value?.lowercased()
             return (json, page([
                 ("Fixture Series", 2, "s1"), ("Another Series", 1, "s2"),
+                ("Companion Series", 1, "s3"), ("Sports Series", 1, "s4"),
             ].filter { term == nil || $0.0.lowercased().contains(term!) }.map {
-                let extras = $0.2 == "s1"
-                    ? #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"# : ""
+                // s3 shares a genre and the author with s1, s4 shares nothing, s2 has no metadata.
+                let extras = switch $0.2 {
+                case "s1": #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
+                case "s3": #","metadata":{"genres":["Fantasy"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
+                case "s4": #","metadata":{"genres":["Sports"]}"#
+                default: ""
+                }
                 return #"{"id":"\#($0.2)","name":"\#($0.0)","booksCount":\#($0.1)\#(extras)}"#
             }))
         } else if kind == "series", last == "books" {
@@ -102,7 +108,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         } else if kind == "books", last == "file" {
             return ("application/vnd.comicbook+zip", cbz())
         } else if last == "thumbnail" {
-            return ("image/jpeg", Self.page(id == "s2" ? 2 : 0))
+            return ("image/jpeg", Self.page(["s2": 2, "s3": 1, "s4": 2][id] ?? 0))
         } else if kind == "books", parts.count == 4, parts[2] == "pages" {
             return ("image/jpeg", Self.page((Int(last) ?? 1) - 1))
         } else if last == "read-progress", request.httpMethod == "PATCH" {

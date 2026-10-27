@@ -180,6 +180,7 @@ private struct KomgaBooksView: View {
     @State private var errorMessage: String?
     @State private var reading: KomgaBook?
     @State private var reload = 0
+    @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -226,6 +227,7 @@ private struct KomgaBooksView: View {
                     }
                     Divider().padding(.leading, 16)
                 }
+                moreLikeThis
             }
             .padding(.bottom, 96)
         }
@@ -257,6 +259,7 @@ private struct KomgaBooksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(ReaderCover(comicID: $openComic))
         .task(id: reload) { await load() }
+        .task { await loadSimilar() }
         .komgaAlert($errorMessage)
         .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
             RemoteReaderView(
@@ -390,6 +393,41 @@ private struct KomgaBooksView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Genres: " + chips.joined(separator: ", "))
         }
+    }
+
+    @ViewBuilder
+    private var moreLikeThis: some View {
+        if !similar.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("More Like This").font(.title3.bold()).padding(.horizontal, 16)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(similar) { series in
+                            NavigationLink(value: KomgaBooksRoute(server: route.server, series: series)) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)
+                                        .frame(width: 110, height: 165)
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                                    Text(series.title).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                                        .frame(width: 110, alignment: .leading)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(series.title)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.top, 28)
+        }
+    }
+
+    /// A failure just leaves the shelf hidden.
+    // shortcut: only the server's first 200 series are compared, upgrade to Komga's genre filter if libraries outgrow that.
+    private func loadSimilar() async {
+        guard let page: KomgaPage<KomgaSeries> = try? await komgaGet(route.server.api.someSeries, source: route.server.source) else { return }
+        similar = route.series.similar(in: page.content)
     }
 
     private func load() async {
