@@ -16,8 +16,7 @@ struct TrackerLink: Codable, Hashable {
 @MainActor
 @Observable
 final class TrackingController {
-    // shortcut: placeholder until Eric registers an AniList API client at anilist.co/settings/developer.
-    static let clientID = "ANILIST_CLIENT_ID"
+    static let clientID = "55135"
     /// The redirect URL registered with the AniList client must be `reader-anilist://auth`.
     static let callbackScheme = "reader-anilist"
 
@@ -31,7 +30,6 @@ final class TrackingController {
     private var stub: (any Tracker)?
 
     var isSignedIn: Bool { token != nil }
-    var isConfigured: Bool { Self.clientID != "ANILIST_CLIENT_ID" }
     var authorizeURL: URL? { AniListAuth.authorizeURL(clientID: Self.clientID) }
     /// The AniList client for the signed-in user.
     var client: (any Tracker)? { stub ?? token.map { AniList(token: $0) } }

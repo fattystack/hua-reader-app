@@ -8,13 +8,13 @@ final class TrackingTests: ReaderUITestCase {
         app.launch()
     }
 
-    func testSignInDisabledWhileUnconfigured() {
+    func testSignInOfferedWhileSignedOut() {
         launch(arguments: [])
         tab("More").tap()
         app.buttons["Tracking"].tap()
-        XCTAssertFalse(app.buttons["Sign In"].isEnabled)
-        XCTAssertTrue(app.staticTexts["Tracking needs this app's AniList client to be configured before you can sign in."].exists)
-        snap("70-tracking-unconfigured")
+        XCTAssertTrue(app.buttons["Sign In"].isEnabled)
+        XCTAssertTrue(app.staticTexts["Sign in to link series and sync your reading progress."].exists)
+        snap("70-tracking-signed-out")
     }
 
     func testLinkAndUnlinkSeries() {
