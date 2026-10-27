@@ -50,6 +50,29 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
     public var genreChips: [String] { metadata?.genres?.isEmpty == false ? metadata!.genres! : (metadata?.tags ?? []) }
 }
 
+extension KomgaSeries {
+    /// Other series sharing a genre or an author with this one, most shared first, then by title; at most `limit`.
+    /// Komga's API has no "related series" link, so overlap is the only signal.
+    public func similar(in all: [KomgaSeries], limit: Int = 12) -> [KomgaSeries] {
+        func keys(_ series: KomgaSeries) -> Set<String> {
+            let genres = (series.metadata?.genres ?? []).map { "g:" + $0.lowercased() }
+            let authors = (series.booksMetadata?.authors ?? []).map { "a:" + $0.name.lowercased() }
+            return Set(genres + authors)
+        }
+        let mine = keys(self)
+        var scored: [(series: KomgaSeries, score: Int)] = []
+        for other in all where other.id != id {
+            let score = keys(other).intersection(mine).count
+            if score > 0 { scored.append((other, score)) }
+        }
+        scored.sort {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.series.title.localizedCaseInsensitiveCompare($1.series.title) == .orderedAscending
+        }
+        return scored.prefix(limit).map { $0.series }
+    }
+}
+
 public struct KomgaReadProgress: Codable, Hashable, Sendable {
     /// 1-based page the server last saw.
     public var page: Int
@@ -133,6 +156,8 @@ public struct KomgaAPI: Hashable, Sendable {
     public func books(series: String, page: Int) -> URL? {
         url("series/\(series)/books", ids: [series], ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
     }
+    /// First 200 series on the server, for finding similar ones.
+    public var someSeries: URL? { url("series", ["page": "0", "size": "200"]) }
     public func searchSeries(_ term: String) -> URL? { url("series", ["search": term, "page": "0", "size": "20"]) }
     public func latestSeries(page: Int) -> URL? { url("series/latest", ["page": "\(page)", "size": "50"]) }
     public var latestBooks: URL? { url("books/latest", ["page": "0", "size": "50"]) }
