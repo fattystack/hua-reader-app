@@ -34,6 +34,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         switch url.path {
         case "", "/":
             return (atom, feed("Fixture Library", """
+                <link rel="search" href="/opensearch.xml" type="application/opensearchdescription+xml"/>
                 <entry><title>All Comics</title><id>all</id>
                 <link rel="subsection" href="/all.xml" type="\(atom)"/></entry>
                 """))
@@ -82,11 +83,11 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
             }))
         } else if last == "libraries" {
             return (json, Data(#"[{"id":"l1","name":"Fixture Manga"}]"#.utf8))
-        } else if last == "series" {
+        } else if kind == "series", parts.count == 1 || last == "latest" {
+            let term = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "search" }?.value?.lowercased()
             return (json, page([
-                #"{"id":"s1","name":"Fixture Series","booksCount":2}"#,
-                #"{"id":"s2","name":"Another Series","booksCount":1}"#,
-            ]))
+                ("Fixture Series", 2, "s1"), ("Another Series", 1, "s2"),
+            ].filter { term == nil || $0.0.lowercased().contains(term!) }.map { #"{"id":"\#($0.2)","name":"\#($0.0)","booksCount":\#($0.1)}"# }))
         } else if kind == "series", last == "books" {
             komgaLock.lock()
             defer { komgaLock.unlock() }

@@ -13,9 +13,13 @@ private struct KomgaSeriesRoute: Hashable {
     var library: KomgaLibrary
 }
 
-private struct KomgaBooksRoute: Hashable {
+struct KomgaBooksRoute: Hashable {
     var server: KomgaServer
     var series: KomgaSeries
+}
+
+struct KomgaLatestRoute: Hashable {
+    var server: KomgaServer
 }
 
 extension View {
@@ -25,20 +29,27 @@ extension View {
                 KomgaList(
                     title: route.library.name, source: route.server.source,
                     url: { route.server.api.series(library: route.library.id, page: $0) }
-                ) { (series: KomgaSeries) in
-                    NavigationLink(value: KomgaBooksRoute(server: route.server, series: series)) {
-                        KomgaRow(
-                            thumbnail: route.server.api.seriesThumbnail(series.id), source: route.server.source,
-                            title: series.title, subtitle: "\(series.booksCount) \(series.booksCount == 1 ? "book" : "books")"
-                        )
-                    }
-                }
+                ) { seriesRow($0, server: route.server) }
+            }
+            .navigationDestination(for: KomgaLatestRoute.self) { route in
+                KomgaList(
+                    title: "Latest", source: route.server.source, url: { route.server.api.latestSeries(page: $0) }
+                ) { seriesRow($0, server: route.server) }
             }
             .navigationDestination(for: KomgaBooksRoute.self) { KomgaBooksView(route: $0) }
     }
 }
 
-private func komgaGet<T: Decodable>(_ url: URL?, source: ServerSource) async throws -> T {
+private func seriesRow(_ series: KomgaSeries, server: KomgaServer) -> some View {
+    NavigationLink(value: KomgaBooksRoute(server: server, series: series)) {
+        KomgaRow(
+            thumbnail: server.api.seriesThumbnail(series.id), source: server.source,
+            title: series.title, subtitle: "\(series.booksCount) \(series.booksCount == 1 ? "book" : "books")"
+        )
+    }
+}
+
+func komgaGet<T: Decodable>(_ url: URL?, source: ServerSource) async throws -> T {
     guard let url else { throw ServerError.network("The server sent an invalid link.") }
     let data = try await ServerClient.data(url, source: source)
     do {
