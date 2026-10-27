@@ -5,6 +5,10 @@ import SwiftUI
 struct ComicDetailView: View {
     let comic: ComicRecord
     @State private var reading = false
+    @State private var tracking = false
+    @Environment(TrackingController.self) private var trackingController
+
+    private var series: String { comic.seriesName ?? comic.title }
 
     private var buttonTitle: String {
         switch comic.progress {
@@ -66,6 +70,13 @@ struct ComicDetailView: View {
         }
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { tracking = true } label: { Image(systemName: "chart.line.uptrend.xyaxis") }
+                    .accessibilityLabel("Tracking")
+            }
+        }
+        .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
         .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic) }
     }
 }
