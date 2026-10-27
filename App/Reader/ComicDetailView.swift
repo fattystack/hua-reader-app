@@ -6,7 +6,6 @@ struct ComicDetailView: View {
     let comic: ComicRecord
     @State private var reading = false
     @State private var tracking = false
-    @Environment(TrackingController.self) private var trackingController
 
     private var series: String { comic.seriesName ?? comic.title }
 

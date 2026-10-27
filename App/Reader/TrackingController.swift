@@ -41,13 +41,20 @@ final class TrackingController {
     }
 
     init(defaults: UserDefaults = .standard) {
+        var defaults = defaults
+        #if DEBUG
+        // UI tests start unlinked in their own store, so the real links are never wiped.
+        if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
+            defaults = UserDefaults(suiteName: "ui-test-tracking")!
+            defaults.removePersistentDomain(forName: "ui-test-tracking")
+        }
+        #endif
         self.defaults = defaults
         links = (try? JSONDecoder().decode([String: TrackerLink].self, from: defaults.data(forKey: Self.linksKey) ?? Data())) ?? [:]
         let expiry = defaults.object(forKey: Self.expiryKey) as? Date
         if expiry.map({ $0 > .now }) ?? true { token = Keychain.password(for: Self.tokenKey) }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
-            links = [:]
             token = "ui-test"
             stub = StubTracker()
         }
@@ -80,8 +87,12 @@ final class TrackingController {
     /// Pushes a finished chapter to AniList when the series is linked and the chapter is ahead of the remote progress.
     /// Nothing is sent while incognito or when the title carries no chapter number.
     func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
-        guard Privacy.recordsProgress, let key = SeriesMigration.chapterKey(title), key.unit == .chapter, case let chapter = Int(key.number),
-              let id = links[series]?.id, let tracker = tracker ?? client else { return }
+        guard Privacy.recordsProgress, let link = links[series], let tracker = tracker ?? client,
+              let key = SeriesMigration.chapterKey(title), key.unit == .chapter,
+              let chapter = Int(exactly: key.number.rounded(.down)), chapter < 100_000,
+              // A bare number such as "Mob Psycho 100" past the known chapter count is a title, not progress.
+              link.totalChapters.map({ chapter <= $0 }) ?? true else { return }
+        let id = link.id
         do {
             let remote = try await tracker.entry(id: id)
             guard let change = TrackerSync.change(remote: remote, chapter: chapter) else { return }
