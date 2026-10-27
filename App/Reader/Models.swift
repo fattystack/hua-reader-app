@@ -184,3 +184,40 @@ final class SavedSeries {
         try? context.save()
     }
 }
+
+/// A third-party source repository the user added. Only its identity is stored; the source list is fetched when needed.
+@Model
+final class ExternalRepoRecord {
+    var url: String = ""
+    var name: String = ""
+    var website: String = ""
+    var fingerprint: String = ""
+    var addedAt: Date = Date.now
+    var lastRefreshedAt: Date?
+    var sourceCount: Int = 0
+    var adultSourceCount: Int = 0
+
+    init(repo: ExternalRepo) {
+        url = repo.url.absoluteString
+        apply(repo)
+    }
+
+    init(backup: BackupExternalRepo) {
+        url = backup.url
+        name = backup.name
+        website = backup.website
+        fingerprint = backup.fingerprint
+        addedAt = backup.addedAt
+    }
+
+    func apply(_ repo: ExternalRepo) {
+        name = repo.name
+        website = repo.website
+        fingerprint = repo.fingerprint
+        sourceCount = repo.sourceCount(includeNSFW: true)
+        adultSourceCount = sourceCount - repo.sourceCount(includeNSFW: false)
+        lastRefreshedAt = .now
+    }
+
+    func sourceCount(showAdult: Bool) -> Int { showAdult ? sourceCount : sourceCount - adultSourceCount }
+}

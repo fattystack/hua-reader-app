@@ -1,0 +1,124 @@
+import Compression
+import Foundation
+import Testing
+@testable import ReaderCore
+
+@Suite struct ExternalRepoTests {
+    // MARK: tiny encoder for fixtures
+
+    static func varint(_ value: UInt64) -> [UInt8] {
+        var v = value, out: [UInt8] = []
+        repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0
+        return out
+    }
+    static func str(_ field: Int, _ text: String) -> [UInt8] { msg(field, Array(text.utf8)) }
+    static func msg(_ field: Int, _ body: [UInt8]) -> [UInt8] { varint(UInt64(field << 3 | 2)) + varint(UInt64(body.count)) + body }
+    static func num(_ field: Int, _ value: UInt64) -> [UInt8] { varint(UInt64(field << 3)) + varint(value) }
+
+    static func gzip(_ raw: [UInt8]) -> Data {
+        var packed = [UInt8](repeating: 0, count: raw.count + 1024)
+        let n = compression_encode_buffer(&packed, packed.count, raw, raw.count, nil, COMPRESSION_ZLIB)
+        let size = UInt32(raw.count)
+        let trailer = [0, 0, 0, 0] + (0..<4).map { UInt8(truncatingIfNeeded: size >> UInt32(8 * $0)) }
+        return Data([0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3] + Array("n.pb".utf8) + [0] + packed.prefix(n) + trailer)
+    }
+
+    static func source(_ name: String, _ lang: String) -> [UInt8] { msg(8, num(1, 7) + str(2, name) + str(3, lang)) }
+    static func ext(_ name: String, _ pkg: String, nsfw: UInt64, langs: [String]) -> [UInt8] {
+        msg(1, str(1, name) + str(2, pkg) + num(5, 12) + str(6, "1.4.12") + num(7, nsfw)
+            + langs.enumerated().flatMap { Array(source("\(name) \($0.offset)", $0.element).dropFirst(0)) }
+            + num(9, 5) + [0x0d, 1, 2, 3, 4])  // unknown varint and fixed32 fields are skipped
+    }
+    static let index = gzip(
+        str(1, "Fixture Repo") + msg(4, str(1, "https://fixture.test")) + str(3, "abcd")
+            + msg(101, ext("Sample Source A", "fixture.a", nsfw: 1, langs: ["en"])
+                + ext("Sample Source B", "fixture.b", nsfw: 3, langs: ["en", "fr"]))
+    )
+    static let repoJSON = Data(#"{"index_v2":"index.pb","meta":{"name":"Fixture Repo","website":"https://fixture.test","signingKeyFingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}"#.utf8)
+    static let legacy = Data(#"[{"name":"Sample Source A","pkg":"fixture.a","lang":"en","code":3,"version":"1.2","nsfw":0,"sources":[{"name":"S","lang":"en"}]},{"name":"Sample Source B","pkg":"fixture.b","lang":"all","code":1,"version":"1.0","nsfw":1,"sources":[]}]"#.utf8)
+
+    static func fetcher(_ files: [String: Data]) -> ExternalRepoParser.Fetch {
+        { url in
+            guard let data = files[url.lastPathComponent] else { throw URLError(.fileDoesNotExist) }
+            return data
+        }
+    }
+    static let root = URL(string: "https://fixture.test/repo/repo.json")!
+
+    // MARK: tests
+
+    @Test func repoJSONParses() throws {
+        let m = try ExternalRepoParser.manifest(from: Self.repoJSON, at: Self.root)
+        #expect(m.name == "Fixture Repo")
+        #expect(m.index?.absoluteString == "https://fixture.test/repo/index.pb")
+        #expect(m.fingerprint.count == 64)
+        #expect(throws: ExternalRepoError.notARepo) { try ExternalRepoParser.manifest(from: Data("<html>".utf8), at: Self.root) }
+    }
+
+    @Test func protobufIndexLoadsFromRepoJSON() async throws {
+        let repo = try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher(["repo.json": Self.repoJSON, "index.pb": Self.index]))
+        #expect(repo.name == "Fixture Repo")
+        #expect(repo.website == "https://fixture.test")
+        #expect(repo.sources.map(\.packageName) == ["fixture.a", "fixture.b"])
+        #expect(repo.sources[0].versionName == "1.4.12" && repo.sources[0].versionCode == 12)
+        #expect(repo.sources[1].languages == ["en", "fr"] && repo.sources[1].languageLabel == "MULTI")
+        #expect(repo.sources[0].languageLabel == "EN")
+    }
+
+    @Test func directIndexLinkWorksAndUsesIndexSigningKey() async throws {
+        let url = URL(string: "https://fixture.test/index.pb")!
+        let repo = try await ExternalRepoParser.load(from: url, fetch: Self.fetcher(["index.pb": Self.index]))
+        #expect(repo.name == "Fixture Repo" && repo.fingerprint == "abcd" && repo.website == "https://fixture.test")
+    }
+
+    @Test func listLinkIsFollowed() async throws {
+        let list = Self.gzip(Self.ext("Sample Source A", "fixture.a", nsfw: 1, langs: ["en"]))
+        let index = Self.gzip(Self.str(1, "Linked") + Self.str(102, "list.pb"))
+        let repo = try await ExternalRepoParser.load(from: URL(string: "https://fixture.test/index.pb")!, fetch: Self.fetcher(["index.pb": index, "list.pb": list]))
+        #expect(repo.sources.count == 1)
+    }
+
+    @Test func missingIndexFallsBackToMinJSON() async throws {
+        let manifest = Data(#"{"meta":{"name":"Old Fixture"}}"#.utf8)
+        let repo = try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher(["repo.json": manifest, "index.min.json": Self.legacy]))
+        #expect(repo.name == "Old Fixture")
+        #expect(repo.sources.map(\.versionName) == ["1.2", "1.0"])
+        #expect(repo.sources[1].languages == ["all"] && repo.sources[1].nsfw)
+    }
+
+    @Test func outdatedStubIsUnsupported() async {
+        let stub = Data(#"[{"name":"Fixture app is outdated","pkg":"x","lang":"en","code":1,"version":"1","nsfw":0,"sources":[]}]"#.utf8)
+        await #expect(throws: ExternalRepoError.unsupported) {
+            try await ExternalRepoParser.load(from: URL(string: "https://fixture.test/index.min.json")!, fetch: Self.fetcher(["index.min.json": stub]))
+        }
+    }
+
+    @Test func errorsAreClassified() async {
+        await #expect(throws: ExternalRepoError.notReachable) { try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher([:])) }
+        await #expect(throws: ExternalRepoError.notARepo) { try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher(["repo.json": Data("hello".utf8)])) }
+        await #expect(throws: ExternalRepoError.unsupported) {
+            try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher(["repo.json": Data([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])]))
+        }
+    }
+
+    @Test func nsfwFiltering() async throws {
+        let repo = try await ExternalRepoParser.load(from: Self.root, fetch: Self.fetcher(["repo.json": Self.repoJSON, "index.pb": Self.index]))
+        #expect(repo.sourceCount(includeNSFW: true) == 3)
+        #expect(repo.sourceCount(includeNSFW: false) == 1)
+        #expect(repo.languages(includeNSFW: true) == ["en", "fr"])
+        #expect(repo.languages(includeNSFW: false) == ["en"])
+    }
+
+    @Test func fingerprintIsShortened() {
+        let hex = String(repeating: "0123456789abcdef", count: 4)
+        #expect(ExternalRepo.shortFingerprint(hex) == "0123 4567 89ab cdef … cdef")
+        #expect(ExternalRepo.shortFingerprint("abcd") == "abcd")
+    }
+
+    @Test func backupKeepsRepos() throws {
+        let repo = BackupExternalRepo(url: "https://fixture.test/repo.json", name: "Fixture Repo", website: "", fingerprint: "ab", addedAt: Date(timeIntervalSince1970: 5))
+        let backup = Backup(categories: [], comics: [], settings: BackupSettings(), externalRepos: [repo])
+        let decoded = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(backup))
+        #expect(decoded.externalRepos == [repo])
+    }
+}
