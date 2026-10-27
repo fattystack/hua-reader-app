@@ -56,13 +56,3 @@ public enum TrackerSync {
         return Change(progress: chapter, status: status == nil || status == .planning ? .reading : status!)
     }
 }
-
-public enum ChapterNumber {
-    /// The whole chapter number in a title ("Ch. 12", "Chapter 12.5" gives 12); nil when it has none (volumes do not count).
-    public static func parse(_ title: String) -> Int? {
-        guard let regex = try? NSRegularExpression(pattern: #"(?<![A-Za-z])ch(?:apter)?\.?\s*(\d+)"#, options: .caseInsensitive),
-              let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)),
-              let range = Range(match.range(at: 1), in: title) else { return nil }
-        return Int(title[range])
-    }
-}

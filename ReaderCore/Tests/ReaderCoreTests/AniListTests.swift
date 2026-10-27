@@ -71,13 +71,3 @@ final class AniListTests: XCTestCase {
         XCTAssertNil(AniListAuth.parseToken(from: URL(string: "reader://anilist")!))
     }
 }
-
-final class ChapterNumberTests: XCTestCase {
-    func testParse() {
-        XCTAssertEqual(ChapterNumber.parse("Ashen Tide Ch. 12"), 12)
-        XCTAssertEqual(ChapterNumber.parse("Chapter 12.5 The Lighthouse"), 12)
-        XCTAssertEqual(ChapterNumber.parse("vol3 ch07"), 7)
-        XCTAssertNil(ChapterNumber.parse("Ashen Tide Vol. 3"))
-        XCTAssertNil(ChapterNumber.parse("Sample Manga"))
-    }
-}

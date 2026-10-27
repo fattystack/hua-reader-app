@@ -80,7 +80,7 @@ final class TrackingController {
     /// Pushes a finished chapter to AniList when the series is linked and the chapter is ahead of the remote progress.
     /// Nothing is sent while incognito or when the title carries no chapter number.
     func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
-        guard Privacy.recordsProgress, let chapter = ChapterNumber.parse(title),
+        guard Privacy.recordsProgress, let key = SeriesMigration.chapterKey(title), key.unit == .chapter, case let chapter = Int(key.number),
               let id = links[series]?.id, let tracker = tracker ?? client else { return }
         do {
             let remote = try await tracker.entry(id: id)
