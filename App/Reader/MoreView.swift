@@ -29,6 +29,11 @@ struct MoreView: View {
                         Label { Text("Settings") } icon: { IconTile(systemName: "gearshape", color: .gray) }
                     }
                     NavigationLink {
+                        TrackingView()
+                    } label: {
+                        Label { Text("Tracking") } icon: { IconTile(systemName: "chart.line.uptrend.xyaxis", color: .blue) }
+                    }
+                    NavigationLink {
                         StatisticsView()
                     } label: {
                         Label { Text("Statistics") } icon: { IconTile(systemName: "chart.bar.fill", color: .green) }

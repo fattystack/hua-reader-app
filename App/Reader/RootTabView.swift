@@ -10,6 +10,7 @@ struct RootTabView: View {
     @State private var importer = ImportController()
     @State private var downloads = DownloadQueue()
     @State private var watched = WatchedFolderController()
+    @State private var tracking = TrackingController()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -30,6 +31,7 @@ struct RootTabView: View {
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)
         .environment(downloads)
+        .environment(tracking)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { downloads.enteredBackground() }
             if phase == .active { downloads.enteredForeground() }

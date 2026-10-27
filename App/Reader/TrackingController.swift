@@ -2,12 +2,24 @@ import Foundation
 import Observation
 import ReaderCore
 
-/// AniList sign-in state and progress sync. No UI yet; views will call these later.
+/// A series' AniList match, kept with its title and cover so the sheet can show it without a network call.
+struct TrackerLink: Codable, Hashable {
+    var id: Int
+    var title: String
+    var coverURL: URL?
+    var totalChapters: Int?
+
+    var entry: TrackerEntry { TrackerEntry(id: id, title: title, coverURL: coverURL, totalChapters: totalChapters) }
+}
+
+/// AniList sign-in state, series links and progress sync.
 @MainActor
 @Observable
 final class TrackingController {
     // shortcut: placeholder until Eric registers an AniList API client at anilist.co/settings/developer.
     static let clientID = "ANILIST_CLIENT_ID"
+    /// The redirect URL registered with the AniList client must be `reader-anilist://auth`.
+    static let callbackScheme = "reader-anilist"
 
     private static let tokenKey = UUID(uuidString: "A71157A7-0000-4000-8000-000000000001")!
     private static let expiryKey = "anilist.tokenExpiry"
@@ -15,14 +27,38 @@ final class TrackingController {
 
     private(set) var token: String?
     private let defaults: UserDefaults
+    private var stub: (any Tracker)?
 
     var isSignedIn: Bool { token != nil }
+    var isConfigured: Bool { Self.clientID != "ANILIST_CLIENT_ID" }
     var authorizeURL: URL? { AniListAuth.authorizeURL(clientID: Self.clientID) }
+    /// The AniList client for the signed-in user.
+    var client: (any Tracker)? { stub ?? token.map { AniList(token: $0) } }
+
+    // shortcut: series name -> match in UserDefaults, not on the SwiftData models; move it there if links must survive renames or backups.
+    private var links: [String: TrackerLink] {
+        didSet { defaults.set(try? JSONEncoder().encode(links), forKey: Self.linksKey) }
+    }
 
     init(defaults: UserDefaults = .standard) {
+        var defaults = defaults
+        #if DEBUG
+        // UI tests start unlinked in their own store, so the real links are never wiped.
+        if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
+            defaults = UserDefaults(suiteName: "ui-test-tracking")!
+            defaults.removePersistentDomain(forName: "ui-test-tracking")
+        }
+        #endif
         self.defaults = defaults
+        links = (try? JSONDecoder().decode([String: TrackerLink].self, from: defaults.data(forKey: Self.linksKey) ?? Data())) ?? [:]
         let expiry = defaults.object(forKey: Self.expiryKey) as? Date
         if expiry.map({ $0 > .now }) ?? true { token = Keychain.password(for: Self.tokenKey) }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
+            token = "ui-test"
+            stub = StubTracker()
+        }
+        #endif
     }
 
     /// Handles the OAuth redirect; false when it carries no token.
@@ -39,20 +75,24 @@ final class TrackingController {
         Keychain.setPassword("", for: Self.tokenKey)
         defaults.removeObject(forKey: Self.expiryKey)
         token = nil
+        stub = nil
     }
 
-    // shortcut: series name -> AniList media id in UserDefaults, not on the SwiftData models; move it there when the link UI lands.
-    private var links: [String: Int] {
-        get { (try? JSONDecoder().decode([String: Int].self, from: defaults.data(forKey: Self.linksKey) ?? Data())) ?? [:] }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.linksKey) }
-    }
+    func link(series: String) -> TrackerLink? { links[series] }
 
-    func link(series: String) -> Int? { links[series] }
-    func setLink(series: String, mediaID: Int?) { links[series] = mediaID }
+    func setLink(series: String, entry: TrackerEntry?) {
+        links[series] = entry.map { TrackerLink(id: $0.id, title: $0.title, coverURL: $0.coverURL, totalChapters: $0.totalChapters) }
+    }
 
     /// Pushes a finished chapter to AniList when the series is linked and the chapter is ahead of the remote progress.
-    func recordFinished(chapter: Int, series: String, using tracker: (any Tracker)? = nil) async {
-        guard let id = links[series], let tracker = tracker ?? token.map({ AniList(token: $0) }) else { return }
+    /// Nothing is sent while incognito or when the title carries no chapter number.
+    func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
+        guard Privacy.recordsProgress, let link = links[series], let tracker = tracker ?? client,
+              let key = SeriesMigration.chapterKey(title), key.unit == .chapter,
+              let chapter = Int(exactly: key.number.rounded(.down)), chapter < 100_000,
+              // A bare number such as "Mob Psycho 100" past the known chapter count is a title, not progress.
+              link.totalChapters.map({ chapter <= $0 }) ?? true else { return }
+        let id = link.id
         do {
             let remote = try await tracker.entry(id: id)
             guard let change = TrackerSync.change(remote: remote, chapter: chapter) else { return }

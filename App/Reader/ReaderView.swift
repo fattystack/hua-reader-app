@@ -22,6 +22,7 @@ struct ReaderView: View {
     @Bindable var comic: ComicRecord
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(TrackingController.self) private var tracking
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
@@ -87,6 +88,9 @@ struct ReaderView: View {
                 comic.lastPage = clamped
                 comic.lastReadAt = .now
                 try? modelContext.save()
+                if clamped == pages.count - 1 {
+                    Task { await tracking.recordFinished(title: comic.title, series: comic.seriesName ?? comic.title) }
+                }
             }
             preload()
         }

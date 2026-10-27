@@ -182,6 +182,8 @@ private struct KomgaBooksView: View {
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
+    @State private var tracking = false
+    @Environment(TrackingController.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
@@ -258,6 +260,7 @@ private struct KomgaBooksView: View {
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(ReaderCover(comicID: $openComic))
+        .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title) }
         .task(id: reload) { await load() }
         .task { await loadSimilar() }
         .komgaAlert($errorMessage)
@@ -271,6 +274,9 @@ private struct KomgaBooksView: View {
                         url, method: "PATCH",
                         body: KomgaAPI.progressBody(index: index, count: count), source: source
                     )
+                },
+                finished: { [tracking = trackingController, title = $0.title, series = route.series.title] in
+                    Task { await tracking.recordFinished(title: title, series: series) }
                 }
             )
         }
@@ -357,6 +363,10 @@ private struct KomgaBooksView: View {
             }
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Share \(route.series.title)")
+            actionButton("Tracking", "chart.line.uptrend.xyaxis", highlighted: trackingController.link(series: route.series.title) != nil) {
+                tracking = true
+            }
+            .accessibilityLabel("Tracking")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -479,6 +489,8 @@ struct RemoteReaderView: View {
     /// URL of a 0-based page.
     let pageURL: (Int) -> URL?
     let save: (Int) async throws -> Void
+    /// Called each time the reader reaches the last page.
+    var finished: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var urls: [URL] = []
@@ -524,7 +536,10 @@ struct RemoteReaderView: View {
         }
         .statusBarHidden()
         .task { await open() }
-        .onChange(of: page) { _, _ in scheduleSync() }
+        .onChange(of: page) { _, new in
+            scheduleSync()
+            if new == urls.count - 1 { finished() }
+        }
         .komgaAlert($errorMessage, onDismiss: { dismiss() })
     }
 
