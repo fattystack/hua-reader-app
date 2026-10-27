@@ -6,11 +6,11 @@ import SwiftData
 
 @Model
 final class ServerRecord {
-    var id: UUID
-    var name: String
-    var urlString: String
-    var username: String
-    var createdAt: Date
+    var id: UUID = UUID()
+    var name: String = ""
+    var urlString: String = ""
+    var username: String = ""
+    var createdAt: Date = Date.now
     /// "opds", "komga" or "kavita". The default keeps stores created before this field loadable.
     var kindRaw: String = "opds"
 

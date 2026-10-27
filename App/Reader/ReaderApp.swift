@@ -43,7 +43,11 @@ struct ReaderApp: App {
 
     private static func makeContainer() -> ModelContainer {
         do {
-            return try ModelContainer(for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self)
+            // The default configuration name is unchanged, so existing on-device stores keep opening.
+            return try ModelContainer(
+                for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self,
+                configurations: ModelConfiguration(cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none)
+            )
         } catch {
             do {
                 return try ModelContainer(

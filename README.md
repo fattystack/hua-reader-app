@@ -47,3 +47,15 @@ That command is meant to pass on Linux and on macOS.
 Swift Package Manager downloads are cached. A newer run on the same ref cancels the older one.
 
 Claude review is a separate workflow. The one-line change that lets the Cursor bot trigger it is in its own pull request. That workflow reviews pull requests and can merge them after approval. It does not build the app.
+
+## iCloud sync (needs a paid Apple Developer account)
+
+The models are CloudKit-compatible and the container is built with CloudKit only when `CloudSync.isAvailable` is true (`App/Reader/CloudSync.swift`), so the Settings toggle is disabled for now. To turn it on:
+
+1. Join the Apple Developer Program and use that team for the **Reader** target.
+2. In **Signing & Capabilities**, add **iCloud**, tick **CloudKit**, and add the container `iCloud.com.fattystack.reader`.
+3. Add **Background Modes** and tick **Remote notifications**.
+4. Set `CloudSync.isAvailable = true`.
+5. Run once from Xcode so the schema is created, then deploy the schema to Production in the CloudKit Dashboard before shipping.
+
+Synced: library records, categories, reading progress, bookmarks. Not synced: comic files (they stay on each device) and server passwords (Keychain).
