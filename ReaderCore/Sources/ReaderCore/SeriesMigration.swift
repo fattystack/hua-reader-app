@@ -37,4 +37,18 @@ public enum SeriesMigration {
         }
         return local.map { title in key(title).flatMap { byKey.removeValue(forKey: $0) } }
     }
+
+    /// The title each local chapter ends up with, and how many lined up with the target. A chapter already titled like its match
+    /// counts as matched; one whose match is taken by a separate `existing` record keeps its old title (no duplicates).
+    public static func retitle(local: [String], target: [String], existing: Set<String>) -> (titles: [String], matched: Int) {
+        var matched = 0
+        let titles = zip(local, match(local: local, target: target)).map { title, index -> String in
+            guard let index else { return title }
+            if target[index] == title { matched += 1; return title }
+            if existing.contains(target[index]) { return title }
+            matched += 1
+            return target[index]
+        }
+        return (titles, matched)
+    }
 }
