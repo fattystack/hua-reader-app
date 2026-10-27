@@ -58,6 +58,12 @@ enum UITestSeed {
                         comic.lastReadAt = days[slot].addingTimeInterval(slot == 0 ? 300 : 12 * 3600)
                     }
                     if arguments.contains("-UITestSeries"), index == 0 { comic.seriesName = "Ashen Tide" }
+                    if arguments.contains("-UITestMigrate"), index < 2 { // `-UITestMigrate`: two chapters of a server series, named like the Komga fixture's
+                        comic.seriesName = "Fixture Series (Scanlated)"
+                        comic.title = "Fixture Vol. \(index + 1) (Scan)"
+                        comic.lastPage = index == 0 ? sample.pages - 1 : 2
+                        comic.lastReadAt = now
+                    }
                     context.insert(comic)
                 }
             }
