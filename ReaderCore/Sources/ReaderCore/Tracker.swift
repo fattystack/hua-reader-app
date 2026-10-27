@@ -34,7 +34,7 @@ public enum TrackerError: Error, Equatable, Sendable {
     case decoding
 }
 
-/// Just what AniList needs today; MAL will reuse it later.
+/// The surface shared by the tracking services (AniList, MyAnimeList).
 public protocol Tracker: Sendable {
     func search(_ title: String) async throws -> [TrackerEntry]
     /// The logged-in user's entry for a series, with its metadata; nil when the series is not on their list.
