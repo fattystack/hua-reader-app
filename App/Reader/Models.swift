@@ -131,3 +131,56 @@ final class UpdateRecord {
         self.linkURL = chapter.link?.absoluteString
     }
 }
+
+/// A series kept on a server without downloading it. Streamed chapters also land here (inLibrary false) so History can list them.
+@Model
+final class SavedSeries {
+    var serverID: UUID?
+    /// The Komga series id, or the catalog feed address for OPDS and Kavita.
+    var seriesID: String = ""
+    var title: String = ""
+    var thumbnailURL: String?
+    var addedAt: Date = Date.now
+    var inLibrary: Bool = false
+    /// 1-based position of the last chapter opened in the server's list; 0 when unknown.
+    var lastChapter: Int = 0
+    var chapterCount: Int = 0
+    var lastChapterTitle: String?
+    var lastPage: Int = 0
+    var lastReadAt: Date?
+    var hiddenFromHistoryAt: Date?
+
+    init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
+        self.serverID = serverID
+        self.seriesID = seriesID
+        self.title = title
+        self.thumbnailURL = thumbnailURL
+        self.addedAt = .now
+    }
+
+    var progressText: String? { ChapterProgress.text(read: lastChapter, of: chapterCount) }
+
+    static func find(_ context: ModelContext, server: UUID, series: String) -> SavedSeries? {
+        let all = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.seriesID == series }))) ?? []
+        return all.first { $0.serverID == server }
+    }
+
+    /// Notes a chapter being read; skipped in incognito like every other reading record.
+    static func recordRead(
+        _ context: ModelContext, server: UUID, series: String, title: String, thumbnail: String?,
+        chapter: String, number: Int, count: Int, page: Int
+    ) {
+        guard Privacy.recordsProgress else { return }
+        let entry = find(context, server: server, series: series) ?? {
+            let new = SavedSeries(serverID: server, seriesID: series, title: title, thumbnailURL: thumbnail)
+            context.insert(new)
+            return new
+        }()
+        if number > 0 { entry.lastChapter = number }
+        if count > 0 { entry.chapterCount = count }
+        entry.lastChapterTitle = chapter
+        entry.lastPage = page
+        entry.lastReadAt = .now
+        try? context.save()
+    }
+}

@@ -51,6 +51,13 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension KomgaSeries {
+    /// A bare series, for reopening one from a saved record before the server answers.
+    public init(id: String, name: String, booksCount: Int) {
+        self.id = id
+        self.name = name
+        self.booksCount = booksCount
+    }
+
     /// Other series sharing a genre or an author with this one, most shared first, then by title; at most `limit`.
     /// Komga's API has no "related series" link, so overlap is the only signal.
     public func similar(in all: [KomgaSeries], limit: Int = 12) -> [KomgaSeries] {

@@ -21,19 +21,20 @@ final class SeriesExtrasTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
         XCTAssertTrue(app.staticTexts["Mystery"].exists)
         XCTAssertTrue(app.buttons["Share Fixture Series"].exists)
-        let add = app.buttons["Add all chapters to Library"]
+        let add = app.buttons["Add to Library"]
         XCTAssertTrue(add.exists)
         snap("60-series-extras")
 
-        // Adding every chapter queues the downloads; the button then reads In Library.
+        // The heart saves the series only; downloads stay a separate action.
         add.tap()
-        XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Download Fixture Volume 1"].exists)
         snap("61-series-in-library")
     }
 
     func testSeriesWithoutMetadataHidesExtras() {
         openSeries("Another Series")
-        XCTAssertTrue(app.buttons["Add all chapters to Library"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Mika Sato"].exists)
         XCTAssertFalse(app.staticTexts["Mystery"].exists)
     }

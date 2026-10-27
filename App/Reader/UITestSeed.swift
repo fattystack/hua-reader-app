@@ -40,6 +40,7 @@ enum UITestSeed {
         try? context.delete(model: ComicRecord.self)
         try? context.delete(model: CategoryRecord.self)
         try? context.delete(model: UpdateRecord.self)
+        try? context.delete(model: SavedSeries.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
         for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey] {
             UserDefaults.standard.removeObject(forKey: key)

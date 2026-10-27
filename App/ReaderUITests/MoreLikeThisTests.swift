@@ -30,7 +30,7 @@ final class MoreLikeThisTests: ReaderUITestCase {
 
     func testShelfHiddenWithoutMatches() {
         openSeries("Another Series")
-        XCTAssertTrue(app.buttons["Add all chapters to Library"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["More Like This"].waitForExistence(timeout: 2))
     }
 

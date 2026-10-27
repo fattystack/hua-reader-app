@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(ImportController.self) private var importer
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
@@ -49,6 +50,13 @@ struct LibraryView: View {
         ).compactMap { byID[$0.id] }.filter { status == nil || ReadingStatus($0) == status }
     }
 
+    /// Saved series have no category, status or source, so any filter hides them; the search box still applies.
+    private var visibleSaved: [SavedSeries] {
+        guard filter == .all, status == nil, !unreadOnly, sourceRaw.isEmpty else { return [] }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? savedSeries : savedSeries.filter { $0.title.localizedCaseInsensitiveContains(term) }
+    }
+
     private var resolvedFilter: CategoryFilter {
         if case .category(let id) = filter, !categories.contains(where: { $0.id.uuidString == id }) {
             return .all
@@ -70,7 +78,7 @@ struct LibraryView: View {
         let visible = visible
         return NavigationStack {
             Group {
-                if comics.isEmpty {
+                if comics.isEmpty && savedSeries.isEmpty {
                     emptyLibrary
                 } else {
                     content(visible)
@@ -83,6 +91,8 @@ struct LibraryView: View {
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
             }
+            .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
+            .komgaDestinations()
             .confirmationDialog(
                 "Delete from library?",
                 isPresented: Binding(
@@ -137,7 +147,30 @@ struct LibraryView: View {
     private func content(_ visible: [ComicRecord]) -> some View {
         ScrollView {
             statusChips.padding(.bottom, 12)
-            if visible.isEmpty {
+            let saved = visibleSaved
+            if !saved.isEmpty {
+                Text("Saved Series").font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+                LazyVStack(spacing: 0) {
+                    ForEach(saved) { series in
+                        SavedSeriesRow(series: series, subtitle: series.progressText ?? "Saved")
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
+                                    series.inLibrary = false
+                                    try? modelContext.save()
+                                }
+                            }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                if !visible.isEmpty {
+                    Text("Downloaded").font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+                }
+            }
+            if visible.isEmpty && !(comics.isEmpty && !saved.isEmpty) {
                 Group {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView(

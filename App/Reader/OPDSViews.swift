@@ -13,6 +13,8 @@ struct OPDSBook: Hashable {
     var entry: OPDSEntry
     /// The title of the feed the entry was listed in.
     var series: String
+    /// The catalog page that lists the entry; lets a streamed chapter reopen its series from History.
+    var feed: URL?
 }
 
 struct OPDSFeedView: View {
@@ -114,7 +116,7 @@ struct OPDSFeedView: View {
                 Label(entry.title, systemImage: "folder")
             }
         } else {
-            NavigationLink(value: OPDSBook(source: location.source, entry: entry, series: location.title)) {
+            NavigationLink(value: OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url)) {
                 HStack(spacing: 12) {
                     OPDSThumbnail(url: entry.thumbnail, source: location.source)
                         .frame(width: 44, height: 64)
@@ -246,6 +248,7 @@ struct OPDSBookView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
+    @Query private var servers: [ServerRecord]
     @State private var opening = false
     @State private var reading: KavitaReading?
     @State private var errorMessage: String?
@@ -344,7 +347,8 @@ struct OPDSBookView: View {
                 save: { try await item.session.save(item.ids, index: $0, count: item.stream.count) },
                 finished: { [tracking = trackingController, title = book.entry.title, series = book.series] in
                     Task { await tracking.recordFinished(title: title, series: series) }
-                }
+                },
+                visit: { page in recordVisit(item, page: page) }
             )
         }
         .alert(
@@ -355,6 +359,15 @@ struct OPDSBookView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    // shortcut: no chapter number for Kavita, the entry doesn't know its place in the feed; History shows the chapter title instead.
+    private func recordVisit(_ item: KavitaReading, page: Int) {
+        guard let feed = book.feed, let server = servers.first(where: { $0.id == book.source.id }) else { return }
+        SavedSeries.recordRead(
+            modelContext, server: server.id, series: server.stored(feed), title: book.series,
+            thumbnail: book.entry.thumbnail.map(server.stored), chapter: book.entry.title, number: 0, count: 0, page: page
+        )
     }
 
     /// Opens at the page the server has saved and reports page turns back to it.

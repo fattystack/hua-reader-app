@@ -4,23 +4,42 @@ import SwiftUI
 
 struct HistoryView: View {
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
+    @Query private var savedSeries: [SavedSeries]
     @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
     @State private var confirmClear = false
 
-    private var recent: [ComicRecord] {
+    /// A local comic or a streamed series, merged into one list.
+    private struct Entry: Identifiable {
+        let item: ReaderCore.LibraryItem
+        var comic: ComicRecord?
+        var series: SavedSeries?
+        var id: String { item.id }
+    }
+
+    private var recent: [Entry] {
         let visible = comics.filter { comic in
             guard let hidden = comic.hiddenFromHistoryAt else { return true }
             return (comic.lastReadAt ?? .distantPast) > hidden
         }
-        let byID = Dictionary(uniqueKeysWithValues: visible.map { ($0.id.uuidString, $0) })
-        return LibraryOrganizer.recentlyRead(visible.map { $0.libraryItem() }).compactMap { byID[$0.id] }
+        let streamed = savedSeries.filter { series in
+            guard let read = series.lastReadAt else { return false }
+            return read > (series.hiddenFromHistoryAt ?? .distantPast)
+        }
+        var byID: [String: Entry] = [:]
+        for comic in visible { byID[comic.id.uuidString] = Entry(item: comic.libraryItem(), comic: comic) }
+        for series in streamed {
+            let id = "series:\(series.serverID?.uuidString ?? ""):\(series.seriesID)"
+            let item = ReaderCore.LibraryItem(id: id, title: series.title, addedAt: series.addedAt, lastReadAt: series.lastReadAt, categoryID: nil)
+            byID[id] = Entry(item: item, series: series)
+        }
+        return LibraryOrganizer.recentlyRead(byID.values.map(\.item)).compactMap { byID[$0.id] }
     }
 
     /// Everything after the Continue Reading card, grouped by day.
-    private func groups(_ recent: [ComicRecord]) -> [(day: Date, comics: [ComicRecord])] {
-        let byID = Dictionary(uniqueKeysWithValues: recent.map { ($0.id.uuidString, $0) })
-        return LibraryOrganizer.groupedByDay(recent.dropFirst().map { $0.libraryItem() }).map { group in
+    private func groups(_ rest: [Entry]) -> [(day: Date, entries: [Entry])] {
+        let byID = Dictionary(rest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return LibraryOrganizer.groupedByDay(rest.map(\.item)).map { group in
             (group.day, group.items.compactMap { byID[$0.id] })
         }
     }
@@ -37,26 +56,41 @@ struct HistoryView: View {
         NavigationStack {
             Group {
                 if let latest = recent.first {
+                    // The card resumes a local comic; a streamed series has no pages here, so it stays a row.
+                    let card = latest.comic
                     List {
-                        Section {
-                            ContinueCard(comic: latest) { openID = latest.id }
+                        if let card {
+                            Section {
+                                ContinueCard(comic: card) { openID = card.id }
+                            }
                         }
-                        ForEach(groups(recent), id: \.day) { group in
+                        ForEach(groups(card == nil ? recent : Array(recent.dropFirst())), id: \.day) { group in
                             Section(title(for: group.day)) {
-                                ForEach(group.comics) { comic in
-                                    Button {
-                                        openID = comic.id
-                                    } label: {
-                                        HistoryRow(comic: comic)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
-                                    .accessibilityHint("Resumes reading")
-                                    .swipeActions {
-                                        Button("Remove", role: .destructive) {
-                                            comic.hiddenFromHistoryAt = .now
-                                            try? modelContext.save()
+                                ForEach(group.entries) { entry in
+                                    if let comic = entry.comic {
+                                        Button {
+                                            openID = comic.id
+                                        } label: {
+                                            HistoryRow(comic: comic)
                                         }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
+                                        .accessibilityHint("Resumes reading")
+                                        .swipeActions {
+                                            Button("Remove", role: .destructive) {
+                                                comic.hiddenFromHistoryAt = .now
+                                                try? modelContext.save()
+                                            }
+                                        }
+                                    } else if let series = entry.series {
+                                        SavedSeriesRow(series: series, subtitle: series.historyText)
+                                            .accessibilityHint("Opens the series")
+                                            .swipeActions {
+                                                Button("Remove", role: .destructive) {
+                                                    series.hiddenFromHistoryAt = .now
+                                                    try? modelContext.save()
+                                                }
+                                            }
                                     }
                                 }
                             }
@@ -83,13 +117,23 @@ struct HistoryView: View {
             .confirmationDialog("Clear reading history?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Clear History", role: .destructive) {
                     for comic in comics { comic.hiddenFromHistoryAt = .now }
+                    for series in savedSeries { series.hiddenFromHistoryAt = .now }
                     try? modelContext.save()
                 }
             } message: {
-                Text("Comics stay in your library.")
+                Text("Comics and saved series stay in your library.")
             }
             .modifier(ReaderCover(comicID: $openID))
+            .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
+            .komgaDestinations()
         }
+    }
+}
+
+private extension SavedSeries {
+    /// "Chapter 12 · Ch. 12 of 48 · Page 3".
+    var historyText: String {
+        [lastChapterTitle, progressText, "Page \(lastPage + 1)"].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
