@@ -32,7 +32,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
 
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fixture Repo")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.label.hasSuffix("3 sources"), row.label)
+        XCTAssertTrue(row.label.hasSuffix("2 sources"), "18+ source not counted by default: \(row.label)")
         snap("92-external-list")
 
         row.tap()

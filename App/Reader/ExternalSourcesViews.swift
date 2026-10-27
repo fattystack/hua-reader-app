@@ -49,7 +49,7 @@ struct ExternalSourcesView: View {
                             HStack {
                                 Text(repo.name)
                                 Spacer()
-                                Text(ExternalSources.count(repo.sourceCount, "source")).foregroundStyle(.secondary)
+                                Text(ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source")).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -292,7 +292,7 @@ struct ExternalRepoDetailView: View {
     }
 
     private var subtitle: String {
-        let count = loaded?.sourceCount(includeNSFW: showAdult) ?? repo.sourceCount
+        let count = loaded?.sourceCount(includeNSFW: showAdult) ?? repo.sourceCount(showAdult: showAdult)
         let day = repo.lastRefreshedAt.map { Calendar.current.isDateInToday($0) ? "today" : $0.formatted(date: .abbreviated, time: .omitted) }
         return [ExternalSources.count(count, "source"), day.map { "Refreshed \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }

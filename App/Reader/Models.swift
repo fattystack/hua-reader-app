@@ -195,6 +195,7 @@ final class ExternalRepoRecord {
     var addedAt: Date = Date.now
     var lastRefreshedAt: Date?
     var sourceCount: Int = 0
+    var adultSourceCount: Int = 0
 
     init(repo: ExternalRepo) {
         url = repo.url.absoluteString
@@ -214,6 +215,9 @@ final class ExternalRepoRecord {
         website = repo.website
         fingerprint = repo.fingerprint
         sourceCount = repo.sourceCount(includeNSFW: true)
+        adultSourceCount = sourceCount - repo.sourceCount(includeNSFW: false)
         lastRefreshedAt = .now
     }
+
+    func sourceCount(showAdult: Bool) -> Int { showAdult ? sourceCount : sourceCount - adultSourceCount }
 }
