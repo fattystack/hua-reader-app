@@ -6,6 +6,7 @@ final class BookmarkTests: ReaderUITestCase {
         let card = comicCard("Sample Manga")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
         let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Page '")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

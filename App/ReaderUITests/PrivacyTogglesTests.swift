@@ -20,6 +20,7 @@ final class PrivacyTogglesTests: ReaderUITestCase {
         let card = comicCard("Sample Manga")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        tapRead()
         let start = page(4, of: 8)
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.swipeRight() // right-to-left book: swipe right is the next page
