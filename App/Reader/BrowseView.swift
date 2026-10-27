@@ -14,35 +14,13 @@ struct BrowseView: View {
     @State private var query = ""
     @State private var results: [SearchGroup<BrowseHit>]?
     @State private var searching = false
+    @State private var migrating = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if let results {
-                    ForEach(results, id: \.id) { searchSection($0) }
-                } else {
-                    deviceSection
-                    if !downloadedOnly {
-                        serversSection
-                        addSection
-                    }
-                }
-            }
-            .overlay {
-                if searching {
-                    ProgressView()
-                } else if let results, results.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
+            Group { if migrating && !downloadedOnly { MigrateView(migrating: $migrating) } else { sourcesList } }
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all sources")
-            .onSubmit(of: .search) { Task { await search() } }
-            .onChange(of: query) { // Editing or clearing drops stale results; the in-flight answer is ignored below.
-                results = nil
-                searching = false
-            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
@@ -65,6 +43,34 @@ struct BrowseView: View {
             .sheet(isPresented: $showAddServer) { AddServerView() }
             .sheet(isPresented: $showPaywall) { PaywallView() }
         }
+    }
+
+    private var sourcesList: some View {
+            List {
+                if !downloadedOnly { BrowseModePicker(migrating: $migrating) } // Migrate needs servers.
+                if let results {
+                    ForEach(results, id: \.id) { searchSection($0) }
+                } else {
+                    deviceSection
+                    if !downloadedOnly {
+                        serversSection
+                        addSection
+                    }
+                }
+            }
+            .overlay {
+                if searching {
+                    ProgressView()
+                } else if let results, results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all sources")
+            .onSubmit(of: .search) { Task { await search() } }
+            .onChange(of: query) { // Editing or clearing drops stale results; the in-flight answer is ignored below.
+                results = nil
+                searching = false
+            }
     }
 
     private var deviceSection: some View {
