@@ -78,6 +78,7 @@ private struct MigrateTargetView: View {
     @State private var chosen: BrowseHit?
     @State private var working = false
     @State private var message: String?
+    @State private var succeeded = false
 
     var body: some View {
         List {
@@ -128,7 +129,7 @@ private struct MigrateTargetView: View {
             Text("Chapters are matched by chapter or volume number and keep their reading progress.")
         }
         .alert("Migration", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { if message?.hasPrefix("Moved") == true { dismiss() } }
+            Button("OK") { if succeeded { dismiss() } }
         } message: {
             Text(message ?? "")
         }
@@ -139,7 +140,8 @@ private struct MigrateTargetView: View {
         defer { working = false }
         let mine = comics.filter { $0.seriesName == seriesName }.sorted { naturalCompare($0.title, $1.title) < 0 }
         let titles: [String]
-        do { titles = try await Self.chapterTitles(hit) } catch {
+        // Stems, as the importer names downloads, so the target series sees these chapters as downloaded.
+        do { titles = try await Self.chapterTitles(hit).map(DownloadItem.stem(of:)) } catch {
             message = "Couldn\u{2019}t load the chapters of \(hit.title) (\(error.localizedDescription)). \(seriesName) was kept as it is."
             return
         }
@@ -163,6 +165,7 @@ private struct MigrateTargetView: View {
             message = "Couldn\u{2019}t save the migration (\(error.localizedDescription)). \(seriesName) was kept as it is."
             return
         }
+        succeeded = true
         message = "Moved \(seriesName) to \(hit.title). \(matched) of \(mine.count) chapters matched; reading progress and library entries were kept."
     }
 

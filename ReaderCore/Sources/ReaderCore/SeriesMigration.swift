@@ -15,11 +15,11 @@ public enum SeriesMigration {
     public enum Unit: Sendable { case volume, chapter }
 
     /// The number a title counts by: the one after "Ch."/"Chapter"/"#" (so "Ch. 5 Part 2" is chapter 5), else after
-    /// "Vol."/"Volume", else the last number. Bare numbers count as chapters. Bracketed tags such as "(2019)" are ignored.
+    /// "Vol."/"Volume"/"v", else the last number. Bare numbers count as chapters. Bracketed tags such as "(2019)" are ignored.
     public static func chapterKey(_ title: String) -> (unit: Unit, number: Double)? {
         let clean = title.replacingOccurrences(of: brackets, with: "", options: .regularExpression)
         let number = #"\.?\s*(\d+(?:\.\d+)?)"#
-        for (unit, label) in [(Unit.chapter, #"(?i)\b(?:ch(?:apter)?|ep(?:isode)?)"#), (.chapter, "#"), (.volume, #"(?i)\b(?:vol(?:ume)?|tome)"#)] {
+        for (unit, label) in [(Unit.chapter, #"(?i)\b(?:ch(?:apter)?|ep(?:isode)?)"#), (.chapter, "#"), (.volume, #"(?i)\b(?:vol(?:ume)?|tome|v)"#)] {
             if let range = clean.range(of: label + number, options: .regularExpression),
                let digits = clean[range].firstMatch(of: /\d+(?:\.\d+)?/), let value = Double(digits.output) {
                 return (unit, value)

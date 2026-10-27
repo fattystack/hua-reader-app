@@ -13,6 +13,7 @@ final class SeriesMigrationTests: XCTestCase {
         XCTAssertEqual(SeriesMigration.chapterKey("Fixture Volume 1 (2019)")?.unit, .volume)
         XCTAssertEqual(SeriesMigration.chapterKey("Fixture Volume 1 (2019)")?.number, 1)
         XCTAssertEqual(SeriesMigration.chapterKey("Ashen #12")?.number, 12)
+        XCTAssertEqual(SeriesMigration.chapterKey("Ashen Tide v01")?.unit, .volume)
         XCTAssertEqual(SeriesMigration.chapterKey("012")?.unit, .chapter)
         XCTAssertNil(SeriesMigration.chapterKey("Prologue"))
     }
@@ -28,5 +29,12 @@ final class SeriesMigrationTests: XCTestCase {
             target: ["Volume 2", "Volume 1", "Volume 3"]
         )
         XCTAssertEqual(result, [1, 0, nil, nil, nil])
+    }
+
+    func testMatchesStemmedTargetTitles() {
+        // MigrateView matches against download stems ("Vol. 1: Arrival" is saved as "Vol. 1- Arrival").
+        let target = ["Vol. 1: Arrival", "Vol. 2/Return"].map(DownloadItem.stem(of:))
+        XCTAssertEqual(target, ["Vol. 1- Arrival", "Vol. 2-Return"])
+        XCTAssertEqual(SeriesMigration.match(local: ["Ashen Tide v02", "Ashen Tide Vol 1"], target: target), [1, 0])
     }
 }
