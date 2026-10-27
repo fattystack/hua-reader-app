@@ -87,7 +87,11 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
             let term = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "search" }?.value?.lowercased()
             return (json, page([
                 ("Fixture Series", 2, "s1"), ("Another Series", 1, "s2"),
-            ].filter { term == nil || $0.0.lowercased().contains(term!) }.map { #"{"id":"\#($0.2)","name":"\#($0.0)","booksCount":\#($0.1)}"# }))
+            ].filter { term == nil || $0.0.lowercased().contains(term!) }.map {
+                let extras = $0.2 == "s1"
+                    ? #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"# : ""
+                return #"{"id":"\#($0.2)","name":"\#($0.0)","booksCount":\#($0.1)\#(extras)}"#
+            }))
         } else if kind == "series", last == "books" {
             komgaLock.lock()
             defer { komgaLock.unlock() }

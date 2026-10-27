@@ -202,6 +202,8 @@ private struct KomgaBooksView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 hero
+                actionRow
+                genreChips
                 HStack {
                     Text("\(books.count) \(books.count == 1 ? "Chapter" : "Chapters")")
                         .font(.title3.bold())
@@ -308,7 +310,11 @@ private struct KomgaBooksView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(route.series.title).font(.title2.bold())
-                Text(route.server.title).font(.subheadline).foregroundStyle(.secondary)
+                if let author = route.series.authorText {
+                    Text(author).font(.body).foregroundStyle(.secondary)
+                }
+                Text([route.series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -316,6 +322,74 @@ private struct KomgaBooksView: View {
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Chapters that are neither downloaded nor downloading.
+    private var missingBooks: [KomgaBook] {
+        let library = Set(seriesComics.keys)
+        return books.filter {
+            let item = route.server.api.file(book: $0.id).flatMap { downloads.item($0) }
+            return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: $0.title), library: library) == .notDownloaded
+        }
+    }
+
+    private var actionRow: some View {
+        let missing = missingBooks
+        let inLibrary = loaded && !books.isEmpty && missing.isEmpty
+        return HStack(spacing: 0) {
+            actionButton(inLibrary ? "In Library" : "Add to Library", inLibrary ? "heart.fill" : "heart", highlighted: inLibrary) {
+                downloads.add(missing, series: route.series.title, api: route.server.api, source: route.server.source,
+                              importer: importer, context: modelContext)
+            }
+            .disabled(books.isEmpty || inLibrary)
+            .accessibilityLabel(inLibrary ? "In Library" : "Add all chapters to Library")
+            .accessibilityHint(inLibrary ? "" : "Downloads every chapter")
+            // shortcut: "In Library" means every chapter is downloaded; follow-per-series for Chapter Alerts doesn't exist (all server series are followed).
+            Group {
+                if let url = route.server.api.seriesPage(route.series.id) {
+                    ShareLink(item: url, subject: Text(route.series.title)) { actionLabel("Share", "square.and.arrow.up") }
+                } else {
+                    ShareLink(item: route.series.title) { actionLabel("Share", "square.and.arrow.up") }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Share \(route.series.title)")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+    }
+
+    private func actionButton(_ title: String, _ symbol: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { actionLabel(title, symbol, highlighted: highlighted) }
+            .frame(maxWidth: .infinity)
+    }
+
+    private func actionLabel(_ title: String, _ symbol: String, highlighted: Bool = false) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.title3).frame(height: 28)
+            Text(title).font(.caption.weight(.medium))
+        }
+        .foregroundStyle(highlighted ? Color.accentColor : .secondary)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var genreChips: some View {
+        let chips = route.series.genreChips
+        if !chips.isEmpty {
+            ChipFlow(spacing: 8) {
+                ForEach(chips, id: \.self) { chip in
+                    Text(chip).font(.footnote)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color(.secondarySystemFill), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Genres: " + chips.joined(separator: ", "))
+        }
     }
 
     private func load() async {
@@ -484,6 +558,43 @@ private extension View {
             Button("OK") { message.wrappedValue = nil; onDismiss() }
         } message: {
             Text(message.wrappedValue ?? "")
+        }
+    }
+}
+
+/// Lays children out left to right and wraps to a new line when a row is full.
+private struct ChipFlow: Layout {
+    var spacing: CGFloat
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [[Subviews.Element]] {
+        var rows: [[Subviews.Element]] = [[]]
+        var x: CGFloat = 0
+        for view in subviews {
+            let w = view.sizeThatFits(.unspecified).width
+            if x > 0, x + w > width { rows.append([]); x = 0 }
+            rows[rows.count - 1].append(view)
+            x += w + spacing
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(subviews, width: proposal.width ?? .infinity)
+        let heights = rows.map { $0.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0 }
+        return CGSize(width: proposal.width ?? 0, height: heights.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            var x = bounds.minX
+            let height = row.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+            for view in row {
+                let size = view.sizeThatFits(.unspecified)
+                view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += height + spacing
         }
     }
 }
