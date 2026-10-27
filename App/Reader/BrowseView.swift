@@ -7,6 +7,7 @@ struct BrowseView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Environment(ProStore.self) private var pro
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var showAddServer = false
     @State private var showPaywall = false
     @State private var path = NavigationPath()
@@ -21,8 +22,10 @@ struct BrowseView: View {
                     ForEach(results, id: \.id) { searchSection($0) }
                 } else {
                     deviceSection
-                    serversSection
-                    addSection
+                    if !downloadedOnly {
+                        serversSection
+                        addSection
+                    }
                 }
             }
             .overlay {
@@ -143,7 +146,7 @@ struct BrowseView: View {
         guard !term.isEmpty else { return }
         searching = true
         results = []
-        let found = await BrowseSearch.run(term, in: servers.compactMap(BrowseSource.init))
+        let found = await BrowseSearch.run(term, in: downloadedOnly ? [] : servers.compactMap(BrowseSource.init))
         // A newer query or a cleared field wins over a slow answer.
         guard term == query.trimmingCharacters(in: .whitespaces) else { return }
         results = found

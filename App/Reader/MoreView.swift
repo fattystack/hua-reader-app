@@ -2,9 +2,26 @@ import ReaderCore
 import SwiftUI
 
 struct MoreView: View {
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
+    @AppStorage(Privacy.incognitoKey) private var incognito = false
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Toggle(isOn: $downloadedOnly) {
+                        Label { Text("Downloaded only") } icon: { IconTile(systemName: "arrow.down", color: .black) }
+                    }
+                } footer: {
+                    Text("Hides servers and skips update checks.")
+                }
+                Section {
+                    Toggle(isOn: $incognito) {
+                        Label { Text("Incognito mode") } icon: { IconTile(systemName: "eye.slash", color: Theme.indigo) }
+                    }
+                } footer: {
+                    Text("Pauses reading history and progress.")
+                }
                 Section {
                     NavigationLink {
                         SettingsView()

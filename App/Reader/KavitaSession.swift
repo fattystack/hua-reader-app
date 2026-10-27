@@ -22,6 +22,7 @@ struct KavitaSession: Sendable {
     }
 
     func save(_ ids: KavitaIDs, index: Int, count: Int) async throws {
+        guard Privacy.recordsProgress else { return } // incognito
         var request = URLRequest(url: api.saveProgress)
         request.httpMethod = "POST"
         request.httpBody = KavitaAPI.progressBody(ids, index: index, count: count)

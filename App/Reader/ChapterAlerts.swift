@@ -57,6 +57,7 @@ enum ChapterAlerts {
     /// Fetches every server, diffs against the saved watch and (optionally) posts a notification per new chapter.
     @MainActor
     static func refresh(container: ModelContainer, notify: Bool) async -> (tracked: Int, new: [WatchedChapter]) {
+        guard !Privacy.offlineOnly else { return (0, []) } // downloaded only: no network
         let servers = (try? container.mainContext.fetch(FetchDescriptor<ServerRecord>())) ?? []
         let targets = servers.map { Target(id: $0.id, kind: $0.kind, urlString: $0.urlString, source: $0.source) }
         var fetched: [WatchedChapter] = []
