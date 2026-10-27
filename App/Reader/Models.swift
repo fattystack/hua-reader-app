@@ -5,11 +5,12 @@ import SwiftUI
 
 @Model
 final class CategoryRecord {
-    var id: UUID
-    var name: String
-    var createdAt: Date
+    var id: UUID = UUID()
+    var name: String = ""
+    var createdAt: Date = Date.now
+    /// Optional because CloudKit requires optional relationships.
     @Relationship(deleteRule: .nullify, inverse: \ComicRecord.category)
-    var comics: [ComicRecord]
+    var comics: [ComicRecord]? = []
 
     init(name: String) {
         self.id = UUID()
@@ -21,17 +22,17 @@ final class CategoryRecord {
 
 @Model
 final class ComicRecord {
-    var id: UUID
-    var title: String
-    var pageCount: Int
-    var coverFileName: String
-    var sourceRaw: String
-    var addedAt: Date
+    var id: UUID = UUID()
+    var title: String = ""
+    var pageCount: Int = 0
+    var coverFileName: String = ""
+    var sourceRaw: String = ""
+    var addedAt: Date = Date.now
     var lastReadAt: Date?
-    var lastPage: Int
+    var lastPage: Int = 0
     /// History hides a comic without touching its reading progress; reading it again (newer lastReadAt) brings it back.
     var hiddenFromHistoryAt: Date?
-    var modeRaw: String
+    var modeRaw: String = ""
     var category: CategoryRecord?
     /// The OPDS feed title at download time; nil for files imported by hand.
     var seriesName: String?
@@ -109,12 +110,12 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 /// A new chapter found by the background or pull-to-refresh check; listed in the Updates tab.
 @Model
 final class UpdateRecord {
-    var key: String
+    var key: String = ""
     var serverID: UUID?
-    var serverName: String
-    var seriesTitle: String
-    var chapterTitle: String
-    var foundAt: Date
+    var serverName: String = ""
+    var seriesTitle: String = ""
+    var chapterTitle: String = ""
+    var foundAt: Date = Date.now
     var thumbnailURL: String?
     /// The OPDS sub-catalog that lists the chapter; nil for Komga, which opens at its server.
     var linkURL: String?

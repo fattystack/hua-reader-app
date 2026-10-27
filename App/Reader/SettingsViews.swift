@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
+    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
 
     @Environment(WatchedFolderController.self) private var watched
     @Environment(ImportController.self) private var importer
@@ -59,6 +60,20 @@ struct SettingsView: View {
                         Task { chapterAlerts = await ChapterAlerts.enable() }
                     }
                 ))
+            }
+
+            Section {
+                Toggle("iCloud Sync (Pro)", isOn: Binding(
+                    get: { iCloudSync && CloudSync.isAvailable },
+                    set: { on in
+                        if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
+                    }
+                ))
+                .disabled(!CloudSync.isAvailable)
+            } footer: {
+                Text(CloudSync.isAvailable
+                    ? "Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader."
+                    : "Available in a future update.")
             }
 
             Section {
