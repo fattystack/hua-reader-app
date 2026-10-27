@@ -51,7 +51,7 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("A backup saves your library list, saved series, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
+            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
         }
         .fileExporter(
             isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
@@ -102,6 +102,9 @@ struct BackupSection: View {
                             addedAt: series.addedAt, inLibrary: true, lastChapter: series.lastChapter, chapterCount: series.chapterCount
                         )
                     }
+                },
+                externalRepos: try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map {
+                    BackupExternalRepo(url: $0.url, name: $0.name, website: $0.website, fingerprint: $0.fingerprint, addedAt: $0.addedAt)
                 }
             )
             let covers = Dictionary(uniqueKeysWithValues: comics.compactMap { comic in
@@ -204,6 +207,8 @@ struct BackupSection: View {
             record.chapterCount = item.chapterCount
             context.insert(record)
         }
+        let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
+        for item in backup.externalRepos ?? [] where !known.contains(item.url) { context.insert(ExternalRepoRecord(backup: item)) }
         try context.save()
         let defaults = UserDefaults.standard
         if defaults.object(forKey: "appearance") == nil, let value = backup.settings.appearance { defaults.set(value, forKey: "appearance") }

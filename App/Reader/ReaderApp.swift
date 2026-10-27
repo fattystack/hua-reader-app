@@ -18,6 +18,7 @@ struct ReaderApp: App {
         #if DEBUG
         UITestSeed.applyIfRequested(to: container)
         OPDSFixture.applyIfRequested(to: container)
+        ExternalRepoFixture.applyIfRequested(to: container)
         ChapterAlertsDebug.seedUpdatesIfRequested(container: container)
         #endif
     }
@@ -45,7 +46,7 @@ struct ReaderApp: App {
         do {
             // The default configuration name is unchanged, so existing on-device stores keep opening.
             return try ModelContainer(
-                for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self,
+                for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self,
                 configurations: ModelConfiguration(cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none)
             )
         } catch {
@@ -56,6 +57,7 @@ struct ReaderApp: App {
                     ServerRecord.self,
                     UpdateRecord.self,
                     SavedSeries.self,
+                    ExternalRepoRecord.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
             } catch {

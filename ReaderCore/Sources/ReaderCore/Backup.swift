@@ -72,12 +72,14 @@ public struct Backup: Codable, Equatable, Sendable {
     public var settings: BackupSettings
     /// Optional so backups written before saved series existed still decode.
     public var savedSeries: [BackupSavedSeries]?
+    public var externalRepos: [BackupExternalRepo]?
 
     public init(
         version: Int = Backup.currentVersion, createdAt: Date = .now,
         categories: [BackupCategory], comics: [BackupComic], settings: BackupSettings,
-        savedSeries: [BackupSavedSeries]? = nil
+        savedSeries: [BackupSavedSeries]? = nil, externalRepos: [BackupExternalRepo]? = nil
     ) {
+        self.externalRepos = externalRepos
         self.savedSeries = savedSeries
         self.version = version
         self.createdAt = createdAt
@@ -118,6 +120,9 @@ public struct Backup: Codable, Equatable, Sendable {
             + categories.flatMap { [$0.id, $0.name] }
             + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
+        guard (externalRepos ?? []).count <= Self.maxCategories,
+              (externalRepos ?? []).allSatisfy({ [$0.url, $0.name, $0.website, $0.fingerprint].allSatisfy { $0.count <= Self.maxTextLength } })
+        else { throw BackupError.invalid }
         for i in (savedSeries ?? []).indices {
             let item = savedSeries![i]
             guard let id = Self.canonicalID(item.serverID), item.title.count <= Self.maxTextLength,

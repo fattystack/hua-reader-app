@@ -34,6 +34,11 @@ struct MoreView: View {
                         Label { Text("Tracking") } icon: { IconTile(systemName: "chart.line.uptrend.xyaxis", color: .blue) }
                     }
                     NavigationLink {
+                        ExternalSourcesView()
+                    } label: {
+                        Label { Text("External Sources") } icon: { IconTile(systemName: "globe", color: .orange) }
+                    }
+                    NavigationLink {
                         StatisticsView()
                     } label: {
                         Label { Text("Statistics") } icon: { IconTile(systemName: "chart.bar.fill", color: .green) }
