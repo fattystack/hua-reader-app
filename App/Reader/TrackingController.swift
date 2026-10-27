@@ -24,6 +24,7 @@ final class TrackingController {
     private static let tokenKey = UUID(uuidString: "A71157A7-0000-4000-8000-000000000001")!
     private static let expiryKey = "anilist.tokenExpiry"
     private static let linksKey = "anilist.links"
+    private static let pendingKey = "anilist.pending"
 
     private(set) var token: String?
     private let defaults: UserDefaults
@@ -40,6 +41,11 @@ final class TrackingController {
         didSet { defaults.set(try? JSONEncoder().encode(links), forKey: Self.linksKey) }
     }
 
+    /// Finished chapters that failed to sync, highest per series, retried on sign-in, foreground and the next push.
+    private(set) var pending: [String: Int] {
+        didSet { defaults.set(try? JSONEncoder().encode(pending), forKey: Self.pendingKey) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         var defaults = defaults
         #if DEBUG
@@ -51,6 +57,7 @@ final class TrackingController {
         #endif
         self.defaults = defaults
         links = (try? JSONDecoder().decode([String: TrackerLink].self, from: defaults.data(forKey: Self.linksKey) ?? Data())) ?? [:]
+        pending = (try? JSONDecoder().decode([String: Int].self, from: defaults.data(forKey: Self.pendingKey) ?? Data())) ?? [:]
         let expiry = defaults.object(forKey: Self.expiryKey) as? Date
         if expiry.map({ $0 > .now }) ?? true { token = Keychain.password(for: Self.tokenKey) }
         #if DEBUG
@@ -68,6 +75,7 @@ final class TrackingController {
         Keychain.setPassword(parsed.token, for: Self.tokenKey)
         defaults.set(Date.now.addingTimeInterval(parsed.expiresIn), forKey: Self.expiryKey)
         token = parsed.token
+        Task { await retryPending() }
         return true
     }
 
@@ -84,23 +92,35 @@ final class TrackingController {
         links[series] = entry.map { TrackerLink(id: $0.id, title: $0.title, coverURL: $0.coverURL, totalChapters: $0.totalChapters) }
     }
 
-    /// Pushes a finished chapter to AniList when the series is linked and the chapter is ahead of the remote progress.
+    /// Queues a finished chapter for AniList when the series is linked, then pushes the queue.
     /// Nothing is sent while incognito or when the title carries no chapter number.
     func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
-        guard Privacy.recordsProgress, let link = links[series], let tracker = tracker ?? client,
+        guard Privacy.recordsProgress, let link = links[series], tracker ?? client != nil,
               let key = SeriesMigration.chapterKey(title), key.unit == .chapter,
               let chapter = Int(exactly: key.number.rounded(.down)), chapter < 100_000,
               // A bare number such as "Mob Psycho 100" past the known chapter count is a title, not progress.
               link.totalChapters.map({ chapter <= $0 }) ?? true else { return }
-        let id = link.id
-        do {
-            let remote = try await tracker.entry(id: id)
-            guard let change = TrackerSync.change(remote: remote, chapter: chapter) else { return }
-            _ = try await tracker.update(id: id, chaptersRead: change.progress, status: change.status, score: nil)
-        } catch TrackerError.unauthorized {
-            signOut()
-        } catch {
-            // shortcut: failed syncs (offline, rate limit) are dropped, not queued; add a retry queue if it matters.
+        pending[series] = max(pending[series] ?? 0, chapter)
+        await retryPending(using: tracker)
+    }
+
+    /// Pushes every queued chapter that is ahead of the remote progress. A failed push keeps the rest queued;
+    /// an expired token signs out and keeps the queue for the next sign-in.
+    func retryPending(using tracker: (any Tracker)? = nil) async {
+        guard Privacy.recordsProgress, let tracker = tracker ?? client else { return }
+        for (series, chapter) in pending {
+            guard let id = links[series]?.id else { pending[series] = nil; continue }
+            do {
+                if let change = TrackerSync.change(remote: try await tracker.entry(id: id), chapter: chapter) {
+                    _ = try await tracker.update(id: id, chaptersRead: change.progress, status: change.status, score: nil)
+                }
+                if pending[series].map({ $0 <= chapter }) ?? false { pending[series] = nil }
+            } catch TrackerError.unauthorized {
+                signOut()
+                return
+            } catch {
+                return
+            }
         }
     }
 }

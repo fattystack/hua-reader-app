@@ -242,6 +242,7 @@ private struct KavitaReading: Identifiable {
 struct OPDSBookView: View {
     let book: OPDSBook
     @Environment(ImportController.self) private var importer
+    @Environment(TrackingController.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
@@ -340,7 +341,10 @@ struct OPDSBookView: View {
             RemoteReaderView(
                 cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 }, count: item.stream.count, start: item.start, source: book.source,
                 pageURL: { item.stream.page($0) },
-                save: { try await item.session.save(item.ids, index: $0, count: item.stream.count) }
+                save: { try await item.session.save(item.ids, index: $0, count: item.stream.count) },
+                finished: { [tracking = trackingController, title = book.entry.title, series = book.series] in
+                    Task { await tracking.recordFinished(title: title, series: series) }
+                }
             )
         }
         .alert(
