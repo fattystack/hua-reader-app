@@ -10,7 +10,7 @@ struct RootTabView: View {
     @State private var importer = ImportController()
     @State private var downloads = DownloadQueue()
     @State private var watched = WatchedFolderController()
-    @State private var tracking = TrackingController()
+    @State private var tracking = Trackers()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {

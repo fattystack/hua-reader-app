@@ -2,30 +2,34 @@ import AuthenticationServices
 import ReaderCore
 import SwiftUI
 
-/// More > Tracking: AniList sign-in.
+/// More > Tracking: sign in to each service.
 struct TrackingView: View {
-    @Environment(TrackingController.self) private var tracking
+    @Environment(Trackers.self) private var trackers
     @Environment(\.webAuthenticationSession) private var webAuth
     @State private var errorMessage: String?
 
     var body: some View {
         List {
-            Section {
-                HStack {
-                    Label { Text("AniList") } icon: { IconTile(systemName: "chart.line.uptrend.xyaxis", color: .blue) }
-                    Spacer()
-                    if tracking.isSignedIn { Text("Signed in").foregroundStyle(.secondary) }
-                }
-                if tracking.isSignedIn {
-                    Button("Sign Out", role: .destructive) { tracking.signOut() }
-                } else {
-                    Button("Sign In") { Task { await signIn() } }
-                }
-            } footer: {
-                if tracking.isSignedIn {
-                    Text("Finished chapters of linked series update your AniList progress. Incognito mode pauses this.")
-                } else {
-                    Text("Sign in to link series and sync your reading progress.")
+            ForEach(trackers.all, id: \.service) { tracking in
+                Section {
+                    HStack {
+                        Label { Text(tracking.service.name) } icon: { IconTile(systemName: tracking.service.icon, color: tracking.service == .aniList ? .blue : .indigo) }
+                        Spacer()
+                        if tracking.isSignedIn { Text("Signed in").foregroundStyle(.secondary) }
+                    }
+                    if tracking.isSignedIn {
+                        Button("Sign Out", role: .destructive) { tracking.signOut() }
+                            .accessibilityIdentifier("signOut-\(tracking.service.rawValue)")
+                    } else {
+                        Button("Sign In") { Task { await signIn(tracking) } }
+                            .accessibilityIdentifier("signIn-\(tracking.service.rawValue)")
+                    }
+                } footer: {
+                    if tracking.isSignedIn {
+                        Text("Finished chapters of linked series update your \(tracking.service.name) progress. Incognito mode pauses this.")
+                    } else {
+                        Text("Sign in to link series and sync your reading progress.")
+                    }
                 }
             }
         }
@@ -38,11 +42,9 @@ struct TrackingView: View {
         }
     }
 
-    private func signIn() async {
-        guard let url = tracking.authorizeURL else { return }
+    private func signIn(_ tracking: TrackingController) async {
         do {
-            let callback = try await webAuth.authenticate(using: url, callbackURLScheme: TrackingController.callbackScheme)
-            if !tracking.signIn(callbackURL: callback) { errorMessage = "AniList didn't return a sign-in token." }
+            try await tracking.signIn(using: webAuth)
         } catch ASWebAuthenticationSessionError.canceledLogin {
         } catch {
             errorMessage = error.localizedDescription
@@ -50,57 +52,77 @@ struct TrackingView: View {
     }
 }
 
-/// Search AniList for a series and link it (or unlink the current match).
+/// Link a series on each service (or unlink the current match).
 struct TrackingSheet: View {
     let series: String
-    @Environment(TrackingController.self) private var tracking
+    @Environment(Trackers.self) private var trackers
     @Environment(\.dismiss) private var dismiss
-    @State private var query: String
-    @State private var results: [TrackerEntry] = []
-    @State private var searching = false
-    @State private var errorMessage: String?
-
-    init(series: String) {
-        self.series = series
-        _query = State(initialValue: series)
-    }
+    @State private var service: TrackingService?
 
     var body: some View {
+        let selected = trackers.all.first { $0.service == service } ?? trackers.all.first { $0.isSignedIn } ?? trackers.aniList
         NavigationStack {
-            Group {
-                if !tracking.isSignedIn {
-                    ContentUnavailableView("Sign In to AniList", systemImage: "person.crop.circle.badge.questionmark",
-                                           description: Text("Sign in from More > Tracking to link this series."))
-                } else if let link = tracking.link(series: series) {
-                    List {
-                        Section("Linked to") { entryRow(link.entry, linked: true) }
-                        Section {
-                            Button("Unlink", role: .destructive) { tracking.setLink(series: series, entry: nil) }
-                        }
-                    }
-                } else {
-                    List {
-                        if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
-                        ForEach(results, id: \.id) { entry in
-                            Button { tracking.setLink(series: series, entry: entry) } label: { entryRow(entry, linked: false) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    .overlay {
-                        if searching { ProgressView() } else if results.isEmpty && errorMessage == nil {
-                            ContentUnavailableView.search(text: query)
-                        }
-                    }
-                    .searchable(text: $query, prompt: "Search AniList")
-                    .onSubmit(of: .search) { Task { await search() } }
-                    .task { await search() }
+            VStack(spacing: 0) {
+                Picker("Service", selection: Binding(get: { selected.service }, set: { service = $0 })) {
+                    ForEach(TrackingService.allCases) { Text($0.name).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .padding([.horizontal, .bottom])
+                TrackingServiceList(series: series, tracking: selected).id(selected.service)
             }
             .navigationTitle("Tracking")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// Search one service for a series and link it (or unlink the current match).
+private struct TrackingServiceList: View {
+    let series: String
+    let tracking: TrackingController
+    @State private var query: String
+    @State private var results: [TrackerEntry] = []
+    @State private var searching = false
+    @State private var errorMessage: String?
+
+    init(series: String, tracking: TrackingController) {
+        self.series = series
+        self.tracking = tracking
+        _query = State(initialValue: series)
+    }
+
+    var body: some View {
+        Group {
+            if !tracking.isSignedIn {
+                ContentUnavailableView("Sign In to \(tracking.service.name)", systemImage: "person.crop.circle.badge.questionmark",
+                                       description: Text("Sign in from More > Tracking to link this series."))
+            } else if let link = tracking.link(series: series) {
+                List {
+                    Section("Linked to") { entryRow(link.entry, linked: true) }
+                    Section {
+                        Button("Unlink", role: .destructive) { tracking.setLink(series: series, entry: nil) }
+                    }
+                }
+            } else {
+                List {
+                    if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
+                    ForEach(results, id: \.id) { entry in
+                        Button { tracking.setLink(series: series, entry: entry) } label: { entryRow(entry, linked: false) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .overlay {
+                    if searching { ProgressView() } else if results.isEmpty && errorMessage == nil {
+                        ContentUnavailableView.search(text: query)
+                    }
+                }
+                .searchable(text: $query, prompt: "Search \(tracking.service.name)")
+                .onSubmit(of: .search) { Task { await search() } }
+                .task { await search() }
+            }
+        }
     }
 
     private func entryRow(_ entry: TrackerEntry, linked: Bool) -> some View {
@@ -125,6 +147,6 @@ struct TrackingSheet: View {
         searching = true
         errorMessage = nil
         defer { searching = false }
-        do { results = try await client.search(text) } catch { errorMessage = "Couldn't search AniList. \(error.localizedDescription)" }
+        do { results = try await client.search(text) } catch { errorMessage = "Couldn't search \(tracking.service.name). \(error.localizedDescription)" }
     }
 }

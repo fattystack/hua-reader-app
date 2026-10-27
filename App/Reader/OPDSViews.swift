@@ -242,7 +242,7 @@ private struct KavitaReading: Identifiable {
 struct OPDSBookView: View {
     let book: OPDSBook
     @Environment(ImportController.self) private var importer
-    @Environment(TrackingController.self) private var trackingController
+    @Environment(Trackers.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]

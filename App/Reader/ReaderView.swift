@@ -22,7 +22,7 @@ struct ReaderView: View {
     @Bindable var comic: ComicRecord
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Environment(TrackingController.self) private var tracking
+    @Environment(Trackers.self) private var tracking
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
