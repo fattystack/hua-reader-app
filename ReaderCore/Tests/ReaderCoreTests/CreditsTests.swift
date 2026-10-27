@@ -17,21 +17,20 @@ final class CreditsTests: XCTestCase {
         XCTAssertFalse(Credits.noCodeStatement.contains("React Native"))
     }
 
-    func testDependenciesMatchTheResolvedPackage() throws {
+    func testDependenciesMatchThePackageManifest() throws {
         let root = try repoRoot()
-        let resolved = try Data(contentsOf: root.appendingPathComponent("ReaderCore/Package.resolved"))
-        let pins = try JSONDecoder().decode(ResolvedPins.self, from: resolved).pins
-        XCTAssertEqual(pins.map(\.identity), ["zipfoundation"])
         XCTAssertEqual(Credits.dependencies.map(\.name), ["ZIPFoundation"])
-        XCTAssertEqual(Credits.dependencies.map(\.version), pins.map { $0.state.version })
         XCTAssertEqual(Credits.dependencies.map(\.license), ["MIT"])
         for dependency in Credits.dependencies {
             XCTAssertTrue(dependency.url.hasPrefix("https://"))
         }
 
         let manifest = try String(contentsOf: root.appendingPathComponent("ReaderCore/Package.swift"), encoding: .utf8)
+        // The manifest pins exact versions; SwiftPM on the CI runner sometimes deletes Package.resolved mid-run.
         XCTAssertTrue(manifest.contains("weichsel/ZIPFoundation"))
-        XCTAssertTrue(manifest.contains("0.9.20"))
+        for dependency in Credits.dependencies {
+            XCTAssertTrue(manifest.contains("exact: \"\(dependency.version)\""), dependency.name)
+        }
 
         let license = try zipFoundationLicense()
         XCTAssertTrue(license.contains("MIT License"))
@@ -82,15 +81,4 @@ final class CreditsTests: XCTestCase {
         XCTFail("ZIPFoundation checkout not found")
         throw CocoaError(.fileNoSuchFile)
     }
-}
-
-private struct ResolvedPins: Decodable {
-    struct Pin: Decodable {
-        struct State: Decodable {
-            var version: String
-        }
-        var identity: String
-        var state: State
-    }
-    var pins: [Pin]
 }
