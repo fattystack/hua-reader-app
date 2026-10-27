@@ -14,7 +14,7 @@ final class ChapterDownloadTests: ReaderUITestCase {
 
         let download = app.buttons["Download Fixture Volume 1"]
         XCTAssertTrue(download.waitForExistence(timeout: 10))
-        XCTAssertTrue(download.frame.width >= 44 && download.frame.height >= 44)
+        XCTAssertTrue(download.frame.width >= 43.99 && download.frame.height >= 43.99)  // fractional layout offsets give 43.99999
         snap("33-komga-download-idle")
         download.tap()
 

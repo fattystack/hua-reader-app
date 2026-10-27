@@ -13,13 +13,41 @@ public struct KomgaLibrary: Codable, Hashable, Sendable, Identifiable {
 }
 
 public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
-    public struct Metadata: Codable, Hashable, Sendable { public var title: String? }
+    public struct Metadata: Codable, Hashable, Sendable {
+        public var title: String?
+        /// "ONGOING", "ENDED", "HIATUS" or "ABANDONED".
+        public var status: String?
+        public var genres: [String]?
+        public var tags: [String]?
+    }
+    public struct BooksMetadata: Codable, Hashable, Sendable {
+        public struct Author: Codable, Hashable, Sendable {
+            public var name: String
+            public var role: String?
+        }
+        public var authors: [Author]?
+    }
     public var id: String
     public var name: String
     public var booksCount: Int
     public var metadata: Metadata?
+    public var booksMetadata: BooksMetadata?
 
     public var title: String { metadata?.title ?? name }
+
+    /// "Ongoing", "Ended" and so on; nil when the server sent none.
+    public var statusText: String? { metadata?.status.flatMap { $0.isEmpty ? nil : $0.capitalized } }
+
+    /// Writers first, then everyone else, comma separated, without repeats; nil with no authors.
+    public var authorText: String? {
+        let authors = (booksMetadata?.authors ?? []).sorted { ($0.role == "writer") && ($1.role != "writer") }
+        var seen = Set<String>()
+        let names = authors.map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
+    /// Genres, else tags, for the chips under the summary.
+    public var genreChips: [String] { metadata?.genres?.isEmpty == false ? metadata!.genres! : (metadata?.tags ?? []) }
 }
 
 public struct KomgaReadProgress: Codable, Hashable, Sendable {
@@ -109,6 +137,11 @@ public struct KomgaAPI: Hashable, Sendable {
     public func latestSeries(page: Int) -> URL? { url("series/latest", ["page": "\(page)", "size": "50"]) }
     public var latestBooks: URL? { url("books/latest", ["page": "0", "size": "50"]) }
     public func seriesThumbnail(_ id: String) -> URL? { url("series/\(id)/thumbnail", ids: [id]) }
+    /// The series page of the Komga web app, for sharing.
+    public func seriesPage(_ id: String) -> URL? {
+        guard Self.isValidID(id) else { return nil }
+        return base.appendingPathComponent("series").appendingPathComponent(id)
+    }
     public func bookThumbnail(_ id: String) -> URL? { url("books/\(id)/thumbnail", ids: [id]) }
     public func pages(book: String) -> URL? { url("books/\(book)/pages", ids: [book]) }
     /// `number` is 1-based, as the server counts.

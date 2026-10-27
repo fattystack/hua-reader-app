@@ -48,6 +48,20 @@ final class KomgaTests: XCTestCase {
         XCTAssertEqual(books.map(\.statusText), ["Page 4 of 10", "Read", "Unread"])
     }
 
+    func testSeriesExtras() throws {
+        let json = #"{"id":"s","name":"raw","booksCount":2,"metadata":{"status":"ONGOING","genres":["Fantasy","Drama"]},"booksMetadata":{"authors":[{"name":"Pencil","role":"penciller"},{"name":"Mika","role":"writer"},{"name":"Pencil","role":"cover"}]}}"#
+        let series = try JSONDecoder().decode(KomgaSeries.self, from: Data(json.utf8))
+        XCTAssertEqual(series.statusText, "Ongoing")
+        XCTAssertEqual(series.authorText, "Mika, Pencil")
+        XCTAssertEqual(series.genreChips, ["Fantasy", "Drama"])
+        XCTAssertEqual(api.seriesPage("s")?.absoluteString, "https://host.test/komga/series/s")
+        XCTAssertNil(api.seriesPage("../x"))
+        let bare = try JSONDecoder().decode(KomgaSeries.self, from: Data(#"{"id":"s","name":"raw","booksCount":0}"#.utf8))
+        XCTAssertNil(bare.statusText)
+        XCTAssertNil(bare.authorText)
+        XCTAssertEqual(bare.genreChips, [])
+    }
+
     func testDecodeSeriesAndLibraries() throws {
         let series = try JSONDecoder().decode(KomgaPage<KomgaSeries>.self, from: Data(
             #"{"content":[{"id":"s","name":"raw","booksCount":2,"metadata":{"title":"Nice"}}],"last":false}"#.utf8))
