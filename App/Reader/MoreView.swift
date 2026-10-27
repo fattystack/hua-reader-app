@@ -12,6 +12,11 @@ struct MoreView: View {
                         Label { Text("Settings") } icon: { IconTile(systemName: "gearshape", color: .gray) }
                     }
                     NavigationLink {
+                        StatisticsView()
+                    } label: {
+                        Label { Text("Statistics") } icon: { IconTile(systemName: "chart.bar.fill", color: .green) }
+                    }
+                    NavigationLink {
                         AboutView()
                     } label: {
                         Label { Text("About") } icon: { IconTile(systemName: "info.circle", color: .teal) }
