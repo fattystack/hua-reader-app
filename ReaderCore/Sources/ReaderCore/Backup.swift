@@ -70,11 +70,15 @@ public struct Backup: Codable, Equatable, Sendable {
     public var categories: [BackupCategory]
     public var comics: [BackupComic]
     public var settings: BackupSettings
+    /// Optional so backups written before saved series existed still decode.
+    public var savedSeries: [BackupSavedSeries]?
 
     public init(
         version: Int = Backup.currentVersion, createdAt: Date = .now,
-        categories: [BackupCategory], comics: [BackupComic], settings: BackupSettings
+        categories: [BackupCategory], comics: [BackupComic], settings: BackupSettings,
+        savedSeries: [BackupSavedSeries]? = nil
     ) {
+        self.savedSeries = savedSeries
         self.version = version
         self.createdAt = createdAt
         self.categories = categories
@@ -109,11 +113,18 @@ public struct Backup: Codable, Equatable, Sendable {
 
     /// Validates, and rewrites every id to canonical uppercase so lookups and duplicate checks agree.
     mutating func validate() throws {
-        guard comics.count <= Self.maxComics, categories.count <= Self.maxCategories else { throw BackupError.invalid }
+        guard comics.count <= Self.maxComics, (savedSeries ?? []).count <= Self.maxComics, categories.count <= Self.maxCategories else { throw BackupError.invalid }
         let text = [settings.appearance, settings.defaultReadingMode].compactMap { $0 }
             + categories.flatMap { [$0.id, $0.name] }
             + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
+        for i in (savedSeries ?? []).indices {
+            let item = savedSeries![i]
+            guard let id = Self.canonicalID(item.serverID), item.title.count <= Self.maxTextLength,
+                  item.seriesID.count <= Self.maxTextLength, (item.thumbnailURL ?? "").count <= Self.maxTextLength,
+                  item.lastChapter >= 0, item.chapterCount >= 0 else { throw BackupError.invalid }
+            savedSeries![i].serverID = id
+        }
         for i in comics.indices {
             guard let id = Self.canonicalID(comics[i].id), Self.isSafeFileName(comics[i].coverFileName),
                   comics[i].pageCount >= 0, comics[i].lastPage >= 0,

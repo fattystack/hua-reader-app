@@ -188,6 +188,9 @@ private struct KomgaBooksView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
+    @Query private var savedSeries: [SavedSeries]
+
+    private var saved: SavedSeries? { savedSeries.first { $0.serverID == route.server.source.id && $0.seriesID == route.series.id } }
 
     /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
     private var seriesComics: [String: ComicRecord] {
@@ -259,6 +262,20 @@ private struct KomgaBooksView: View {
         }
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Download All Chapters") {
+                        downloads.add(missingBooks, series: route.series.title, api: route.server.api, source: route.server.source,
+                                      importer: importer, context: modelContext)
+                    }
+                    .disabled(missingBooks.isEmpty)
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                }
+                .accessibilityLabel("Download options")
+            }
+        }
         .modifier(ReaderCover(comicID: $openComic))
         .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title) }
         .task(id: reload) { await load() }
@@ -277,9 +294,35 @@ private struct KomgaBooksView: View {
                 },
                 finished: { [tracking = trackingController, title = $0.title, series = route.series.title] in
                     Task { await tracking.recordFinished(title: title, series: series) }
-                }
+                },
+                visit: { [book = $0] page in recordVisit(book, page: page) }
             )
         }
+    }
+
+    /// Streaming leaves a History entry on the series record, created as not-in-library when needed.
+    private func recordVisit(_ book: KomgaBook, page: Int) {
+        SavedSeries.recordRead(
+            modelContext, server: route.server.source.id, series: route.series.id, title: route.series.title,
+            thumbnail: route.server.api.seriesThumbnail(route.series.id)?.absoluteString, chapter: book.title,
+            number: ChapterProgress.number(of: book.id, in: books.map(\.id)), count: books.count, page: page
+        )
+    }
+
+    /// The heart saves or unsaves the series only; a series that has been read stays behind for History.
+    private func toggleSaved() {
+        if let saved {
+            if saved.inLibrary && saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary.toggle() }
+        } else {
+            let new = SavedSeries(
+                serverID: route.server.source.id, seriesID: route.series.id, title: route.series.title,
+                thumbnailURL: route.server.api.seriesThumbnail(route.series.id)?.absoluteString
+            )
+            new.inLibrary = true
+            new.chapterCount = books.count
+            modelContext.insert(new)
+        }
+        try? modelContext.save()
     }
 
     @ViewBuilder
@@ -343,17 +386,14 @@ private struct KomgaBooksView: View {
     }
 
     private var actionRow: some View {
-        let missing = missingBooks
-        let inLibrary = loaded && !books.isEmpty && missing.isEmpty
+        let inLibrary = saved?.inLibrary == true
         return HStack(spacing: 0) {
             actionButton(inLibrary ? "In Library" : "Add to Library", inLibrary ? "heart.fill" : "heart", highlighted: inLibrary) {
-                downloads.add(missing, series: route.series.title, api: route.server.api, source: route.server.source,
-                              importer: importer, context: modelContext)
+                toggleSaved()
             }
-            .disabled(books.isEmpty || inLibrary)
-            .accessibilityLabel(inLibrary ? "In Library" : "Add all chapters to Library")
-            .accessibilityHint(inLibrary ? "" : "Downloads every chapter")
-            // shortcut: "In Library" means every chapter is downloaded; follow-per-series for Chapter Alerts doesn't exist (all server series are followed).
+            .accessibilityLabel(inLibrary ? "In Library" : "Add to Library")
+            .accessibilityHint(inLibrary ? "Removes the series from your Library" : "Saves the series without downloading it")
+            // shortcut: follow-per-series for Chapter Alerts doesn't exist (all server series are followed).
             Group {
                 if let url = route.server.api.seriesPage(route.series.id) {
                     ShareLink(item: url, subject: Text(route.series.title)) { actionLabel("Share", "square.and.arrow.up") }
@@ -484,6 +524,8 @@ struct RemoteReaderView: View {
     let save: (Int) async throws -> Void
     /// Called each time the reader reaches the last page.
     var finished: () -> Void = {}
+    /// Called with the 0-based page on open and on each page turn.
+    var visit: (Int) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var urls: [URL] = []
@@ -531,6 +573,7 @@ struct RemoteReaderView: View {
         .task { await open() }
         .onChange(of: page) { _, new in
             scheduleSync()
+            visit(new)
             if new == urls.count - 1 { finished() }
         }
         .komgaAlert($errorMessage, onDismiss: { dismiss() })
@@ -562,6 +605,7 @@ struct RemoteReaderView: View {
                     page = first
                     sent = first
                     urls = files
+                    visit(first)
                 }
             }
         } catch {

@@ -51,7 +51,7 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("A backup saves your library list, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
+            Text("A backup saves your library list, saved series, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
         }
         .fileExporter(
             isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
@@ -94,7 +94,15 @@ struct BackupSection: View {
                     appearance: defaults.string(forKey: "appearance"),
                     hapticsEnabled: defaults.object(forKey: "hapticsEnabled") as? Bool,
                     defaultReadingMode: defaults.string(forKey: ReadingMode.defaultPreferenceKey)
-                )
+                ),
+                savedSeries: try context.fetch(FetchDescriptor<SavedSeries>()).filter(\.inLibrary).compactMap { series in
+                    series.serverID.map {
+                        BackupSavedSeries(
+                            serverID: $0.uuidString, seriesID: series.seriesID, title: series.title, thumbnailURL: series.thumbnailURL,
+                            addedAt: series.addedAt, inLibrary: true, lastChapter: series.lastChapter, chapterCount: series.chapterCount
+                        )
+                    }
+                }
             )
             let covers = Dictionary(uniqueKeysWithValues: comics.compactMap { comic in
                 LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName)
@@ -184,6 +192,17 @@ struct BackupSection: View {
                FileManager.default.fileExists(atPath: covers.appendingPathComponent(comic.id).path) {
                 try FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
             }
+        }
+        // Saved series are metadata only, so restore adds the ones missing here and never changes existing ones.
+        for item in backup.savedSeries ?? [] {
+            guard let server = UUID(uuidString: item.serverID),
+                  SavedSeries.find(context, server: server, series: item.seriesID) == nil else { continue }
+            let record = SavedSeries(serverID: server, seriesID: item.seriesID, title: item.title, thumbnailURL: item.thumbnailURL)
+            record.addedAt = item.addedAt
+            record.inLibrary = true
+            record.lastChapter = item.lastChapter
+            record.chapterCount = item.chapterCount
+            context.insert(record)
         }
         try context.save()
         let defaults = UserDefaults.standard
