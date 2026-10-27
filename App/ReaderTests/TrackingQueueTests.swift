@@ -19,10 +19,10 @@ final class TrackingQueueTests: XCTestCase {
         }
     }
 
-    private func controller() -> TrackingController {
+    private func controller(_ service: TrackingService = .aniList) -> TrackingController {
         let defaults = UserDefaults(suiteName: "tracking-queue-tests")!
         defaults.removePersistentDomain(forName: "tracking-queue-tests")
-        let controller = TrackingController(defaults: defaults)
+        let controller = TrackingController(service, defaults: defaults)
         controller.setLink(series: "Series", entry: TrackerEntry(id: 7, title: "Series"))
         return controller
     }
@@ -55,7 +55,29 @@ final class TrackingQueueTests: XCTestCase {
         let tracker = FakeTracker()
         tracker.fail = URLError(.timedOut)
         await first.recordFinished(title: "Series c003", series: "Series", using: tracker)
-        let second = TrackingController(defaults: UserDefaults(suiteName: "tracking-queue-tests")!)
+        let second = TrackingController(.aniList, defaults: UserDefaults(suiteName: "tracking-queue-tests")!)
         XCTAssertEqual(second.pending, ["Series": 3])
+    }
+
+    func testServicesKeepSeparateLinksAndQueues() async {
+        let defaults = UserDefaults(suiteName: "tracking-queue-tests")!
+        defaults.removePersistentDomain(forName: "tracking-queue-tests")
+        let trackers = Trackers(defaults: defaults)
+        trackers.mal.setLink(series: "Series", entry: TrackerEntry(id: 9, title: "Series"))
+        XCTAssertNil(trackers.aniList.link(series: "Series"))
+        XCTAssertTrue(trackers.isLinked(series: "Series"))
+
+        let tracker = FakeTracker()
+        tracker.fail = URLError(.timedOut)
+        await trackers.mal.recordFinished(title: "Series c004", series: "Series", using: tracker)
+        XCTAssertEqual(trackers.mal.pending, ["Series": 4])
+        XCTAssertTrue(trackers.aniList.pending.isEmpty)
+
+        let relaunched = Trackers(defaults: defaults)
+        XCTAssertEqual(relaunched.mal.link(series: "Series")?.id, 9)
+        XCTAssertEqual(relaunched.mal.pending, ["Series": 4])
+        XCTAssertNil(relaunched.aniList.link(series: "Series"))
+        XCTAssertNotNil(defaults.data(forKey: "mal.links"))
+        XCTAssertNil(defaults.data(forKey: "anilist.links"))
     }
 }

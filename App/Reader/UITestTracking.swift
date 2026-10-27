@@ -2,7 +2,7 @@
 import Foundation
 import ReaderCore
 
-/// `-UITestTracking`: a signed-in AniList backed by canned results, so UI tests need no network or account.
+/// `-UITestTracking`: signed-in AniList and MyAnimeList backed by canned results, so UI tests need no network or account.
 struct StubTracker: Tracker {
     static let results = [
         TrackerEntry(id: 101, title: "Ashen Tide", totalChapters: 64),

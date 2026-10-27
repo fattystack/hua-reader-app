@@ -183,7 +183,7 @@ private struct KomgaBooksView: View {
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
     @State private var tracking = false
-    @Environment(TrackingController.self) private var trackingController
+    @Environment(Trackers.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
@@ -363,7 +363,7 @@ private struct KomgaBooksView: View {
             }
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Share \(route.series.title)")
-            actionButton("Tracking", "chart.line.uptrend.xyaxis", highlighted: trackingController.link(series: route.series.title) != nil) {
+            actionButton("Tracking", "chart.line.uptrend.xyaxis", highlighted: trackingController.isLinked(series: route.series.title)) {
                 tracking = true
             }
             .accessibilityLabel("Tracking")
