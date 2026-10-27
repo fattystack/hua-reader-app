@@ -20,15 +20,12 @@ struct TrackingView: View {
                     Button("Sign Out", role: .destructive) { tracking.signOut() }
                 } else {
                     Button("Sign In") { Task { await signIn() } }
-                        .disabled(!tracking.isConfigured)
                 }
             } footer: {
                 if tracking.isSignedIn {
                     Text("Finished chapters of linked series update your AniList progress. Incognito mode pauses this.")
-                } else if tracking.isConfigured {
-                    Text("Sign in to link series and sync your reading progress.")
                 } else {
-                    Text("Tracking needs this app's AniList client to be configured before you can sign in.")
+                    Text("Sign in to link series and sync your reading progress.")
                 }
             }
         }
