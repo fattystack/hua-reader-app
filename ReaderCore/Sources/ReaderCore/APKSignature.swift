@@ -143,7 +143,7 @@ public enum APKSignature {
         return items
     }
 
-    private static func endOfCentralDirectory(_ b: [UInt8]) throws -> (eocd: Int, cd: Int) {
+    static func endOfCentralDirectory(_ b: [UInt8]) throws -> (eocd: Int, cd: Int) {
         guard b.count >= 22 else { throw APKSignatureError.malformed }
         for i in stride(from: b.count - 22, through: max(0, b.count - 22 - 65535), by: -1)
         where b[i] == 0x50 && b[i + 1] == 0x4b && b[i + 2] == 5 && b[i + 3] == 6 {

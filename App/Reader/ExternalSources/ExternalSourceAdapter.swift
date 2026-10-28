@@ -92,6 +92,8 @@ struct ExternalPackage: Sendable, Hashable, Identifiable {
     let lang: String
     let sourceCount: Int
     let icon: URL?
+    /// The icon saved from the APK at install; works offline.
+    let iconFile: URL
     var id: String { pkg }
 
     init(_ record: InstalledExtensionRecord) {
@@ -99,7 +101,8 @@ struct ExternalPackage: Sendable, Hashable, Identifiable {
         name = record.name
         lang = record.lang
         sourceCount = record.sourceCount
-        icon = URL(string: record.repoURL).map { ExternalSource.iconURL(record.pkg, repoIndex: $0) }
+        icon = URL(string: record.iconURL) ?? URL(string: record.repoURL).map { ExternalSource.iconURL(record.pkg, repoIndex: $0) }
+        iconFile = ExternalSources.root.appending(path: "\(record.pkg)/icon.png")
     }
 }
 

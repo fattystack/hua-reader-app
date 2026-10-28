@@ -68,7 +68,7 @@ struct ExternalSourcesView: View {
                     Section("Installed") {
                         ForEach(installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
                             HStack(spacing: 12) {
-                                SourceIcon(url: ExternalPackage(item).icon, name: item.name)
+                                SourceIcon(url: ExternalPackage(item).icon, file: ExternalPackage(item).iconFile, name: item.name)
                                 VStack(alignment: .leading) {
                                     Text(item.name)
                                     Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
@@ -304,7 +304,7 @@ struct ExternalRepoDetailView: View {
                 Section {
                     ForEach(shown) { item in
                         HStack(spacing: 12) {
-                            SourceIcon(url: ExternalSource.iconURL(item.packageName, repoIndex: loaded.url), name: item.name)
+                            SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
                             VStack(alignment: .leading) {
                                 Text(item.name)
                                 Text([item.languageLabel, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))

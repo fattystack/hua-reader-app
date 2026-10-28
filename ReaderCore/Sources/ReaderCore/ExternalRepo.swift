@@ -12,9 +12,11 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var sourceCount: Int
     /// APK file name or full URL when the index gives one.
     public var apk: String
+    /// Icon link from the index (absolute or relative to it); "" when it gives none.
+    public var icon: String
     public var id: String { packageName }
 
-    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "") {
+    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "", icon: String = "") {
         self.name = name
         self.packageName = packageName
         self.languages = languages
@@ -23,11 +25,17 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
         self.nsfw = nsfw
         self.sourceCount = sourceCount
         self.apk = apk
+        self.icon = icon
     }
 
     /// A package's icon, kept beside the repository index as icon/<package>.png.
     public static func iconURL(_ packageName: String, repoIndex: URL) -> URL {
         repoIndex.deletingLastPathComponent().appending(path: "icon/\(packageName).png")
+    }
+
+    /// The index's icon, else the legacy icon/<package>.png beside it. Callers still check the scheme before fetching.
+    public func iconLink(repoIndex: URL) -> URL {
+        (icon.isEmpty ? nil : URL(string: icon, relativeTo: repoIndex)?.absoluteURL) ?? Self.iconURL(packageName, repoIndex: repoIndex)
     }
 
     /// "EN", "ALL" or "MULTI" when the package spans several languages.
@@ -210,7 +218,9 @@ public enum ExternalRepoParser {
             case (1, .bytes(let b)): item.name = Protobuf.string(b)
             case (2, .bytes(let b)): item.packageName = Protobuf.string(b)
             case (3, .bytes(let b)):
-                for case (1, .bytes(let u)) in try Protobuf.fields(b) { item.apk = Protobuf.string(u) }
+                for case (let f, .bytes(let u)) in try Protobuf.fields(b) {
+                    if f == 1 { item.apk = Protobuf.string(u) } else if f == 2 { item.icon = Protobuf.string(u) }
+                }
             case (5, .varint(let v)): item.versionCode = Int(truncatingIfNeeded: v)
             case (6, .bytes(let b)): item.versionName = Protobuf.string(b)
             case (7, .varint(let v)): item.nsfw = v == 3
