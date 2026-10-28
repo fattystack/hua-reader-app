@@ -24,6 +24,9 @@ struct MoreView: View {
                 } footer: {
                     Text("Pauses reading history and progress.")
                 }
+                #if DEBUG
+                if WebCheckFixture.enabled { WebCheckFixtureRow() }
+                #endif
                 Section {
                     NavigationLink {
                         SettingsView()
