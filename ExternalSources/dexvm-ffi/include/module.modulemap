@@ -1,4 +1,0 @@
-module DexVM {
-    header "dexvm_ffi.h"
-    export *
-}
