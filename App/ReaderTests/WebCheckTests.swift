@@ -43,7 +43,9 @@ import Testing
             try #require(HTTPCookie(properties: [.name: name, .value: "v", .domain: domain, .path: "/"]))
         }
         let all = [try cookie("cf_clearance", ".example.com"), try cookie("a", "example.com"), try cookie("b", "other.com")]
-        #expect(WebCheck.cleared(all, host: "www.example.com")?.count == 2)
+        // The host-only "a" cookie belongs to example.com alone.
+        #expect(WebCheck.cleared(all, host: "www.example.com")?.count == 1)
+        #expect(WebCheck.cleared(all, host: "Example.com")?.count == 2)
         #expect(WebCheck.cleared(all, host: "other.com") == nil)
         #expect(WebCheck.cleared(all, host: "notexample.com") == nil)
     }

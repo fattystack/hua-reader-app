@@ -16,7 +16,8 @@ import Testing
     @Test func cloudflareBodyMarkers() {
         let page = "<title>Just a moment...</title>"
         #expect(check(403, ["Server": "cloudflare"], page))
-        #expect(check(200, ["server": "Cloudflare"], "<script src=\"/cdn-cgi/challenge-platform/h/b\">"))
+        #expect(check(403, ["server": "Cloudflare"], "<script src=\"/cdn-cgi/challenge-platform/h/b\">"))
+        #expect(!check(200, ["server": "cloudflare"], "<script>a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script>"))
         #expect(check(503, ["server": "cloudflare"], "window._cf_chl_opt = {}"))
     }
 

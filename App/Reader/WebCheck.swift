@@ -6,7 +6,12 @@ enum WebCheck {
     struct Failure: Error {}
 
     /// The web view's own user agent, read once, so requests and the check sheet look like the same browser.
-    @MainActor static let userAgent: String = (WKWebView().value(forKey: "userAgent") as? String) ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    @MainActor static let userAgent: String = {
+        let view = WKWebView()
+        // Private property; check first so a WebKit rename falls back instead of raising.
+        guard view.responds(to: NSSelectorFromString("userAgent")) else { return nil }
+        return view.value(forKey: "userAgent") as? String
+    }() ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 
     /// Runs `request`; if it comes back as a challenge, shows the check via `present` and retries once.
     /// Throws `Failure` when it is still a challenge (the caller then shows `WebCheckNeeded`).
@@ -26,8 +31,11 @@ enum WebCheck {
     }
 
     static func matches(_ cookie: HTTPCookie, host: String) -> Bool {
-        let d = cookie.domain.drop { $0 == "." }.lowercased()
-        return host == d || host.hasSuffix("." + d)
+        let host = host.lowercased(), domain = cookie.domain.lowercased()
+        // A leading dot means subdomains too; otherwise the cookie is host-only.
+        guard domain.hasPrefix(".") else { return host == domain }
+        let d = domain.dropFirst()
+        return host == d || host.hasSuffix(domain)
     }
 }
 
