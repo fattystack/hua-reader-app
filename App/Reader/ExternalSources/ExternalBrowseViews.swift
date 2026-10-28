@@ -88,7 +88,7 @@ struct ExternalSourceView: View {
     @State private var page = 1
     @State private var hasNext = false
     @State private var loading = false
-    @State private var errorMessage: String?
+    @State private var failure: ExternalSourceError?
     @State private var text = ""
     @State private var term = ""
     @State private var generation = 0
@@ -145,13 +145,14 @@ struct ExternalSourceView: View {
 
     @ViewBuilder
     private var status: some View {
-        if let errorMessage {
+        if let failure {
             ContentUnavailableView {
                 Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(errorMessage)
+                Text(failure.message)
             } actions: {
                 Button("Try Again") { Task { await load(reset: true) } }.buttonStyle(.borderedProminent)
+                ExternalErrorDetailsButton(error: failure)
             }
         } else if !loading && items.isEmpty && generation > 0 {
             if term.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
@@ -167,7 +168,7 @@ struct ExternalSourceView: View {
         generation += 1
         let mine = generation
         loading = true
-        errorMessage = nil
+        failure = nil
         defer { if mine == generation { loading = false } }
         do {
             let adapter = await ExternalSources.adapter(route.pkg)
@@ -181,7 +182,7 @@ struct ExternalSourceView: View {
             page += 1
         } catch {
             guard mine == generation else { return }
-            errorMessage = error.localizedDescription
+            failure = .of(error)
         }
     }
 }
@@ -190,7 +191,7 @@ struct ExternalSourceView: View {
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
     @State private var series: ExternalSeries
-    @State private var errorMessage: String?
+    @State private var failure: ExternalSourceError?
 
     init(route: ExternalSeriesRoute) {
         self.route = route
@@ -207,7 +208,12 @@ struct ExternalSeriesView: View {
                         if !series.author.isEmpty { Text(series.author).foregroundStyle(.secondary) }
                     }
                 }
-                if let errorMessage { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                if let failure {
+                    HStack {
+                        Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        ExternalErrorDetailsButton(error: failure)
+                    }
+                }
                 if !series.description.isEmpty { Text(series.description) }
             }
             .padding()
@@ -216,7 +222,29 @@ struct ExternalSeriesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             let adapter = await ExternalSources.adapter(route.pkg)
-            do { series = try await adapter.details(source: route.source, series: route.series) } catch { errorMessage = error.localizedDescription }
+            do { series = try await adapter.details(source: route.source, series: route.series) } catch { failure = .of(error) }
+        }
+    }
+}
+
+extension ExternalSourceError {
+    static func of(_ error: Error) -> ExternalSourceError {
+        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
+    }
+}
+
+/// Shows a source failure's technical detail on request; nothing when there is none.
+struct ExternalErrorDetailsButton: View {
+    let error: ExternalSourceError
+    @State private var shown = false
+
+    var body: some View {
+        if let detail = error.detail {
+            Button("Details") { shown = true }
+                .alert("Details", isPresented: $shown) {
+                    Button("Copy") { UIPasteboard.general.string = detail }
+                    Button("OK", role: .cancel) {}
+                } message: { Text(detail) }
         }
     }
 }
