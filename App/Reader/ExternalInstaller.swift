@@ -52,6 +52,7 @@ extension ExternalSources {
         folder.append(path: source.packageName, directoryHint: .isDirectory)
         try folder.setResourceValues(values)
         try data.write(to: folder.appending(path: "\(source.packageName).apk"), options: .atomic)
+        if let png = APKIcon.extract(from: data) { try? png.write(to: folder.appending(path: "icon.png"), options: .atomic) }
     }
 
     @MainActor

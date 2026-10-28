@@ -240,6 +240,8 @@ final class InstalledExtensionRecord {
     var lang: String = ""
     var nsfw: Bool = false
     var sourceCount: Int = 0
+    /// Icon link from the repository at install; "" for installs before this was recorded.
+    var iconURL: String = ""
     var installedAt: Date = Date.now
     /// Newer version seen in the repository at the last check; 0 when up to date.
     var updateVersionCode: Int = 0
@@ -270,6 +272,7 @@ final class InstalledExtensionRecord {
         lang = source.languageLabel
         nsfw = source.nsfw
         sourceCount = source.sourceCount
+        iconURL = URL(string: repoURL).map { source.iconLink(repoIndex: $0).absoluteString } ?? ""
         installedAt = .now
         updateVersionCode = 0
         updateVersionName = ""

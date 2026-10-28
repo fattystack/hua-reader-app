@@ -116,6 +116,30 @@ import Testing
         #expect(list.first?.apkURL(repoIndex: URL(string: "https://fixture.test/repo/index.pb")!)?.absoluteString == link)
     }
 
+    @Test func protobufIconURLIsRead() throws {
+        let link = "https://cdn.test/src/en/foo/res/mipmap-xhdpi/ic_launcher.png"
+        let list = try ExternalRepoParser.parseExtensionList(Data(Self.msg(1, Self.str(1, "A") + Self.str(2, "fixture.a") + Self.msg(3, Self.str(1, "a.apk") + Self.str(2, link)))
+            + Self.msg(1, Self.str(1, "B") + Self.str(2, "fixture.b"))))
+        let index = URL(string: "https://fixture.test/repo/index.pb")!
+        #expect(list[0].icon == link && list[0].iconLink(repoIndex: index).absoluteString == link)
+        #expect(list[1].icon.isEmpty && list[1].iconLink(repoIndex: index).absoluteString == "https://fixture.test/repo/icon/fixture.b.png")
+    }
+
+    @Test func apkIconPrefersDensestLauncher() {
+        func le(_ v: Int, _ n: Int) -> [UInt8] { (0..<n).map { UInt8(truncatingIfNeeded: v >> (8 * $0)) } }
+        var zip: [UInt8] = [], central: [UInt8] = []
+        for (name, body) in [("res/mipmap-xxhdpi/ic_launcher.png", "big"), ("res/mipmap-mdpi/ic_launcher.png", "small"), ("res/mipmap-anydpi/ic_launcher.png", "x")] {
+            let n = Array(name.utf8), data = Array(body.utf8)
+            central += [0x50, 0x4b, 1, 2] + le(20, 2) + le(20, 2) + le(0, 2) + le(0, 2) + le(0, 4) + le(0, 4) + le(data.count, 4) + le(data.count, 4)
+                + le(n.count, 2) + le(0, 2) + le(0, 2) + le(0, 2) + le(0, 2) + le(0, 4) + le(zip.count, 4) + n
+            zip += [0x50, 0x4b, 3, 4] + le(20, 2) + le(0, 2) + le(0, 2) + le(0, 4) + le(0, 4) + le(data.count, 4) + le(data.count, 4)
+                + le(n.count, 2) + le(0, 2) + n + data
+        }
+        let eocd: [UInt8] = [0x50, 0x4b, 5, 6] + le(0, 4) + le(3, 2) + le(3, 2) + le(central.count, 4) + le(zip.count, 4) + le(0, 2)
+        #expect(APKIcon.extract(from: Data(zip + central + eocd)).map { String(decoding: $0, as: UTF8.self) } == "big")
+        #expect(APKIcon.extract(from: Data("not a zip, not a zip, not a zip".utf8)) == nil)
+    }
+
     @Test func fingerprintIsShortened() {
         let hex = String(repeating: "0123456789abcdef", count: 4)
         #expect(ExternalRepo.shortFingerprint(hex) == "0123 4567 89ab cdef … cdef")

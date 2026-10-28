@@ -4,6 +4,7 @@ import SwiftUI
 struct ExternalSourceRoute: Hashable {
     let pkg: String
     let name: String
+    var icon: URL?
 }
 
 struct ExternalSeriesRoute: Hashable {
@@ -21,7 +22,7 @@ struct ExternalSourceRow: View {
     let package: ExternalPackage
 
     var body: some View {
-        NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name)) {
+        NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon)) {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(package.name)
@@ -30,30 +31,60 @@ struct ExternalSourceRow: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } icon: {
-                SourceIcon(url: package.icon, name: package.name, size: 30)
+                SourceIcon(url: package.icon, file: package.iconFile, name: package.name)
             }
         }
         .accessibilityIdentifier("external-source-\(package.pkg)")
     }
 }
 
-/// A package's icon from its repository; its first letter until that loads or when there is none.
+/// A package's icon: the copy saved at install, else its repository's link (http/https, 2 MB cap); its first letter while loading or on failure.
 struct SourceIcon: View {
     let url: URL?
+    var file: URL?
     let name: String
-    var size: CGFloat = 40
+    private static let maxBytes = 2 << 20
+    private static let cache = NSCache<NSURL, UIImage>()
+    @State private var image: UIImage?
 
     var body: some View {
-        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
-            Text(String(name.prefix(1)).uppercased())
-                .font(size > 32 ? .headline : .subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.indigo)
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(String(name.prefix(1)).uppercased())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.indigo)
+            }
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+        .frame(width: 30, height: 30)
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityHidden(true)
+        .task(id: [file, url]) {
+            if let file, let local = UIImage(contentsOfFile: file.path) { image = local; return }
+            guard let url, ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+            if let cached = Self.cache.object(forKey: url as NSURL) { image = cached; return }
+            guard let loaded = await Self.fetch(url) else { return }
+            Self.cache.setObject(loaded, forKey: url as NSURL)
+            image = loaded
+        }
+    }
+
+    private static func fetch(_ url: URL) async -> UIImage? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(maxBytes) else { return nil }
+        var body = Data()
+        do {
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count > maxBytes { return nil }
+            }
+        } catch { return nil }
+        return UIImage(data: body)
     }
 }
 
@@ -117,6 +148,14 @@ struct ExternalSourceView: View {
         .overlay { status }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    SourceIcon(url: route.icon, file: ExternalSources.root.appending(path: "\(route.pkg)/icon.png"), name: route.name)
+                    Text(title).font(.headline)
+                }
+            }
+        }
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")
         .onSubmit(of: .search) {
             term = text.trimmingCharacters(in: .whitespaces)
