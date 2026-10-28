@@ -1,0 +1,120 @@
+import SwiftUI
+import WebKit
+
+/// Cloudflare / bot checks for External Sources: the shared user agent, the retry policy and the check sheet.
+enum WebCheck {
+    struct Failure: Error {}
+
+    /// The web view's own user agent, read once, so requests and the check sheet look like the same browser.
+    @MainActor static let userAgent: String = (WKWebView().value(forKey: "userAgent") as? String) ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+
+    /// Runs `request`; if it comes back as a challenge, shows the check via `present` and retries once.
+    /// Throws `Failure` when it is still a challenge (the caller then shows `WebCheckNeeded`).
+    static func run<R>(_ request: () async throws -> R, isChallenge: (R) -> Bool, present: () async -> Bool) async throws -> R {
+        let first = try await request()
+        guard isChallenge(first) else { return first }
+        guard await present() else { throw Failure() }
+        let second = try await request()
+        if isChallenge(second) { throw Failure() }
+        return second
+    }
+
+    /// Cookies the check sheet is done with: a `cf_clearance` for `host`'s domain.
+    static func cleared(_ cookies: [HTTPCookie], host: String) -> [HTTPCookie]? {
+        let domain = cookies.filter { matches($0, host: host) }
+        return domain.contains { $0.name == "cf_clearance" } ? domain : nil
+    }
+
+    static func matches(_ cookie: HTTPCookie, host: String) -> Bool {
+        let d = cookie.domain.drop { $0 == "." }.lowercased()
+        return host == d || host.hasSuffix("." + d)
+    }
+}
+
+/// Shown when a source still fails after the check.
+struct WebCheckNeeded: View {
+    var open: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("This source needs a quick check", systemImage: "checkmark.shield")
+        } description: {
+            Text("Finish the check on the site, then try again.")
+        } actions: {
+            Button("Open in WebView", action: open).buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// The check sheet: loads `url` (or `html` for fixtures) and closes itself once `cf_clearance` lands.
+struct WebCheckView: View {
+    let url: URL
+    var html: String?
+    var storage: HTTPCookieStorage = .shared
+    var completion: (Bool) -> Void = { _ in }
+    @Environment(\.dismiss) private var dismiss
+    @State private var finished = false
+
+    var body: some View {
+        NavigationStack {
+            WebCheckWeb(url: url, html: html) { cookies in
+                guard !finished else { return }
+                finished = true
+                cookies.forEach(storage.setCookie)
+                completion(true)
+                dismiss()
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(url.host ?? "Check")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        guard !finished else { return }
+                        finished = true
+                        completion(false)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct WebCheckWeb: UIViewRepresentable {
+    let url: URL
+    let html: String?
+    let onCleared: ([HTTPCookie]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(host: url.host ?? "", onCleared: onCleared) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView(frame: .zero)
+        view.customUserAgent = WebCheck.userAgent
+        view.navigationDelegate = context.coordinator
+        view.configuration.websiteDataStore.httpCookieStore.add(context.coordinator)
+        if let html { view.loadHTMLString(html, baseURL: url) } else { view.load(URLRequest(url: url)) }
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
+    }
+
+    final class Coordinator: NSObject, WKHTTPCookieStoreObserver, WKNavigationDelegate {
+        let host: String
+        let onCleared: ([HTTPCookie]) -> Void
+        init(host: String, onCleared: @escaping ([HTTPCookie]) -> Void) { self.host = host; self.onCleared = onCleared }
+
+        func cookiesDidChange(in store: WKHTTPCookieStore) { check(store) }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { check(webView.configuration.websiteDataStore.httpCookieStore) }
+
+        private func check(_ store: WKHTTPCookieStore) {
+            store.getAllCookies { [self] cookies in
+                if let cleared = WebCheck.cleared(cookies, host: host) { onCleared(cleared) }
+            }
+        }
+    }
+}
