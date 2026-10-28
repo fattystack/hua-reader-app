@@ -512,20 +512,20 @@ private struct ChapterRow: View {
     }
 }
 
-/// Streams the pages of a server book into the caches folder, opens at `start` and reports page turns through `save`.
+/// Streams the pages of a server book or source chapter into the caches folder, opens at `start` and reports page turns through `save`.
 struct RemoteReaderView: View {
     /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
     let cache: String?
     let count: Int
     let start: Int
-    let source: ServerSource
-    /// URL of a 0-based page.
-    let pageURL: (Int) -> URL?
+    /// Bytes of a 0-based page.
+    let fetch: (Int) async throws -> Data
     let save: (Int) async throws -> Void
     /// Called each time the reader reaches the last page.
-    var finished: () -> Void = {}
+    let finished: () -> Void
     /// Called with the 0-based page on open and on each page turn.
-    var visit: (Int) -> Void = { _ in }
+    let visit: (Int) -> Void
+    let errorTitle: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var urls: [URL] = []
@@ -534,6 +534,31 @@ struct RemoteReaderView: View {
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var downloadError: String?
+
+    init(
+        cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
+        finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server"
+    ) {
+        self.cache = cache
+        self.count = count
+        self.start = start
+        self.fetch = fetch
+        self.save = save
+        self.finished = finished
+        self.visit = visit
+        self.errorTitle = errorTitle
+    }
+
+    /// A server book: `pageURL` gives the 0-based page's address, fetched with the server's credentials.
+    init(
+        cache: String?, count: Int, start: Int, source: ServerSource, pageURL: @escaping (Int) -> URL?,
+        save: @escaping (Int) async throws -> Void, finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }
+    ) {
+        self.init(cache: cache, count: count, start: start, fetch: { index in
+            guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
+            return try await ServerClient.data(url, source: source)
+        }, save: save, finished: finished, visit: visit)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -576,7 +601,7 @@ struct RemoteReaderView: View {
             visit(new)
             if new == urls.count - 1 { finished() }
         }
-        .komgaAlert($errorMessage, onDismiss: { dismiss() })
+        .komgaAlert($errorMessage, title: errorTitle, onDismiss: { dismiss() })
     }
 
     /// Downloads pages from the saved one onward into the caches folder, showing the book once the first few are in.
@@ -597,8 +622,7 @@ struct RemoteReaderView: View {
             for step in 0..<count {
                 let index = (first + step) % count
                 if !FileManager.default.fileExists(atPath: files[index].path) {
-                    guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
-                    let data = try await ServerClient.data(url, source: source)
+                    let data = try await fetch(index)
                     try data.write(to: files[index], options: .atomic)
                 }
                 if step == min(2, count - 1) {
@@ -640,9 +664,9 @@ struct RemoteReaderView: View {
 }
 
 private extension View {
-    func komgaAlert(_ message: Binding<String?>, onDismiss: @escaping () -> Void = {}) -> some View {
+    func komgaAlert(_ message: Binding<String?>, title: String = "Couldn't load from server", onDismiss: @escaping () -> Void = {}) -> some View {
         alert(
-            "Couldn't load from server",
+            title,
             isPresented: Binding(get: { message.wrappedValue != nil }, set: { if !$0 { message.wrappedValue = nil } })
         ) {
             Button("OK") { message.wrappedValue = nil; onDismiss() }

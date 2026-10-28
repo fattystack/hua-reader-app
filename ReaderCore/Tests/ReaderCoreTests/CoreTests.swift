@@ -72,6 +72,20 @@ final class PageListTests: XCTestCase {
 }
 
 final class ImageHeaderTests: XCTestCase {
+    private func bytes(_ head: [UInt8]) -> Data { Data(head + [UInt8](repeating: 0, count: 32)) }
+
+    func testFileExtensionFromMagicBytes() {
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes([0xFF, 0xD8, 0xFF, 0xE0])), "jpg")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])), "png")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes(Array("GIF89a".utf8))), "gif")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes([0x42, 0x4D])), "bmp")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes(Array("RIFF".utf8) + [0, 0, 0, 0] + Array("WEBP".utf8))), "webp")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes([0, 0, 0, 0x1C] + Array("ftypavif".utf8))), "avif")
+        XCTAssertEqual(ImageHeader.fileExtension(of: bytes([0, 0, 0, 0x1C] + Array("ftypheic".utf8))), "heic")
+        XCTAssertNil(ImageHeader.fileExtension(of: bytes(Array("<html>".utf8))))
+        XCTAssertNil(ImageHeader.fileExtension(of: Data([0xFF, 0xD8])))
+    }
+
     func testPNGAndJPEG() {
         XCTAssertEqual(ImageHeader.pixelSize(of: fakePNG(width: 800, height: 1200)), PixelSize(width: 800, height: 1200))
         XCTAssertEqual(ImageHeader.pixelSize(of: fakeJPEG(width: 720, height: 5000)), PixelSize(width: 720, height: 5000))
