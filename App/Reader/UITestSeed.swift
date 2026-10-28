@@ -45,6 +45,9 @@ enum UITestSeed {
         for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(RemoteReaderView.modeDefaultsKey("")) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         if seed {
             let now = Date.now
             for (index, sample) in samples.enumerated() {

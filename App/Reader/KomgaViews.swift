@@ -637,9 +637,6 @@ struct RemoteReaderView: View {
         }
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
-        .onChange(of: mode) { _, new in
-            if let modeKey { UserDefaults.standard.set(new.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
-        }
         .onChange(of: page) { _, new in
             scheduleSync()
             visit(new)
@@ -694,7 +691,11 @@ struct RemoteReaderView: View {
             if count > 1 {
                 ReaderPageSlider(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo)
             }
-            ReaderModeBar(mode: $mode) { showDisplay = true }
+            // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
+            ReaderModeBar(mode: Binding(get: { mode }, set: { pick in
+                mode = pick
+                if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
+            })) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
