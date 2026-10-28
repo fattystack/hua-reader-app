@@ -62,19 +62,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.tests
         GENERATE_INFOPLIST_FILE: YES
-  # F19 spike, opt-in: needs ExternalSources/build-xcframework.sh first and is in no CI scheme.
-  ExternalSourcesSpike:
-    type: bundle.unit-test
-    platform: iOS
-    sources:
-      - path: ../ExternalSources/Spike
-    dependencies:
-      - framework: ../ExternalSources/DexVM.xcframework
-        embed: false
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.externalsourcesspike
-        GENERATE_INFOPLIST_FILE: YES
   ReaderUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -102,11 +89,3 @@ schemes:
       targets:
         - ReaderTests
         - ReaderUITests
-  ExternalSourcesSpike:
-    build:
-      targets:
-        ExternalSourcesSpike: [test]
-    test:
-      config: Debug
-      targets:
-        - ExternalSourcesSpike

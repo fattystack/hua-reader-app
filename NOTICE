@@ -14,7 +14,3 @@ Komikku are not affiliated with Reader and do not endorse it.
 
 The Swift package linked into Reader is ZIPFoundation 0.9.20 (MIT).
 Its license text is in Licenses/ZIPFoundation-LICENSE.txt. See CREDITS.md.
-
-Spike branch only: Reader also links dexvm 0.2.1 (Apache-2.0,
-https://github.com/tachibana-shin/dexvm). Its license text is in
-Licenses/dexvm-LICENSE.txt.
