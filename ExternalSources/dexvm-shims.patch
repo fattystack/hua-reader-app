@@ -1026,6 +1026,83 @@ index ed5e4fc..73118ec 100644
      ne!(
          "Ljava/util/concurrent/locks/ReentrantLock;",
          "<init>",
+diff --git a/src/vm/native/jsoup/mod.rs b/src/vm/native/jsoup/mod.rs
+index bcee35c..95dea5f 100644
+--- a/src/vm/native/jsoup/mod.rs
++++ b/src/vm/native/jsoup/mod.rs
+@@ -63,15 +63,30 @@ fn normalize_attr_values(selector: &str) -> String {
+     out
+ }
+ 
++/// jsoup's text pseudo-classes, each paired with the dom_query form it is rewritten to.
++/// `:containsOwn` / `:containsData` have no dom_query counterpart and used to make the
++/// whole selector fail to parse (so `script:containsData(cdns =)` silently matched
++/// nothing); `:has-text` checks every descendant text node, script bodies included, which
++/// is a superset of both.
++const CONTAINS_FORMS: [(&str, &str); 3] = [
++    (":containsData(", ":has-text("),
++    (":containsOwn(", ":has-text("),
++    (":contains(", ":contains("),
++];
++
+ /// jsoup `:contains(...)` is not W3C; quote the argument inside `:contains`.
+ fn normalize_contains(selector: &str) -> String {
+     let mut out = String::with_capacity(selector.len());
+     let chars: Vec<char> = selector.chars().collect();
+     let mut i = 0;
+     while i < chars.len() {
+-        if chars[i..].starts_with(&[':', 'c', 'o', 'n', 't', 'a', 'i', 'n', 's', '(']) {
+-            out.push_str(":contains(");
+-            i += 10;
++        let form = CONTAINS_FORMS.iter().find(|(jsoup, _)| {
++            let pat: Vec<char> = jsoup.chars().collect();
++            chars[i..].starts_with(&pat)
++        });
++        if let Some((jsoup, dom)) = form {
++            out.push_str(dom);
++            i += jsoup.chars().count();
+             let mut inner = String::new();
+             let mut depth = 1;
+             while i < chars.len() && depth > 0 {
+diff --git a/src/vm/native/jsoup/tests.rs b/src/vm/native/jsoup/tests.rs
+index 10f0593..45e48da 100644
+--- a/src/vm/native/jsoup/tests.rs
++++ b/src/vm/native/jsoup/tests.rs
+@@ -361,6 +361,34 @@ fn contains_normalization() {
+         normalize_contains("a:contains(x) b"),
+         r#"a:contains("x") b"#
+     );
++    assert_eq!(
++        normalize_contains("script:containsData(cdns =)"),
++        r#"script:has-text("cdns =")"#
++    );
++    assert_eq!(
++        normalize_contains("td:containsOwn(author) + td a"),
++        r#"td:has-text("author") + td a"#
++    );
++}
++
++#[test]
++fn contains_data_selects_script_bodies() {
++    with_vm(|vm| {
++        let doc = doc_of(
++            vm,
++            r#"<html><body><script>var x = 1;</script><script>var cdns = ["a"];</script></body></html>"#,
++            None,
++        );
++        let sel = s(vm, "script:containsData(cdns =)");
++        let hits = document_select(vm, &[doc, sel]).unwrap();
++        let n = match payload(vm, hits) {
++            Some(Native::JsoupElements { ids, .. }) => ids.len(),
++            _ => panic!("expected Elements"),
++        };
++        assert_eq!(n, 1);
++        let el = elements_first(vm, &[hits]).unwrap();
++        assert_eq!(s_of!(vm, element_data(vm, &[el])), r#"var cdns = ["a"];"#);
++    });
+ }
+ 
+ #[test]
 diff --git a/src/vm/native/keiyoushi.rs b/src/vm/native/keiyoushi.rs
 index c0ecda0..0f7b8b7 100644
 --- a/src/vm/native/keiyoushi.rs
@@ -1169,6 +1246,28 @@ index d3c0c2d..767b900 100644
      ne!("Lkotlin/collections/ArraysKt;", "copyOfRange", "([BII)[B", false, arrayskt_copy_of_range),
      ne!("Lkotlin/collections/ArraysKt;", "toList", "([I)Ljava/util/List;", false, arrayskt_int_to_list),
      ne!(
+diff --git a/src/vm/native/kotlin/sequences.rs b/src/vm/native/kotlin/sequences.rs
+index e40f7ea..25dcb40 100644
+--- a/src/vm/native/kotlin/sequences.rs
++++ b/src/vm/native/kotlin/sequences.rs
+@@ -52,12 +52,15 @@ fn sequence_map_indexed(vm: &mut Vm, args: &[JValue]) -> R {
+     let f = args[1];
+     let mut out = Vec::with_capacity(values.len());
+     for (i, value) in values.into_iter().enumerate() {
++        // A `(Int, T) -> R` lambda only keeps the erased `invoke(Object, Object)` once R8 has
++        // stripped the typed overload, so the index is boxed like Kotlin's own call site does.
++        let index = box_int_value(vm, "Ljava/lang/Integer;", JValue::Int(i as i32))?;
+         out.push(inv_virt(
+             vm,
+             f,
+             "invoke",
+-            "(ILjava/lang/Object;)Ljava/lang/Object;",
+-            &[JValue::Int(i as i32), value],
++            "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
++            &[index, value],
+         )?);
+     }
+     alloc(vm, "Lkotlin/sequences/Sequence;", Native::List(out))
 diff --git a/src/vm/native/kotlin/support.rs b/src/vm/native/kotlin/support.rs
 index 363c90b..1e8d30c 100644
 --- a/src/vm/native/kotlin/support.rs
@@ -1350,6 +1449,37 @@ index 6d3cd47..cb8a691 100644
      let hay = &text[start..];
      let mut best: Option<(usize, &str)> = None;
      for needle in &needles {
+diff --git a/src/vm/native/okio.rs b/src/vm/native/okio.rs
+index ad4e4b3..2eb96e5 100644
+--- a/src/vm/native/okio.rs
++++ b/src/vm/native/okio.rs
+@@ -413,6 +413,18 @@ fn okio_buffer_write_range(vm: &mut Vm, args: &[JValue]) -> R {
+     Ok(args[0])
+ }
+ 
++/// `new Buffer()`: starts empty, so reads on it return nothing instead of tripping over a missing payload.
++fn okio_buffer_init(vm: &mut Vm, args: &[JValue]) -> R {
++    let Some(JValue::Obj(this)) = args.first().copied() else {
++        return Err(npe(vm));
++    };
++    vm.arena.objects[this as usize].native = Some(Native::OkioBuf {
++        bytes: Vec::new(),
++        pos: 0,
++    });
++    Ok(JValue::Null)
++}
++
+ fn okio_buffer_write_utf8(vm: &mut Vm, args: &[JValue]) -> R {
+     let s = jstr(vm, args[1])?;
+     match payload_mut(vm, args[0]) {
+@@ -642,6 +654,7 @@ pub(crate) const OKIO_TABLE: &[NativeEntry] = &[
+         true,
+         okio_forwarding_source_read
+     ),
++    ne!("Lokio/Buffer;", "<init>", "()V", true, okio_buffer_init),
+     ne!(
+         "Lokio/Buffer;",
+         "writeAll",
 diff --git a/src/vm/native/quickjs.rs b/src/vm/native/quickjs.rs
 index 4c00fea..c7e3948 100644
 --- a/src/vm/native/quickjs.rs
