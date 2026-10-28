@@ -221,3 +221,37 @@ final class ExternalRepoRecord {
 
     func sourceCount(showAdult: Bool) -> Int { showAdult ? sourceCount : sourceCount - adultSourceCount }
 }
+
+/// A source package whose APK was downloaded and verified. Its files live in Application Support/ExternalSources/<pkg>.
+@Model
+final class InstalledExtensionRecord {
+    var pkg: String = ""
+    var name: String = ""
+    var versionCode: Int = 0
+    var versionName: String = ""
+    var repoURL: String = ""
+    var lang: String = ""
+    var nsfw: Bool = false
+    var sourceCount: Int = 0
+    var installedAt: Date = Date.now
+    /// Newer version seen in the repository at the last check; 0 when up to date.
+    var updateVersionCode: Int = 0
+    var updateVersionName: String = ""
+
+    init(pkg: String) { self.pkg = pkg }
+
+    var hasUpdate: Bool { updateVersionCode > versionCode }
+
+    func apply(_ source: ExternalSource, repoURL: String) {
+        name = source.name
+        versionCode = source.versionCode
+        versionName = source.versionName
+        self.repoURL = repoURL
+        lang = source.languageLabel
+        nsfw = source.nsfw
+        sourceCount = source.sourceCount
+        installedAt = .now
+        updateVersionCode = 0
+        updateVersionName = ""
+    }
+}

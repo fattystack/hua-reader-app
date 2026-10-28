@@ -1,9 +1,11 @@
 import ReaderCore
+import SwiftData
 import SwiftUI
 
 struct MoreView: View {
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @AppStorage(Privacy.incognitoKey) private var incognito = false
+    @Query private var installedSources: [InstalledExtensionRecord]
 
     var body: some View {
         NavigationStack {
@@ -38,6 +40,7 @@ struct MoreView: View {
                     } label: {
                         Label { Text("External Sources") } icon: { IconTile(systemName: "globe", color: .orange) }
                     }
+                    .badge(installedSources.filter(\.hasUpdate).count)
                     NavigationLink {
                         StatisticsView()
                     } label: {

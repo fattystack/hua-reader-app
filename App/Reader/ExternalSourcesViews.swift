@@ -23,6 +23,8 @@ enum ExternalSources {
 struct ExternalSourcesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \ExternalRepoRecord.addedAt) private var repos: [ExternalRepoRecord]
+    @Query(sort: \InstalledExtensionRecord.name) private var installed: [InstalledExtensionRecord]
+    @State private var removing: [ExternalRepoRecord] = []
     @AppStorage(ExternalSources.noticeKey) private var accepted = false
     @AppStorage(ExternalSources.adultKey) private var showAdult = false
     @State private var showNotice = false
@@ -54,13 +56,31 @@ struct ExternalSourcesView: View {
                         }
                     }
                     .onDelete { offsets in
-                        offsets.map { repos[$0] }.forEach(context.delete)
-                        try? context.save()
+                        let doomed = offsets.map { repos[$0] }
+                        if doomed.contains(where: { repo in installed.contains { $0.repoURL == repo.url } }) { removing = doomed } else { remove(doomed, uninstall: false) }
                     }
                 } header: {
                     Text("Repositories")
                 } footer: {
                     Text("Swipe left on a repository to remove it.")
+                }
+                if !installed.isEmpty {
+                    Section("Installed") {
+                        ForEach(installed) { item in
+                            VStack(alignment: .leading) {
+                                Text(item.name)
+                                Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
+                                    .font(.footnote)
+                                    .foregroundStyle(item.hasUpdate ? Theme.indigo : .secondary)
+                            }
+                            .swipeActions {
+                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                            }
+                            .contextMenu {
+                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                            }
+                        }
+                    }
                 }
                 Section {
                     Toggle("Show 18+ Sources", isOn: $showAdult)
@@ -97,7 +117,23 @@ struct ExternalSourcesView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .confirmationDialog("Remove Repository", isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }), titleVisibility: .visible) {
+            Button("Remove and Uninstall Its Sources", role: .destructive) { remove(removing, uninstall: true) }
+            Button("Remove, Keep Installed Sources") { remove(removing, uninstall: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Some sources from this repository are installed.")
+        }
         .sheet(isPresented: $adding) { AddRepositoryView(existing: Set(repos.map(\.url))) }
+    }
+
+    private func remove(_ doomed: [ExternalRepoRecord], uninstall: Bool) {
+        for repo in doomed {
+            if uninstall { installed.filter { $0.repoURL == repo.url }.forEach { ExternalSources.uninstall($0, in: context) } }
+            context.delete(repo)
+        }
+        try? context.save()
+        removing = []
     }
 
     private func add() {
@@ -227,6 +263,9 @@ struct ExternalRepoDetailView: View {
     @State private var loaded: ExternalRepo?
     @State private var error: String?
     @State private var language: String?
+    @Query private var installed: [InstalledExtensionRecord]
+    @State private var working: Set<String> = []
+    @State private var failure: String?
 
     var body: some View {
         List {
@@ -260,7 +299,17 @@ struct ExternalRepoDetailView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Install") {}.buttonStyle(.bordered).controlSize(.small).disabled(true)
+                            trailing(for: item)
+                        }
+                        .swipeActions {
+                            if let record = record(for: item) {
+                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            }
+                        }
+                        .contextMenu {
+                            if let record = record(for: item) {
+                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            }
                         }
                     }
                 }
@@ -271,6 +320,11 @@ struct ExternalRepoDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Couldn’t Install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(failure ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
@@ -286,8 +340,34 @@ struct ExternalRepoDetailView: View {
                 let fresh = try await ExternalSources.load(url)
                 loaded = fresh
                 repo.apply(fresh)
+                ExternalSources.noteUpdates(from: fresh, in: context)
                 try? context.save()
             } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func record(for item: ExternalSource) -> InstalledExtensionRecord? { installed.first { $0.pkg == item.packageName } }
+
+    @ViewBuilder
+    private func trailing(for item: ExternalSource) -> some View {
+        let record = record(for: item)
+        if working.contains(item.packageName) {
+            ProgressView().accessibilityLabel("Installing")
+        } else if let record, !item.isUpdate(over: record.versionCode) {
+            Text("Installed · \(record.versionName)").font(.footnote).foregroundStyle(.secondary)
+        } else {
+            Button(record == nil ? "Install" : "Update") { install(item) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("install-\(item.packageName)")
+        }
+    }
+
+    private func install(_ item: ExternalSource) {
+        working.insert(item.packageName)
+        Task {
+            defer { working.remove(item.packageName) }
+            do { try await ExternalSources.install(item, from: repo, in: context) } catch { failure = error.localizedDescription }
         }
     }
 

@@ -10,9 +10,11 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var versionName: String
     public var nsfw: Bool
     public var sourceCount: Int
+    /// APK file name or full URL when the index gives one.
+    public var apk: String
     public var id: String { packageName }
 
-    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int) {
+    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "") {
         self.name = name
         self.packageName = packageName
         self.languages = languages
@@ -20,6 +22,7 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
         self.versionName = versionName
         self.nsfw = nsfw
         self.sourceCount = sourceCount
+        self.apk = apk
     }
 
     /// "EN", "ALL" or "MULTI" when the package spans several languages.
@@ -148,6 +151,7 @@ public enum ExternalRepoParser {
             var code: Int?
             var version: String?
             var nsfw: Int?
+            var apk: String?
             var sources: [Item]?
         }
         guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else { throw ExternalRepoError.notARepo }
@@ -157,7 +161,7 @@ public enum ExternalRepoParser {
             let langs = Set(own.isEmpty ? [entry.lang].compactMap { $0 } : own)
             return ExternalSource(
                 name: entry.name, packageName: entry.pkg, languages: langs.sorted(), versionCode: entry.code ?? 0,
-                versionName: entry.version ?? "", nsfw: entry.nsfw == 1, sourceCount: max(entry.sources?.count ?? 0, 1)
+                versionName: entry.version ?? "", nsfw: entry.nsfw == 1, sourceCount: max(entry.sources?.count ?? 0, 1), apk: entry.apk ?? ""
             )
         }
     }

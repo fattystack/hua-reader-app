@@ -47,6 +47,7 @@ struct ReaderApp: App {
             // The default configuration name is unchanged, so existing on-device stores keep opening.
             return try ModelContainer(
                 for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self,
+                InstalledExtensionRecord.self,
                 configurations: ModelConfiguration(cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none)
             )
         } catch {
@@ -58,6 +59,7 @@ struct ReaderApp: App {
                     UpdateRecord.self,
                     SavedSeries.self,
                     ExternalRepoRecord.self,
+                    InstalledExtensionRecord.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
             } catch {
