@@ -97,7 +97,10 @@ private struct WebCheckWeb: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(host: url.host ?? "", onCleared: onCleared) }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero)
+        // A fresh store each time: an old cf_clearance left over from another network would end the check before it runs.
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = WebCheck.userAgent
         view.navigationDelegate = context.coordinator
         view.configuration.websiteDataStore.httpCookieStore.add(context.coordinator)
