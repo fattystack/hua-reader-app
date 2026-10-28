@@ -26,11 +26,32 @@ fn err_json(msg: impl std::fmt::Display) -> String {
     json!({ "error": msg.to_string() }).to_string()
 }
 
+thread_local! {
+    static LAST_PANIC: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Keeps the panic's message and place, so a failing source reports what broke instead of a bare "panic".
+fn record_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            let at = info.location().map(|l| format!(" ({}:{})", l.file(), l.line())).unwrap_or_default();
+            LAST_PANIC.with(|p| *p.borrow_mut() = format!("{msg}{at}"));
+            default(info);
+        }));
+    });
+}
+
 fn guard(f: impl FnOnce() -> Result<Value, String>) -> *mut c_char {
+    record_panics();
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(v)) => out(v.to_string()),
         Ok(Err(e)) => out(err_json(e)),
-        Err(_) => out(err_json("panic inside dexvm")),
+        Err(_) => out(err_json(format!("panic inside dexvm: {}", LAST_PANIC.with(|p| p.take())))),
     }
 }
 
@@ -85,6 +106,7 @@ fn src(e: &DexEngine, i: i32) -> Result<Source, String> {
 
 #[no_mangle]
 pub unsafe extern "C" fn dex_open(path: *const c_char, err: *mut *mut c_char) -> *mut DexEngine {
+    record_panics();
     let r = catch_unwind(AssertUnwindSafe(|| {
         let mut ext = Keiyoushi::open(&cstr(path)).map_err(|e| format!("{e:?}"))?;
         // Third-party code: keep network (it only reaches the app's HTTP callback), drop files, processes and env.
@@ -97,7 +119,7 @@ pub unsafe extern "C" fn dex_open(path: *const c_char, err: *mut *mut c_char) ->
     match r {
         Ok(Ok(ext)) => Box::into_raw(Box::new(DexEngine { ext, sources: vec![] })),
         Ok(Err(m)) => { if !err.is_null() { *err = out(m) }; std::ptr::null_mut() }
-        Err(_) => { if !err.is_null() { *err = out("panic".into()) }; std::ptr::null_mut() }
+        Err(_) => { if !err.is_null() { *err = out(format!("panic: {}", LAST_PANIC.with(|p| p.take()))) }; std::ptr::null_mut() }
     }
 }
 
