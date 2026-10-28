@@ -277,6 +277,28 @@ struct CreditsView: View {
                 }
             }
 
+            Section("Native libraries") {
+                ForEach(Credits.nativeLibraries, id: \.name) { library in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(library.name)
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                            LicenseBadge(text: library.license)
+                        }
+                        Text("\(library.version) · \(library.copyright)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(library.url)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(library.name), \(library.license) license")
+                }
+            }
+
             Section {
                 NavigationLink("Full license texts") { LicensesView() }
             } footer: {
@@ -308,6 +330,9 @@ struct LicensesView: View {
             }
             NavigationLink("MIT License (ZIPFoundation)") {
                 LicenseTextView(title: "ZIPFoundation", resource: "ZIPFoundation-LICENSE")
+            }
+            NavigationLink("Apache License 2.0 (dexvm)") {
+                LicenseTextView(title: "dexvm", resource: "dexvm-LICENSE")
             }
         }
         .navigationTitle("Licenses")

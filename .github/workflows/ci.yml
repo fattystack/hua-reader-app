@@ -98,6 +98,23 @@ jobs:
           git checkout -- ReaderCore/Package.resolved
           swift test --package-path ReaderCore
 
+      - name: DexVM framework
+        run: |
+          set -euo pipefail
+          # Built once per (dexvm pin, patch, FFI sources) in a runner-local cache; a hit only copies it (seconds).
+          # The launchd runner's PATH lacks ~/.cargo/bin; build-xcframework.sh adds it.
+          key=$(ExternalSources/cache-key.sh)
+          cache="$HOME/Library/Caches/manga-reader-dexvm/$key"
+          if [[ ! -d "$cache/DexVM.xcframework" ]]; then
+            tmp="$cache.tmp.$$"
+            rm -rf "$tmp"
+            ExternalSources/build-xcframework.sh "$tmp"
+            rm -rf "$cache"
+            mv "$tmp" "$cache"
+          fi
+          rm -rf ExternalSources/DexVM.xcframework
+          ln -s "$cache/DexVM.xcframework" ExternalSources/DexVM.xcframework
+
       - name: Generate Xcode project
         run: |
           set -euo pipefail

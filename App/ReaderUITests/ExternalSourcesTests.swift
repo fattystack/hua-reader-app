@@ -46,4 +46,89 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["No Repositories Added"].waitForExistence(timeout: 5))
     }
+
+    /// Adds the fixture repository and opens it.
+    private func openFixtureRepo() {
+        app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        tab("More").tap()
+        app.buttons["External Sources"].tap()
+        app.buttons["Add Repository"].tap()
+        app.alerts.firstMatch.buttons["I Understand"].tap()
+        let field = app.textFields["repoLinkField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("https://external.test/repo/repo.json\n")
+        XCTAssertTrue(text("Name, Fixture Repo").waitForExistence(timeout: 10))
+        app.buttons["confirmRepo"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fixture Repo")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(text("Sample Source A").waitForExistence(timeout: 10))
+    }
+
+    func testInstallAndUninstall() {
+        openFixtureRepo()
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["install-fixture.a"].exists)
+        snap("94-external-installed")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Installed"].waitForExistence(timeout: 5))
+        snap("95-external-installed-list")
+        let installed = app.staticTexts["Sample Source A"].firstMatch
+        installed.swipeLeft()
+        app.buttons["Uninstall"].tap()
+        XCTAssertFalse(app.staticTexts["Installed"].waitForExistence(timeout: 2))
+    }
+
+    func testMismatchedKeyIsRefused() {
+        openFixtureRepo()
+        app.buttons["install-fixture.b"].tap()
+        let alert = app.alerts["Couldn’t Install"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.staticTexts["This source’s signing key doesn’t match the repository."].exists, alert.debugDescription)
+        snap("96-external-key-mismatch")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["install-fixture.b"].exists, "still not installed")
+    }
+
+    /// Installs the fixture source, then browses it: the External section, the Popular grid, search inside the source
+    /// and "Search all sources". The fixture adapter answers; no real package runs.
+    func testBrowseInstalledSource() {
+        openFixtureRepo()
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+
+        tab("Browse").tap()
+        XCTAssertTrue(app.staticTexts["External"].waitForExistence(timeout: 5))
+        let row = app.buttons["external-source-fixture.a"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        snap("97-external-browse")
+
+        row.tap()
+        let one = app.buttons["Fixture Popular One"]
+        XCTAssertTrue(one.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Fixture Popular Five"].exists)
+        snap("98-external-source")
+
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Two\n")
+        XCTAssertTrue(app.buttons["Fixture Popular Two"].waitForExistence(timeout: 10))
+        XCTAssertFalse(one.exists)
+
+        app.buttons["Fixture Popular Two"].tap()
+        XCTAssertTrue(app.staticTexts["Fixture Author"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let all = app.searchFields.firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        all.typeText("Three\n")
+        XCTAssertTrue(app.buttons["Fixture Popular Three"].waitForExistence(timeout: 10))
+        snap("99-external-search")
+    }
 }

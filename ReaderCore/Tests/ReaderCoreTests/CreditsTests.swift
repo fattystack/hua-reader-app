@@ -37,6 +37,21 @@ final class CreditsTests: XCTestCase {
         XCTAssertTrue(license.contains("Thomas Zoechling"))
     }
 
+    func testNativeLibraryIsCreditedWithItsLicense() throws {
+        let root = try repoRoot()
+        XCTAssertEqual(Credits.nativeLibraries.map(\.name), ["dexvm"])
+        XCTAssertEqual(Credits.nativeLibraries.map(\.license), ["Apache-2.0"])
+        let license = try String(contentsOf: root.appendingPathComponent("Licenses/dexvm-LICENSE.txt"), encoding: .utf8)
+        XCTAssertTrue(license.contains("Apache License"))
+        let script = try String(contentsOf: root.appendingPathComponent("ExternalSources/build-xcframework.sh"), encoding: .utf8)
+        XCTAssertTrue(script.contains("REV=38d3438d7e36b5c2c17414029fd36b2d717eefcb"), "credited commit must be the pinned one")
+        for name in ["CREDITS.md", "NOTICE"] {
+            let text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
+            XCTAssertTrue(text.contains("dexvm"), name)
+            XCTAssertTrue(text.contains("38d3438d7e36b5c2c17414029fd36b2d717eefcb"), name)
+        }
+    }
+
     func testCreditDocumentsMentionBothProjectsAndTheSwiftDependency() throws {
         let root = try repoRoot()
         for name in ["CREDITS.md", "NOTICE"] {

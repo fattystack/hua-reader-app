@@ -6,6 +6,8 @@ struct BrowseView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
+    @Query(sort: \InstalledExtensionRecord.name) private var allInstalled: [InstalledExtensionRecord]
+    private var installed: [InstalledExtensionRecord] { allInstalled.filter(\.hasFile) }
     @Environment(ProStore.self) private var pro
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var showAddServer = false
@@ -13,6 +15,7 @@ struct BrowseView: View {
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var results: [SearchGroup<BrowseHit>]?
+    @State private var externalResults: [ExternalSearchGroup] = []
     @State private var searching = false
     @State private var migrating = false
 
@@ -34,6 +37,8 @@ struct BrowseView: View {
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .komgaDestinations()
+            .navigationDestination(for: ExternalSourceRoute.self) { ExternalSourceView(route: $0) }
+            .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             #if DEBUG
             .onChange(of: servers.count, initial: true) { // `-UITestDropKavitaKey`: simulate a Keychain that lost the key.
                 guard ProcessInfo.processInfo.arguments.contains("-UITestDropKavitaKey") else { return }
@@ -50,18 +55,20 @@ struct BrowseView: View {
                 if !downloadedOnly { BrowseModePicker(migrating: $migrating) } // Migrate needs servers.
                 if let results {
                     ForEach(results, id: \.id) { searchSection($0) }
+                    ForEach(externalResults) { externalSearchSection($0) }
                 } else {
                     deviceSection
                     if !downloadedOnly {
                         serversSection
+                        externalSection
                         addSection
                     }
                 }
             }
             .overlay {
-                if searching {
+                if searching, results?.isEmpty ?? true, externalResults.isEmpty {
                     ProgressView()
-                } else if let results, results.isEmpty {
+                } else if let results, results.isEmpty, externalResults.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
             }
@@ -69,6 +76,7 @@ struct BrowseView: View {
             .onSubmit(of: .search) { Task { await search() } }
             .onChange(of: query) { // Editing or clearing drops stale results; the in-flight answer is ignored below.
                 results = nil
+                externalResults = []
                 searching = false
             }
     }
@@ -104,6 +112,33 @@ struct BrowseView: View {
             Text("Servers")
         } footer: {
             Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
+        }
+    }
+
+    @ViewBuilder
+    private var externalSection: some View {
+        if !installed.isEmpty {
+            Section("External") {
+                ForEach(installed.map(ExternalPackage.init)) { ExternalSourceRow(package: $0) }
+            }
+        }
+    }
+
+    private func externalSearchSection(_ group: ExternalSearchGroup) -> some View {
+        Section(group.package.name) {
+            if let error = group.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            ForEach(group.items) { series in
+                Button { path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series)) } label: {
+                    HStack(spacing: 12) {
+                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url).frame(width: 44)
+                        Text(series.title).lineLimit(2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -152,11 +187,17 @@ struct BrowseView: View {
         guard !term.isEmpty else { return }
         searching = true
         results = []
-        let found = await BrowseSearch.run(term, in: downloadedOnly ? [] : servers.compactMap(BrowseSource.init))
-        // A newer query or a cleared field wins over a slow answer.
-        guard term == query.trimmingCharacters(in: .whitespaces) else { return }
-        results = found
-        searching = false
+        externalResults = []
+        let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
+        let packages = downloadedOnly ? [] : installed.map(ExternalPackage.init)
+        // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
+        async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
+            if term == query.trimmingCharacters(in: .whitespaces) { externalResults = groups }
+        }
+        let found = await BrowseSearch.run(term, in: sources)
+        if term == query.trimmingCharacters(in: .whitespaces) { results = found }
+        await external
+        if term == query.trimmingCharacters(in: .whitespaces) { searching = false }
     }
 
     private func delete(at offsets: IndexSet) {
