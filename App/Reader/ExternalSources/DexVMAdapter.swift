@@ -5,16 +5,21 @@ import Foundation
 private final class Worker: @unchecked Sendable {
     private let lock = NSCondition()
     private var jobs: [() -> Void] = []
+    private var background: [() -> Void] = []
 
-    func add(_ job: @escaping () -> Void) {
-        lock.lock(); jobs.append(job); lock.signal(); lock.unlock()
+    /// Background jobs (images) run only when no other call is waiting.
+    func add(background isBackground: Bool = false, _ job: @escaping () -> Void) {
+        lock.lock()
+        if isBackground { background.append(job) } else { jobs.append(job) }
+        lock.signal()
+        lock.unlock()
     }
 
     func loop() {
         while true {
             lock.lock()
-            while jobs.isEmpty { lock.wait() }
-            let j = jobs.removeFirst()
+            while jobs.isEmpty && background.isEmpty { lock.wait() }
+            let j = jobs.isEmpty ? background.removeFirst() : jobs.removeFirst()
             lock.unlock()
             j()
         }
@@ -57,19 +62,31 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         return .success(e)
     }
 
-    private func call<T: Decodable>(_ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
-        let raw: Result<String, ExternalSourceError> = await withCheckedContinuation { cont in
-            worker.add {
-                switch self.opened() {
-                case .failure(let error): cont.resume(returning: .failure(error))
-                case .success(let e):
-                    guard let p = f(e) else { cont.resume(returning: .failure(.failed("no answer"))); return }
-                    cont.resume(returning: .success(String(cString: p)))
-                    dex_free_string(p)
+    private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
+        let job = Once<String>()
+        let raw = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                job.wait(cont)
+                worker.add(background: background) {
+                    // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
+                    guard !job.isFinished else { return }
+                    Task {
+                        try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
+                        job.finish(.failure(ExternalSourceError.timeout))
+                    }
+                    switch self.opened() {
+                    case .failure(let error): job.finish(.failure(error))
+                    case .success(let e):
+                        guard let p = f(e) else { job.finish(.failure(ExternalSourceError.failed("no answer"))); return }
+                        job.finish(.success(String(cString: p)))
+                        dex_free_string(p)
+                    }
                 }
             }
+        } onCancel: {
+            job.finish(.failure(CancellationError()))
         }
-        let data = Data(try raw.get().utf8)
+        let data = Data(raw.utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = obj["error"] as? String {
             throw ExternalSourceError.failed(e)
         }
@@ -103,11 +120,15 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     }
     func image(source: Int, page: ExternalPage) async throws -> Data {
         struct R: Decodable { let body_b64: String }
-        let r: R = try await call { dex_image_json($0, Int32(source), page.url, page.image_url) }
+        let r: R = try await call(background: true) { dex_image_json($0, Int32(source), page.url, page.image_url) }
         guard let d = Data(base64Encoded: r.body_b64) else { throw ExternalSourceError.failed("unreadable image") }
         return d
     }
 }
+
+/// Largest response handed to a source, so a huge body never reaches the interpreter.
+// shortcut: checked after the download finishes; stream with a delegate if large responses ever hurt memory.
+private let maxBody = 32 << 20
 
 private let session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
@@ -117,17 +138,21 @@ private let session: URLSession = {
 
 /// Runs on the dexvm thread, which is never the main thread.
 // shortcut: blocks the dexvm thread with a semaphore per request; replace with an async bridge if the interpreter ever supports suspension.
+// shortcut: one cookie store shared by every package; give each its own session if a source's cookies clash with another's.
 private let httpCallback: DexHttpCallback = { _, reqJSON in
     let req = (try? JSONSerialization.jsonObject(with: Data(String(cString: reqJSON!).utf8))) as? [String: Any] ?? [:]
     nonisolated(unsafe) var out: [String: Any] = ["code": 0, "message": "bad request", "headers": [], "body_b64": NSNull()]
-    if let s = req["url"] as? String, let url = URL(string: s) {
+    // Only web requests; file:, data: and custom schemes stay off limits.
+    if let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) {
         var r = URLRequest(url: url)
         r.httpMethod = req["method"] as? String ?? "GET"
         for h in req["headers"] as? [[String]] ?? [] where h.count == 2 { r.addValue(h[1], forHTTPHeaderField: h[0]) }
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)
         session.dataTask(with: r) { data, resp, error in
-            if let http = resp as? HTTPURLResponse {
+            if let data, data.count > maxBody {
+                out["message"] = "response too large"
+            } else if let http = resp as? HTTPURLResponse {
                 out = [
                     "code": http.statusCode,
                     "message": HTTPURLResponse.localizedString(forStatusCode: http.statusCode),

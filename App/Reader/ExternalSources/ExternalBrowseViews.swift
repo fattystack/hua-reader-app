@@ -211,16 +211,20 @@ struct ExternalSearchGroup: Identifiable, Sendable {
 }
 
 enum ExternalBrowseSearch {
-    /// Searches the first source of every package at once; a package that fails or hangs reports its own error.
+    /// Searches the first source of every package at once and hands `update` the groups so far, in package order, as each
+    /// package answers; a package that fails or hangs reports its own error.
     // shortcut: only a package's first source (language) is searched; add a per-language choice if that proves too narrow.
-    static func run(_ term: String, in packages: [ExternalPackage]) async -> [ExternalSearchGroup] {
-        let groups = await withTaskGroup(of: ExternalSearchGroup.self) { tasks in
-            for package in packages { tasks.addTask { await search(term, in: package) } }
-            return await tasks.reduce(into: []) { $0.append($1) }
-        }
+    static func run(_ term: String, in packages: [ExternalPackage], update: @escaping @MainActor ([ExternalSearchGroup]) -> Void) async {
         let order = packages.map(\.pkg)
-        return groups.filter { !$0.items.isEmpty || $0.error != nil }
-            .sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+        await withTaskGroup(of: ExternalSearchGroup.self) { tasks in
+            for package in packages { tasks.addTask { await search(term, in: package) } }
+            var groups: [ExternalSearchGroup] = []
+            for await group in tasks where !group.items.isEmpty || group.error != nil {
+                groups.append(group)
+                groups.sort { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+                await update(groups)
+            }
+        }
     }
 
     private static func search(_ term: String, in package: ExternalPackage) async -> ExternalSearchGroup {

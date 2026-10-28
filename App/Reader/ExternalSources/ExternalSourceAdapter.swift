@@ -124,36 +124,51 @@ struct TimedAdapter: ExternalSourceAdapter {
 extension ExternalSources {
     static let callTimeout: TimeInterval = 20
 
-    /// Runs `op` and gives up after `seconds`. The abandoned call keeps its worker thread until it returns.
+    /// Runs `op` and gives up after `seconds` or when the caller is cancelled. The abandoned call keeps running until it returns.
     // shortcut: a hung source keeps its thread (and queues later calls behind it); drop the engine and start a fresh one if that ever shows up.
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
-            let once = Once(cont)
-            let work = Task {
-                do { once.finish(.success(try await op())) } catch { once.finish(.failure(error)) }
-            }
-            Task {
-                try? await Task.sleep(for: .seconds(seconds))
-                if once.finish(.failure(ExternalSourceError.timeout)) { work.cancel() }
-            }
+        let once = Once<T>()
+        let work = Task {
+            do { once.finish(.success(try await op())) } catch { once.finish(.failure(error)) }
+        }
+        let timer = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if once.finish(.failure(ExternalSourceError.timeout)) { work.cancel() }
+        }
+        defer { timer.cancel() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { once.wait($0) }
+        } onCancel: {
+            once.finish(.failure(CancellationError()))
+            work.cancel()
         }
     }
 }
 
-/// Resumes its continuation once; later results are dropped.
-private final class Once<T: Sendable>: @unchecked Sendable {
+/// Keeps the first result and hands it to the waiting continuation, whichever comes first; later results are dropped.
+final class Once<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var cont: CheckedContinuation<T, Error>?
-    init(_ cont: CheckedContinuation<T, Error>) { self.cont = cont }
+    private var result: Result<T, Error>?
+
+    var isFinished: Bool { lock.withLock { result != nil } }
+
+    func wait(_ c: CheckedContinuation<T, Error>) {
+        lock.lock()
+        guard let result else { cont = c; lock.unlock(); return }
+        lock.unlock()
+        c.resume(with: result)
+    }
 
     @discardableResult
-    func finish(_ result: Result<T, Error>) -> Bool {
+    func finish(_ r: Result<T, Error>) -> Bool {
         lock.lock()
+        guard result == nil else { lock.unlock(); return false }
+        result = r
         let c = cont
         cont = nil
         lock.unlock()
-        guard let c else { return false }
-        c.resume(with: result)
+        c?.resume(with: r)
         return true
     }
 }
@@ -169,7 +184,8 @@ actor ExternalSourceRegistry {
         #if DEBUG
         if ExternalSourceFixture.isActive { made = TimedAdapter(base: ExternalSourceFixture()); adapters[pkg] = made; return made }
         #endif
-        made = TimedAdapter(base: DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path))
+        // DexVMAdapter applies the time limit itself, from when its worker starts a call rather than when it was queued.
+        made = DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
         adapters[pkg] = made
         return made
     }

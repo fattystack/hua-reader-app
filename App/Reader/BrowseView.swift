@@ -66,7 +66,7 @@ struct BrowseView: View {
                 }
             }
             .overlay {
-                if searching {
+                if searching, results?.isEmpty ?? true, externalResults.isEmpty {
                     ProgressView()
                 } else if let results, results.isEmpty, externalResults.isEmpty {
                     ContentUnavailableView.search(text: query)
@@ -190,14 +190,14 @@ struct BrowseView: View {
         externalResults = []
         let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
         let packages = downloadedOnly ? [] : installed.map(ExternalPackage.init)
-        async let found = BrowseSearch.run(term, in: sources)
-        async let external = ExternalBrowseSearch.run(term, in: packages)
-        let (servers, extras) = await (found, external)
-        // A newer query or a cleared field wins over a slow answer.
-        guard term == query.trimmingCharacters(in: .whitespaces) else { return }
-        results = servers
-        externalResults = extras
-        searching = false
+        // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
+        async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
+            if term == query.trimmingCharacters(in: .whitespaces) { externalResults = groups }
+        }
+        let found = await BrowseSearch.run(term, in: sources)
+        if term == query.trimmingCharacters(in: .whitespaces) { results = found }
+        await external
+        if term == query.trimmingCharacters(in: .whitespaces) { searching = false }
     }
 
     private func delete(at offsets: IndexSet) {

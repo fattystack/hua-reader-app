@@ -15,6 +15,12 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
    xcodegen generate --spec App/project.yml
    ```
 
+   Either way, build the source engine once (needs [rustup](https://rustup.rs); the script adds the iOS Rust targets itself):
+
+   ```bash
+   ExternalSources/build-xcframework.sh
+   ```
+
 2. Open `App/Reader.xcodeproj` in Xcode.
 3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. If the bundle id `com.fattystack.reader` is already taken, change it to something unique.
 4. Connect your iPhone, choose it as the run destination, and press Run.

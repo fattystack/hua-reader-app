@@ -37,6 +37,16 @@ final class ExternalSourceAdapterTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
 
+    func testCancelledCallerStopsWaitingAtOnce() async {
+        let adapter = TimedAdapter(base: Fake(delay: .seconds(60)), seconds: 60)
+        let start = Date()
+        let call = Task { try await adapter.search(source: 0, page: 1, query: "x") }
+        try? await Task.sleep(for: .milliseconds(100))
+        call.cancel()
+        do { _ = try await call.value; XCTFail("should be cancelled") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
     func testSourceErrorPassesThrough() async {
         let adapter = TimedAdapter(base: Fake(fail: true), seconds: 5)
         do {
