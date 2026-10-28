@@ -32,6 +32,9 @@ targets:
     dependencies:
       - package: ReaderCore
         product: ReaderCore
+      # Static library, linked into the app, not embedded. Built by ExternalSources/build-xcframework.sh.
+      - framework: ../ExternalSources/DexVM.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader

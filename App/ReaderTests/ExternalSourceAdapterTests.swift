@@ -1,0 +1,70 @@
+@testable import Reader
+import XCTest
+
+/// Never runs a real package: a fake adapter, plus the real engine pointed at junk files.
+final class ExternalSourceAdapterTests: XCTestCase {
+    private struct Fake: ExternalSourceAdapter {
+        var delay: Duration = .zero
+        var fail = false
+        func wait() async throws {
+            try await Task.sleep(for: delay)
+            if fail { throw ExternalSourceError.failed("boom") }
+        }
+        func sources() async throws -> [ExternalSourceInfo] { try await wait(); return [ExternalSourceInfo(index: 0, name: "Fake", lang: "en")] }
+        func popular(source: Int, page: Int) async throws -> ExternalSeriesPage { try await wait(); return ExternalSeriesPage(has_next: false, mangas: [ExternalSeries(title: "T", url: "/t")]) }
+        func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage { try await popular(source: source, page: page) }
+        func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries { series }
+        func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter] { [] }
+        func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { [] }
+        func image(source: Int, page: ExternalPage) async throws -> Data { Data() }
+    }
+
+    func testFastCallPassesThrough() async throws {
+        let adapter = TimedAdapter(base: Fake(), seconds: 5)
+        let page = try await adapter.popular(source: 0, page: 1)
+        XCTAssertEqual(page.mangas.map(\.title), ["T"])
+    }
+
+    func testSlowCallTimesOutQuicklyWithTheFriendlyMessage() async {
+        let adapter = TimedAdapter(base: Fake(delay: .seconds(60)), seconds: 0.2)
+        let start = Date()
+        do {
+            _ = try await adapter.search(source: 0, page: 1, query: "x")
+            XCTFail("should time out")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "This source isn't responding.")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
+    func testCancelledCallerStopsWaitingAtOnce() async {
+        let adapter = TimedAdapter(base: Fake(delay: .seconds(60)), seconds: 60)
+        let start = Date()
+        let call = Task { try await adapter.search(source: 0, page: 1, query: "x") }
+        try? await Task.sleep(for: .milliseconds(100))
+        call.cancel()
+        do { _ = try await call.value; XCTFail("should be cancelled") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
+    func testSourceErrorPassesThrough() async {
+        let adapter = TimedAdapter(base: Fake(fail: true), seconds: 5)
+        do {
+            _ = try await adapter.sources()
+            XCTFail("should fail")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "This source ran into a problem: boom")
+        }
+    }
+
+    func testEngineReportsAMissingOrBrokenAPKInsteadOfCrashing() async throws {
+        let missing = DexVMAdapter(apkPath: "/nonexistent/x.apk")
+        do { _ = try await missing.sources(); XCTFail("should fail") } catch { XCTAssertTrue(error is ExternalSourceError) }
+
+        let junk = FileManager.default.temporaryDirectory.appending(path: "junk-\(UUID().uuidString).apk")
+        try Data("not an apk".utf8).write(to: junk)
+        defer { try? FileManager.default.removeItem(at: junk) }
+        let broken = DexVMAdapter(apkPath: junk.path)
+        do { _ = try await broken.popular(source: 0, page: 1); XCTFail("should fail") } catch { XCTAssertTrue(error is ExternalSourceError) }
+    }
+}

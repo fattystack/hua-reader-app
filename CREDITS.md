@@ -41,6 +41,23 @@ https://github.com/weichsel/ZIPFoundation
 
 The MIT license text is in `Licenses/ZIPFoundation-LICENSE.txt`.
 
+### Native library
+
+Reader also links one native library, built from source into `DexVM.xcframework`
+(it is not committed). It runs the external sources you install.
+
+| Library | Version | License | Copyright |
+| --- | --- | --- | --- |
+| dexvm | 0.2.1, commit 38d3438d7e36b5c2c17414029fd36b2d717eefcb | Apache-2.0 | none stated |
+
+https://github.com/tachibana-shin/dexvm
+
+Its `LICENSE` is the unmodified Apache-2.0 text with no copyright line, and the
+repository has no `NOTICE` file (checked at the pinned commit). Reader builds it
+with a small patch (`ExternalSources/dexvm-shims.patch`) that adds missing Java
+classes. The text is in `Licenses/dexvm-LICENSE.txt`. dexvm's own Rust
+dependencies are not listed here.
+
 XcodeGen is a development tool used to generate the Xcode project. It is not
 linked into the app.
 
