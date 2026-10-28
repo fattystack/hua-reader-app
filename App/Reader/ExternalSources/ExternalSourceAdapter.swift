@@ -72,6 +72,9 @@ struct ExternalSourceError: LocalizedError, Sendable {
     static func failed(_ detail: String) -> ExternalSourceError {
         ExternalSourceError(message: "This source ran into a problem.", detail: detail)
     }
+    static func of(_ error: Error) -> ExternalSourceError {
+        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
+    }
 }
 
 /// What the app needs from one installed package. Implemented by the dexvm engine and by a fixture.

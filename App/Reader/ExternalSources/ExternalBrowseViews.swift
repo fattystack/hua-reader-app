@@ -227,12 +227,6 @@ struct ExternalSeriesView: View {
     }
 }
 
-extension ExternalSourceError {
-    static func of(_ error: Error) -> ExternalSourceError {
-        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
-    }
-}
-
 /// Shows a source failure's technical detail on request; nothing when there is none.
 struct ExternalErrorDetailsButton: View {
     let error: ExternalSourceError
