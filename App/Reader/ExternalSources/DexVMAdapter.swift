@@ -130,9 +130,12 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
 // shortcut: checked after the download finishes; stream with a delegate if large responses ever hurt memory.
 private let maxBody = 32 << 20
 
-private let session: URLSession = {
+/// Engine HTTP: the web check's cookies and user agent, so a passed check clears the retry. A source's own User-Agent wins.
+let engineSession: URLSession = {
     let c = URLSessionConfiguration.ephemeral
     c.timeoutIntervalForRequest = 30
+    c.httpCookieStorage = WebCheck.cookies
+    c.httpAdditionalHeaders = ["User-Agent": WebCheck.userAgent]
     return URLSession(configuration: c)
 }()
 
@@ -149,7 +152,7 @@ private let httpCallback: DexHttpCallback = { _, reqJSON in
         for h in req["headers"] as? [[String]] ?? [] where h.count == 2 { r.addValue(h[1], forHTTPHeaderField: h[0]) }
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)
-        session.dataTask(with: r) { data, resp, error in
+        engineSession.dataTask(with: r) { data, resp, error in
             if let data, data.count > maxBody {
                 out["message"] = "response too large"
             } else if let http = resp as? HTTPURLResponse {

@@ -49,4 +49,14 @@ import Testing
         #expect(WebCheck.cleared(all, host: "other.com") == nil)
         #expect(WebCheck.cleared(all, host: "notexample.com") == nil)
     }
+
+    @Test func passedCheckCookiesReachTheEngineSession() throws {
+        let url = try #require(URL(string: "https://webcheck-test.example/"))
+        let cookie = try #require(HTTPCookie(properties: [.name: "cf_clearance", .value: "ok", .domain: ".webcheck-test.example", .path: "/"]))
+        WebCheck.cookies.setCookie(cookie)
+        defer { WebCheck.cookies.deleteCookie(cookie) }
+        let store = try #require(engineSession.configuration.httpCookieStorage)
+        #expect(store.cookies(for: url)?.contains { $0.name == "cf_clearance" } == true)
+        #expect(engineSession.configuration.httpAdditionalHeaders?["User-Agent"] as? String == WebCheck.userAgent)
+    }
 }

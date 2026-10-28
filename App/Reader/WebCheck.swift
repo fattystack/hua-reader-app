@@ -5,13 +5,14 @@ import WebKit
 enum WebCheck {
     struct Failure: Error {}
 
-    /// The web view's own user agent, read once, so requests and the check sheet look like the same browser.
-    @MainActor static let userAgent: String = {
-        let view = WKWebView()
-        // Private property; check first so a WebKit rename falls back instead of raising.
-        guard view.responds(to: NSSelectorFromString("userAgent")) else { return nil }
-        return view.value(forKey: "userAgent") as? String
-    }() ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    /// One user agent for the check sheet and every engine request: Cloudflare ties a clearance to it.
+    static let userAgent: String = {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "Mozilla/5.0 (iPhone; CPU iPhone OS \(v.majorVersion)_\(v.minorVersion) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v.majorVersion).0 Mobile/15E148 Safari/604.1"
+    }()
+
+    /// Where a passed check leaves its cookies; the engine's HTTP session reads the same store.
+    static let cookies = HTTPCookieStorage.shared
 
     /// Runs `request`; if it comes back as a challenge, shows the check via `present` and retries once.
     /// Throws `Failure` when it is still a challenge (the caller then shows `WebCheckNeeded`).
@@ -58,7 +59,7 @@ struct WebCheckNeeded: View {
 struct WebCheckView: View {
     let url: URL
     var html: String?
-    var storage: HTTPCookieStorage = .shared
+    var storage: HTTPCookieStorage = WebCheck.cookies
     var completion: (Bool) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var finished = false
