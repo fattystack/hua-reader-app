@@ -204,6 +204,8 @@ public enum ExternalRepoParser {
             switch (field, value) {
             case (1, .bytes(let b)): item.name = Protobuf.string(b)
             case (2, .bytes(let b)): item.packageName = Protobuf.string(b)
+            case (3, .bytes(let b)):
+                for case (1, .bytes(let u)) in try Protobuf.fields(b) { item.apk = Protobuf.string(u) }
             case (5, .varint(let v)): item.versionCode = Int(truncatingIfNeeded: v)
             case (6, .bytes(let b)): item.versionName = Protobuf.string(b)
             case (7, .varint(let v)): item.nsfw = v == 3

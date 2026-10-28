@@ -16,7 +16,9 @@ extension ExternalSources {
 
     /// Downloads (20 s limit), checks the signing key against the repository's, then writes the APK atomically.
     nonisolated static func download(_ source: ExternalSource, repoURL: URL, fingerprint: String) async throws {
-        guard let link = source.apkURL(repoIndex: repoURL) else { throw ExternalInstallError.download }
+        // The package name comes from the repository and becomes a folder name, so allow only a Java package name.
+        guard source.packageName.wholeMatch(of: /[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*/) != nil,
+              let link = source.apkURL(repoIndex: repoURL) else { throw ExternalInstallError.download }
         var request = URLRequest(url: link)
         request.timeoutInterval = 20
         let data: Data
