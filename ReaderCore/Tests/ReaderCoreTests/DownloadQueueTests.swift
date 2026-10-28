@@ -74,6 +74,10 @@ final class DownloadQueueTests: XCTestCase {
     func testFileStemReplacesPathCharacters() {
         XCTAssertEqual(DownloadItem(id: "x", title: "A/B: C", series: "", fileExtension: "cbz").fileStem, "A-B- C")
         XCTAssertEqual(DownloadItem(id: "x", title: "", series: "", fileExtension: "cbz").fileStem, "Download")
+        XCTAssertEqual(DownloadItem.stem(of: ".."), "Download", "would resolve to the parent folder")
+        XCTAssertEqual(DownloadItem.stem(of: "."), "Download")
+        XCTAssertEqual(DownloadItem.stem(of: " ../x"), "-x", "separators and leading dots stripped")
+        XCTAssertEqual(DownloadItem.stem(of: ".hidden"), "hidden")
     }
 }
 

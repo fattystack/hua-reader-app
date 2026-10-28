@@ -22,9 +22,13 @@ public struct DownloadItem: Identifiable, Equatable, Sendable {
     /// The title the importer will give the comic, which is how a feed entry is matched to the library.
     public var fileStem: String { Self.stem(of: title) }
 
+    /// Safe as a single path component: no separators, and never `.`, `..` or a hidden name, since server and source
+    /// titles are untrusted.
     public static func stem(of title: String) -> String {
         let base = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        return base.isEmpty ? "Download" : base
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .drop { $0 == "." }
+        return base.isEmpty ? "Download" : String(base)
     }
 }
 
