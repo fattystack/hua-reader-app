@@ -53,7 +53,9 @@ final class ExternalSourceAdapterTests: XCTestCase {
             _ = try await adapter.sources()
             XCTFail("should fail")
         } catch {
-            XCTAssertEqual(error.localizedDescription, "This source ran into a problem: boom")
+            let failure = error as? ExternalSourceError
+            XCTAssertEqual(failure?.message, "This source ran into a problem.")
+            XCTAssertEqual(failure?.detail, "boom")
         }
     }
 

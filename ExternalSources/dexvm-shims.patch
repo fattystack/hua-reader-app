@@ -522,6 +522,35 @@ index 964f753..2391fba 100644
      instant::TABLE,
 +    extra::TABLE,
  ];
+diff --git a/src/vm/native/java/util/arraylist.rs b/src/vm/native/java/util/arraylist.rs
+index c27d861..6452038 100644
+--- a/src/vm/native/java/util/arraylist.rs
++++ b/src/vm/native/java/util/arraylist.rs
+@@ -360,6 +360,7 @@ pub(crate) fn list_retain_all(vm: &mut Vm, args: &[JValue]) -> R {
+         Some(Native::List(items)) => items.clone(),
+         _ => return Err(npe(vm)),
+     };
++    let items_len = items.len();
+     let mut out = Vec::new();
+     for it in items {
+         for c in &coll {
+@@ -369,6 +370,7 @@ pub(crate) fn list_retain_all(vm: &mut Vm, args: &[JValue]) -> R {
+             }
+         }
+     }
++    let changed = out.len() != items_len;
+     let Some(n) = payload_mut(vm, args[0]) else {
+         return Err(npe(vm));
+     };
+@@ -376,7 +378,7 @@ pub(crate) fn list_retain_all(vm: &mut Vm, args: &[JValue]) -> R {
+         Native::List(dst) => *dst = out,
+         _ => return Err(npe(vm)),
+     }
+-    Ok(JValue::Null)
++    Ok(JValue::Int(i32::from(changed)))
+ }
+ 
+ pub(crate) fn list_to_string(vm: &mut Vm, args: &[JValue]) -> R {
 diff --git a/src/vm/native/java/util/mod.rs b/src/vm/native/java/util/mod.rs
 index 9b71d61..24e11f5 100644
 --- a/src/vm/native/java/util/mod.rs
@@ -655,6 +684,36 @@ index c0ecda0..0f7b8b7 100644
  }
  
  pub(crate) fn schapter_set_memo(vm: &mut Vm, args: &[JValue]) -> R {
+diff --git a/src/vm/native/kotlin/support.rs b/src/vm/native/kotlin/support.rs
+index 363c90b..9d114d9 100644
+--- a/src/vm/native/kotlin/support.rs
++++ b/src/vm/native/kotlin/support.rs
+@@ -29,8 +29,11 @@ pub(super) fn boxing_box_long(vm: &mut Vm, args: &[JValue]) -> R {
+         Native::LongBox(long_of(vm, args[0])),
+     )
+ }
+-pub(super) fn boxing_identity(_vm: &mut Vm, args: &[JValue]) -> R {
+-    Ok(args[0])
++pub(super) fn boxing_box_float(vm: &mut Vm, args: &[JValue]) -> R {
++    boxed(vm, "Ljava/lang/Float;", Native::FloatBox(float_of(vm, args[0])))
++}
++pub(super) fn boxing_box_char(vm: &mut Vm, args: &[JValue]) -> R {
++    boxed(vm, "Ljava/lang/Character;", Native::CharBox(int_of(vm, args[0]) as u16))
+ }
+ pub(super) fn boxing_box_double(vm: &mut Vm, args: &[JValue]) -> R {
+     boxed(
+@@ -145,9 +148,9 @@ pub(crate) const TABLE: &[NativeEntry] = &[
+     ne!("Lkotlin/enums/EnumEntriesKt;", "enumEntries", "([Ljava/lang/Enum;)Lkotlin/enums/EnumEntries;", false, enum_entries),
+     ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxBoolean", "(Z)Ljava/lang/Boolean;", false, boxing_box_boolean),
+     ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxInt", "(I)Ljava/lang/Integer;", false, boxing_box_int),
+-    ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxFloat", "(F)Ljava/lang/Float;", false, boxing_identity),
++    ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxFloat", "(F)Ljava/lang/Float;", false, boxing_box_float),
+     ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxLong", "(J)Ljava/lang/Long;", false, boxing_box_long),
+-    ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxChar", "(C)Ljava/lang/Character;", false, boxing_identity),
++    ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxChar", "(C)Ljava/lang/Character;", false, boxing_box_char),
+     ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxDouble", "(D)Ljava/lang/Double;", false, boxing_box_double),
+     ne!("Lkotlin/random/Random$Default;", "nextDouble", "()D", true, kotlin_random_next_double),
+     ne!("Lkotlin/random/RandomKt;", "Random", "(J)Lkotlin/random/Random;", false, kotlin_random_kt_random),
 diff --git a/src/vm/native/kotlin/tests.rs b/src/vm/native/kotlin/tests.rs
 index dccebfb..b95e0f2 100644
 --- a/src/vm/native/kotlin/tests.rs
@@ -797,8 +856,25 @@ index 6d3cd47..120d5cf 100644
      let hay = &text[start..];
      let mut best: Option<(usize, &str)> = None;
      for needle in &needles {
+diff --git a/src/vm/native/quickjs.rs b/src/vm/native/quickjs.rs
+index 4c00fea..c7e3948 100644
+--- a/src/vm/native/quickjs.rs
++++ b/src/vm/native/quickjs.rs
+@@ -40,10 +40,10 @@ fn js_to_jvalue(vm: &mut Vm, v: &Value) -> Result<JValue, NatErr> {
+         return Ok(JValue::Null);
+     }
+     if let Some(b) = v.as_bool() {
+-        return Ok(JValue::Int(i32::from(b)));
++        return boxed(vm, "Ljava/lang/Boolean;", Native::BoolBox(b));
+     }
+     if let Some(n) = v.as_number() {
+-        return Ok(JValue::Double(n));
++        return boxed(vm, "Ljava/lang/Double;", Native::DoubleBox(n));
+     }
+     if let Some(s) = v.as_string() {
+         let s = s
 diff --git a/src/vm/native/serialization.rs b/src/vm/native/serialization.rs
-index ad3616e..ac7ff60 100644
+index ad3616e..3acf991 100644
 --- a/src/vm/native/serialization.rs
 +++ b/src/vm/native/serialization.rs
 @@ -242,7 +242,7 @@ fn summary_of(v: &JsonVal) -> String {
@@ -824,7 +900,36 @@ index ad3616e..ac7ff60 100644
      Ok(JValue::Null)
  }
  
-@@ -859,6 +860,10 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
+@@ -650,27 +651,7 @@ fn run_serializer(vm: &mut Vm, serializer: JValue, element: JValue, module: Opti
+                 Some(Native::Json(value)) => value.clone(),
+                 _ => JsonVal::Null,
+             };
+-            return Ok(match kind {
+-                PrimitiveSerializerKind::String => new_str(vm, &jsonval_to_string(&value)),
+-                PrimitiveSerializerKind::Int => JValue::Int(match value {
+-                    JsonVal::Int(v) => v as i32,
+-                    JsonVal::Double(v) => v as i32,
+-                    JsonVal::Str(v) => v.parse().unwrap_or_default(),
+-                    _ => 0,
+-                }),
+-                PrimitiveSerializerKind::Long => JValue::Long(match value {
+-                    JsonVal::Int(v) => v,
+-                    JsonVal::Double(v) => v as i64,
+-                    JsonVal::Str(v) => v.parse().unwrap_or_default(),
+-                    _ => 0,
+-                }),
+-                PrimitiveSerializerKind::Float => JValue::Float(
+-                    decimal_value(&value).ok_or_else(|| iae(vm, "Invalid float value"))? as f32,
+-                ),
+-                PrimitiveSerializerKind::Double => JValue::Double(
+-                    decimal_value(&value).ok_or_else(|| iae(vm, "Invalid double value"))?,
+-                ),
+-            });
++            return decode_primitive(vm, kind, &value);
+         }
+         Some(Native::ArrayListSerializer { child }) => *child,
+         Some(Native::LinkedHashMapSerializer { value, .. }) => {
+@@ -859,6 +840,10 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
  }
  
  /// Lazy materializer for the `JsonObject.Companion` static field.
@@ -835,7 +940,7 @@ index ad3616e..ac7ff60 100644
  pub(crate) fn lazy_json_object_companion(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -1006,17 +1011,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
+@@ -1006,17 +991,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
  
  /// `CompositeDecoder.decodeFloatElement(descriptor, index)`.
  pub(crate) fn dec_decode_float_element(vm: &mut Vm, args: &[JValue]) -> R {
@@ -857,3 +962,128 @@ index ad3616e..ac7ff60 100644
      Ok(JValue::Double(value))
  }
  
+@@ -2007,27 +1994,42 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
+         },
+         _ => JsonVal::Null,
+     };
+-    Ok(match kind {
+-        PrimitiveSerializerKind::String => new_str(vm, &jsonval_to_string(&value)),
+-        PrimitiveSerializerKind::Int => JValue::Int(match value {
+-            JsonVal::Int(v) => v as i32,
+-            JsonVal::Double(v) => v as i32,
+-            JsonVal::Str(v) => v.parse().unwrap_or_default(),
+-            _ => 0,
+-        }),
+-        PrimitiveSerializerKind::Long => JValue::Long(match value {
+-            JsonVal::Int(v) => v,
+-            JsonVal::Double(v) => v as i64,
+-            JsonVal::Str(v) => v.parse().unwrap_or_default(),
+-            _ => 0,
+-        }),
+-        PrimitiveSerializerKind::Float => JValue::Float(
+-            decimal_value(&value).ok_or_else(|| iae(vm, "Invalid float value"))? as f32,
+-        ),
++    decode_primitive(vm, kind, &value)
++}
++
++/// Decodes a JSON scalar through a primitive serializer. `deserialize` returns
++/// `Object`, so numbers come back boxed: callers like
++/// `decodeNullableSerializableElement` (a `Double?` field) cast the result.
++fn decode_primitive(vm: &mut Vm, kind: PrimitiveSerializerKind, value: &JsonVal) -> R {
++    match kind {
++        PrimitiveSerializerKind::String => Ok(new_str(vm, &jsonval_to_string(value))),
++        PrimitiveSerializerKind::Int => {
++            let v = match value {
++                JsonVal::Int(v) => *v as i32,
++                JsonVal::Double(v) => *v as i32,
++                JsonVal::Str(v) => v.parse().unwrap_or_default(),
++                _ => 0,
++            };
++            boxed(vm, "Ljava/lang/Integer;", Native::IntBox(v))
++        }
++        PrimitiveSerializerKind::Long => {
++            let v = match value {
++                JsonVal::Int(v) => *v,
++                JsonVal::Double(v) => *v as i64,
++                JsonVal::Str(v) => v.parse().unwrap_or_default(),
++                _ => 0,
++            };
++            boxed(vm, "Ljava/lang/Long;", Native::LongBox(v))
++        }
++        PrimitiveSerializerKind::Float => {
++            let v = decimal_value(value).ok_or_else(|| iae(vm, "Invalid float value"))? as f32;
++            boxed(vm, "Ljava/lang/Float;", Native::FloatBox(v))
++        }
+         PrimitiveSerializerKind::Double => {
+-            JValue::Double(decimal_value(&value).ok_or_else(|| iae(vm, "Invalid double value"))?)
++            let v = decimal_value(value).ok_or_else(|| iae(vm, "Invalid double value"))?;
++            boxed(vm, "Ljava/lang/Double;", Native::DoubleBox(v))
+         }
+-    })
++    }
+ }
+ 
+ /// `EnumSerializer.getDescriptor()` — the enum serial name.
+@@ -2957,6 +2959,62 @@ mod tests {
+         assert_eq!(iter_has_next(vm, &[iterator]).unwrap(), JValue::Int(1));
+     }
+ 
++    /// A `@Serializable` class with `Double?`, `Int?`, `Long?` and `Float?` fields decodes each
++    /// through `decodeNullableSerializableElement`; set values must come back boxed, not raw.
++    #[test]
++    fn nullable_primitive_fields_decode_boxed() {
++        let data = std::fs::read("fixtures/classes.dex").unwrap();
++        let mut ctx = Context::new(&data).unwrap();
++        let vm = ctx.vm();
++        let json = alloc(vm, "Lkotlinx/serialization/json/Json;", Native::Opaque).unwrap();
++        let text = new_str(
++            vm,
++            r#"{"rating":9.905167636464395,"views":12,"total":9000000000,"score":4.5,
++                "noRating":null,"noViews":null,"noTotal":null,"noScore":null}"#,
++        );
++        let root = json_parse_to_element(vm, &[json, text]).unwrap();
++        let decoder = json_decoder(vm, root, None).unwrap();
++        let names = ["rating", "views", "total", "score", "noRating", "noViews", "noTotal", "noScore"];
++        let descriptor = alloc(
++            vm,
++            "Lkotlinx/serialization/descriptors/SerialDescriptor;",
++            Native::SerialDescriptor {
++                name: "Series".into(),
++                elements: names.iter().map(|n| n.to_string()).collect(),
++                element_annotations: Vec::new(),
++            },
++        )
++        .unwrap();
++        let serializers = [
++            lazy_double_serializer(vm),
++            lazy_int_serializer(vm),
++            lazy_long_serializer(vm),
++            lazy_float_serializer(vm),
++        ];
++        let mut decode = |vm: &mut Vm, index: usize| {
++            let args = [decoder, descriptor, JValue::Int(index as i32), serializers[index % 4], JValue::Null];
++            dec_decode_nullable_serializable_element(vm, &args).unwrap()
++        };
++
++        let v = decode(vm, 0);
++        assert!(matches!(payload(vm, v), Some(Native::DoubleBox(d)) if *d == 9.905167636464395));
++        let v = decode(vm, 1);
++        assert!(matches!(payload(vm, v), Some(Native::IntBox(12))));
++        let v = decode(vm, 2);
++        assert!(matches!(payload(vm, v), Some(Native::LongBox(9000000000))));
++        let v = decode(vm, 3);
++        assert!(matches!(payload(vm, v), Some(Native::FloatBox(f)) if *f == 4.5));
++        for index in 4..8 {
++            assert_eq!(decode(vm, index), JValue::Null);
++        }
++
++        // Direct `DoubleSerializer.deserialize(decoder)` over a scalar is boxed too.
++        let node = alloc_json_node(vm, &JsonVal::Double(9.9)).unwrap();
++        let scalar = json_decoder(vm, node, None).unwrap();
++        let v = primitive_serializer_deserialize(vm, &[serializers[0], scalar]).unwrap();
++        assert!(matches!(payload(vm, v), Some(Native::DoubleBox(d)) if *d == 9.9));
++    }
++
+     #[test]
+     fn generated_dex_serializer_encodes_through_host_runtime() {
+         let apk =

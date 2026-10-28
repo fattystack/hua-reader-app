@@ -64,11 +64,16 @@ struct ExternalPage: Codable, Sendable, Hashable {
 
 struct ExternalSourceError: LocalizedError, Sendable {
     let message: String
+    /// The engine's technical message, shown behind a Details button.
+    var detail: String?
     var errorDescription: String? { message }
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
     static func failed(_ detail: String) -> ExternalSourceError {
-        ExternalSourceError(message: "This source ran into a problem: \(detail)")
+        ExternalSourceError(message: "This source ran into a problem.", detail: detail)
+    }
+    static func of(_ error: Error) -> ExternalSourceError {
+        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
     }
 }
 
