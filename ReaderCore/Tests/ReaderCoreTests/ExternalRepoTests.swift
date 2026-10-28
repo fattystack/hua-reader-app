@@ -109,6 +109,13 @@ import Testing
         #expect(repo.languages(includeNSFW: false) == ["en"])
     }
 
+    @Test func protobufApkURLIsRead() throws {
+        let link = "https://fixture.test/releases/fixture.a.apk"
+        let list = try ExternalRepoParser.parseExtensionList(Data(Self.msg(1, Self.str(1, "A") + Self.str(2, "fixture.a") + Self.msg(3, Self.str(1, link) + Self.str(2, "icon.png")))))
+        #expect(list.first?.apk == link)
+        #expect(list.first?.apkURL(repoIndex: URL(string: "https://fixture.test/repo/index.pb")!)?.absoluteString == link)
+    }
+
     @Test func fingerprintIsShortened() {
         let hex = String(repeating: "0123456789abcdef", count: 4)
         #expect(ExternalRepo.shortFingerprint(hex) == "0123 4567 89ab cdef … cdef")

@@ -191,7 +191,10 @@ final class ExternalRepoRecord {
     var url: String = ""
     var name: String = ""
     var website: String = ""
+    /// The signing key shown when the repository was added; later refreshes never replace it.
     var fingerprint: String = ""
+    /// The index now reports a different key; installs and updates stop until the repository is re-added.
+    var signingKeyChanged: Bool = false
     var addedAt: Date = Date.now
     var lastRefreshedAt: Date?
     var sourceCount: Int = 0
@@ -213,11 +216,62 @@ final class ExternalRepoRecord {
     func apply(_ repo: ExternalRepo) {
         name = repo.name
         website = repo.website
-        fingerprint = repo.fingerprint
+        if fingerprint.isEmpty { fingerprint = repo.fingerprint }
+        signingKeyChanged = InstalledExtensionRecord.normalised(fingerprint) != InstalledExtensionRecord.normalised(repo.fingerprint)
         sourceCount = repo.sourceCount(includeNSFW: true)
         adultSourceCount = sourceCount - repo.sourceCount(includeNSFW: false)
         lastRefreshedAt = .now
     }
 
     func sourceCount(showAdult: Bool) -> Int { showAdult ? sourceCount : sourceCount - adultSourceCount }
+}
+
+/// A source package whose APK was downloaded and verified. Its files live in Application Support/ExternalSources/<pkg>.
+/// Kept in the local-only store, since the APK never leaves this device.
+@Model
+final class InstalledExtensionRecord {
+    var pkg: String = ""
+    var name: String = ""
+    var versionCode: Int = 0
+    var versionName: String = ""
+    var repoURL: String = ""
+    /// The signing-key fingerprint the package was verified against; "" for installs before this was recorded.
+    var fingerprint: String = ""
+    var lang: String = ""
+    var nsfw: Bool = false
+    var sourceCount: Int = 0
+    var installedAt: Date = Date.now
+    /// Newer version seen in the repository at the last check; 0 when up to date.
+    var updateVersionCode: Int = 0
+    var updateVersionName: String = ""
+
+    init(pkg: String) { self.pkg = pkg }
+
+    var hasUpdate: Bool { updateVersionCode > versionCode }
+
+    /// The repository and key it came from (a record from before fingerprints were stored matches on repository alone).
+    func isFrom(repoURL: String, fingerprint: String) -> Bool {
+        self.repoURL == repoURL && (self.fingerprint.isEmpty || self.fingerprint == Self.normalised(fingerprint))
+    }
+
+    static func normalised(_ fingerprint: String) -> String { fingerprint.filter(\.isHexDigit).lowercased() }
+
+    /// False after a device restore: the store comes back but the APK is excluded from backups.
+    var hasFile: Bool {
+        FileManager.default.fileExists(atPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
+    }
+
+    func apply(_ source: ExternalSource, repoURL: String, fingerprint: String) {
+        name = source.name
+        versionCode = source.versionCode
+        versionName = source.versionName
+        self.repoURL = repoURL
+        self.fingerprint = Self.normalised(fingerprint)
+        lang = source.languageLabel
+        nsfw = source.nsfw
+        sourceCount = source.sourceCount
+        installedAt = .now
+        updateVersionCode = 0
+        updateVersionName = ""
+    }
 }
