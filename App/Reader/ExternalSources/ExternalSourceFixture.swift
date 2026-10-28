@@ -25,9 +25,8 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         if query == "hang" { try await Task.sleep(for: .seconds(3600)) }
         return ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }.map(series) : [])
     }
-    func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries { series }
-    func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter] {
-        [ExternalChapter(name: "Chapter 1", url: series.url + "/1", date_upload: 0, scanlator: "")]
+    func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
+        ExternalUpdate(manga: series, chapters: [ExternalChapter(name: "Chapter 1", url: series.url + "/1", date_upload: 0, scanlator: "")])
     }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { [] }
     func image(source: Int, page: ExternalPage) async throws -> Data {

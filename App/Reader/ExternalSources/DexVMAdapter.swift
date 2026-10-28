@@ -1,5 +1,6 @@
 import DexVM
 import Foundation
+import os
 
 /// The job queue the dexvm thread owns, so the thread never touches a freed engine.
 private final class Worker: @unchecked Sendable {
@@ -32,6 +33,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let apkPath: String
     private let worker = Worker()
     private var engine: OpaquePointer? // worker thread only
+    private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
 
     init(apkPath: String) {
         self.apkPath = apkPath
@@ -58,8 +60,27 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
             return .failure(.failed("couldn't open it (\(msg))"))
         }
         dex_set_http(e, httpCallback, nil)
+        // A fresh engine knows no sources yet; the indexes the app holds stay valid because this answers the same way each time.
+        dex_sources_json(e).map { dex_free_string($0) }
         engine = e
         return .success(e)
+    }
+
+    /// Worker thread only. Drops the engine so the next call reopens the APK with fresh source instances.
+    private func reset() {
+        if let engine { dex_close(engine) }
+        engine = nil
+    }
+
+    /// Worker thread only.
+    private func ask(_ f: (OpaquePointer) -> UnsafeMutablePointer<CChar>?) -> Result<String, ExternalSourceError> {
+        switch opened() {
+        case .failure(let error): return .failure(error)
+        case .success(let e):
+            guard let p = f(e) else { return .failure(.failed("no answer")) }
+            defer { dex_free_string(p) }
+            return .success(String(cString: p))
+        }
     }
 
     private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
@@ -74,13 +95,13 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                         try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
                         job.finish(.failure(ExternalSourceError.timeout))
                     }
-                    switch self.opened() {
-                    case .failure(let error): job.finish(.failure(error))
-                    case .success(let e):
-                        guard let p = f(e) else { job.finish(.failure(ExternalSourceError.failed("no answer"))); return }
-                        job.finish(.success(String(cString: p)))
-                        dex_free_string(p)
-                    }
+                    var answer = self.ask(f)
+                    // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
+                    if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
+                    // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
+                    let abandoned = job.isFinished
+                    job.finish(answer.mapError { $0 as Error })
+                    if abandoned && !background { self.reset() }
                 }
             }
         } onCancel: {
@@ -106,13 +127,21 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         try await call { dex_search_json($0, Int32(source), Int32(page), query) }
     }
-    func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries {
-        let j = json(series)
-        return try await call { dex_details_json($0, Int32(source), j) }
-    }
-    func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter] {
-        let j = json(series)
-        return try await call { dex_chapters_json($0, Int32(source), j) }
+    /// One call per series at a time: a second request for the same series (reopen, pull to refresh) waits for the one in flight,
+    /// because new-style sources refuse to run getMangaUpdate twice at once for the same manga.
+    func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
+        let key = "\(source)\n\(series.url)"
+        let task: Task<ExternalUpdate, Error> = inflight.withLock {
+            if let t = $0[key] { return t }
+            let (j, c) = (json(series), json(chapters))
+            let t = Task { [self] in
+                defer { inflight.withLock { $0[key] = nil } }
+                return try await call { dex_update_json($0, Int32(source), j, c) } as ExternalUpdate
+            }
+            $0[key] = t
+            return t
+        }
+        return try await task.value
     }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] {
         let j = json(chapter)

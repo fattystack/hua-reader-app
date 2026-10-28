@@ -226,10 +226,11 @@ struct ExternalSourceView: View {
     }
 }
 
-/// The smallest series screen: details only. The chapter list and the reader come in a later phase.
+/// The smallest series screen: details and the chapter names. Opening a chapter in the reader comes in a later phase.
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
     @State private var series: ExternalSeries
+    @State private var chapters: [ExternalChapter] = []
     @State private var failure: ExternalSourceError?
 
     init(route: ExternalSeriesRoute) {
@@ -254,15 +255,30 @@ struct ExternalSeriesView: View {
                     }
                 }
                 if !series.description.isEmpty { Text(series.description) }
+                if !chapters.isEmpty {
+                    Text("\(chapters.count) Chapters").font(.headline)
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(chapters, id: \.url) { Text($0.name) }
+                    }
+                }
             }
             .padding()
         }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            let adapter = await ExternalSources.adapter(route.pkg)
-            do { series = try await adapter.details(source: route.source, series: route.series) } catch { failure = .of(error) }
-        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        let adapter = await ExternalSources.adapter(route.pkg)
+        do {
+            // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
+            let result = try await adapter.update(source: route.source, series: route.series, chapters: chapters)
+            series = result.manga
+            chapters = result.chapters
+            failure = nil
+        } catch { failure = .of(error) }
     }
 }
 
