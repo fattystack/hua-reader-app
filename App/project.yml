@@ -37,6 +37,24 @@ targets:
       # Static library, linked into the app, not embedded. Built by ExternalSources/build-xcframework.sh.
       - framework: ../ExternalSources/DexVM.xcframework
         embed: false
+    preBuildScripts:
+      # A stale engine must not reach the phone silently. Inputs are what cache-key.sh reads (the script is sandboxed).
+      - name: Check engine is current
+        shell: /bin/zsh
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/../ExternalSources/cache-key.sh
+          - $(SRCROOT)/../ExternalSources/build-xcframework.sh
+          - $(SRCROOT)/../ExternalSources/dexvm-shims.patch
+          - $(SRCROOT)/../ExternalSources/dexvm-ffi/Cargo.toml
+          - $(SRCROOT)/../ExternalSources/dexvm-ffi/Cargo.lock
+          - $(SRCROOT)/../ExternalSources/dexvm-ffi/include
+          - $(SRCROOT)/../ExternalSources/dexvm-ffi/src
+          - $(SRCROOT)/../ExternalSources/DexVM.xcframework/.cache-key
+        script: |
+          want=$("$SRCROOT/../ExternalSources/cache-key.sh")
+          have=$(cat "$SRCROOT/../ExternalSources/DexVM.xcframework/.cache-key" 2>/dev/null || true)
+          [[ $want == "$have" ]] || { echo "error: Engine out of date: run scripts/update.sh"; exit 1; }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader
