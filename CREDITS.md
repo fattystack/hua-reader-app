@@ -48,3 +48,19 @@ The in-app Credits screen (More → Credits) shows the same information. The
 data lives in `ReaderCore/Sources/ReaderCore/Credits.swift`.
 `ReaderCore/Tests/ReaderCoreTests/CreditsTests.swift` checks it against
 `Package.swift`, `Package.resolved`, and the dependency's license file.
+
+### Spike only: dexvm (F19 external sources, do not merge)
+
+The `external-sources-spike` branch statically links dexvm, a Rust DEX
+interpreter, to run Mihon/Keiyoushi extension APKs.
+
+| Library | Version | License | Copyright |
+| --- | --- | --- | --- |
+| dexvm | 0.2.1 (git 38d3438) | Apache-2.0 | none stated in the repository (no NOTICE file) |
+
+https://github.com/tachibana-shin/dexvm
+
+The unmodified license text is in `Licenses/dexvm-LICENSE.txt`. dexvm pulls in
+about 200 Rust crates (rquickjs, zip, dom_query and others); their licenses are
+not yet collected. Do that before shipping. The in-app Credits screen does not
+list dexvm yet.
