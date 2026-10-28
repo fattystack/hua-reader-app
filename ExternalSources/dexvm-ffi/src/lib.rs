@@ -1,5 +1,6 @@
 //! Minimal C API over dexvm's Keiyoushi bridge. Spike code, JSON in/out.
 use base64::Engine as _;
+use dexvm::vm::object::JsonVal;
 use dexvm::keiyoushi::{Chapter, HttpData, HttpResp, Keiyoushi, Manga, Source};
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -36,9 +37,36 @@ unsafe fn cstr(p: *const c_char) -> String {
     CStr::from_ptr(p).to_string_lossy().into_owned()
 }
 
+// 1.6+ extensions hang a `memo` JsonObject on SManga/SChapter that later calls need back verbatim.
+fn memo_v(m: &Option<JsonVal>) -> Value {
+    fn go(v: &JsonVal) -> Value {
+        match v {
+            JsonVal::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), go(v))).collect()),
+            JsonVal::Array(a) => Value::Array(a.iter().map(go).collect()),
+            JsonVal::Str(s) => json!(s),
+            JsonVal::Int(i) => json!(i),
+            JsonVal::Double(d) => json!(d),
+            JsonVal::Bool(b) => json!(b),
+            JsonVal::Null => Value::Null,
+        }
+    }
+    m.as_ref().map(go).unwrap_or(Value::Null)
+}
+
+fn memo_from(v: &Value) -> Option<JsonVal> {
+    Some(match v {
+        Value::Null => return None,
+        Value::Object(o) => JsonVal::Object(o.iter().map(|(k, v)| (k.clone(), memo_from(v).unwrap_or(JsonVal::Null))).collect()),
+        Value::Array(a) => JsonVal::Array(a.iter().map(|v| memo_from(v).unwrap_or(JsonVal::Null)).collect()),
+        Value::String(s) => JsonVal::Str(s.clone()),
+        Value::Bool(b) => JsonVal::Bool(*b),
+        Value::Number(n) => n.as_i64().map(JsonVal::Int).unwrap_or_else(|| JsonVal::Double(n.as_f64().unwrap_or(0.0))),
+    })
+}
+
 fn manga_v(m: &Manga) -> Value {
     json!({"title":m.title,"author":m.author,"artist":m.artist,"description":m.description,
-           "genre":m.genre,"status":m.status,"thumbnail_url":m.thumbnail_url,"url":m.url})
+           "genre":m.genre,"status":m.status,"thumbnail_url":m.thumbnail_url,"url":m.url,"memo":memo_v(&m.memo)})
 }
 
 fn manga_from(v: &Value) -> Manga {
@@ -46,7 +74,7 @@ fn manga_from(v: &Value) -> Manga {
     Manga {
         title: s("title"), author: s("author"), artist: s("artist"), description: s("description"),
         genre: s("genre"), status: v["status"].as_i64().unwrap_or(0) as i32,
-        thumbnail_url: s("thumbnail_url"), url: s("url"),
+        thumbnail_url: s("thumbnail_url"), url: s("url"), memo: memo_from(&v["memo"]),
     }
 }
 
@@ -121,6 +149,30 @@ pub unsafe extern "C" fn dex_popular_json(e: *mut DexEngine, s: i32, page: i32) 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn dex_search_json(e: *mut DexEngine, s: i32, page: i32, query: *const c_char) -> *mut c_char {
+    let e = &mut *e;
+    let q = cstr(query);
+    guard(|| {
+        let s = src(e, s)?;
+        let p = e.ext.search_coro(&s, page, &q, &[]).map_err(|x| e.ext.describe_error(&x))?;
+        Ok(json!({"has_next":p.has_next,"mangas":p.mangas.iter().map(manga_v).collect::<Vec<_>>()}))
+    })
+}
+
+/// Fetches one page image through the extension's own client (imageRequest headers, interceptors)
+/// and the host HTTP callback. Returns {"body_b64": ...}.
+#[no_mangle]
+pub unsafe extern "C" fn dex_image_json(e: *mut DexEngine, s: i32, page_url: *const c_char, image_url: *const c_char) -> *mut c_char {
+    let e = &mut *e;
+    let (pu, iu) = (cstr(page_url), cstr(image_url));
+    guard(|| {
+        let s = src(e, s)?;
+        let b = e.ext.image_data_page(&s, &pu, &iu).map_err(|x| e.ext.describe_error(&x))?;
+        Ok(json!({"body_b64": base64::engine::general_purpose::STANDARD.encode(b)}))
+    })
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn dex_details_json(e: *mut DexEngine, s: i32, manga: *const c_char) -> *mut c_char {
     let e = &mut *e;
     let m = serde_json::from_str::<Value>(&cstr(manga)).unwrap_or_default();
@@ -130,7 +182,9 @@ pub unsafe extern "C" fn dex_details_json(e: *mut DexEngine, s: i32, manga: *con
         // 1.6+ extensions: getMangaUpdate; pre-1.6: classic request/parse.
         let d = match e.ext.manga_update_details(&s, &mg) {
             Ok(d) => d,
-            Err(_) => e.ext.manga_details(&s, &mg).map_err(|x| e.ext.describe_error(&x))?,
+            Err(first) => e.ext.manga_details(&s, &mg).map_err(|x| {
+                format!("{} (getMangaUpdate: {})", e.ext.describe_error(&x), e.ext.describe_error(&first))
+            })?,
         };
         Ok(manga_v(&d))
     })
@@ -145,9 +199,11 @@ pub unsafe extern "C" fn dex_chapters_json(e: *mut DexEngine, s: i32, manga: *co
         let mg = manga_from(&m);
         let c = match e.ext.manga_update_chapters(&s, &mg) {
             Ok(c) => c,
-            Err(_) => e.ext.chapters(&s, &mg).map_err(|x| e.ext.describe_error(&x))?,
+            Err(first) => e.ext.chapters(&s, &mg).map_err(|x| {
+                format!("{} (getMangaUpdate: {})", e.ext.describe_error(&x), e.ext.describe_error(&first))
+            })?,
         };
-        Ok(Value::Array(c.iter().map(|c| json!({"name":c.name,"url":c.url,"date_upload":c.date_upload,"scanlator":c.scanlator})).collect()))
+        Ok(Value::Array(c.iter().map(|c| json!({"name":c.name,"url":c.url,"date_upload":c.date_upload,"scanlator":c.scanlator,"memo":memo_v(&c.memo)})).collect()))
     })
 }
 
@@ -160,6 +216,7 @@ pub unsafe extern "C" fn dex_pages_json(e: *mut DexEngine, s: i32, chapter: *con
         let ch = Chapter {
             name: c["name"].as_str().unwrap_or("").into(), url: c["url"].as_str().unwrap_or("").into(),
             date_upload: c["date_upload"].as_i64().unwrap_or(0), scanlator: c["scanlator"].as_str().unwrap_or("").into(),
+            memo: memo_from(&c["memo"]),
         };
         let p = e.ext.pages_coro(&s, &ch).map_err(|x| e.ext.describe_error(&x))?;
         Ok(Value::Array(p.iter().map(|p| json!({"index":p.index,"name":p.name,"url":p.url,"image_url":p.image_url})).collect()))

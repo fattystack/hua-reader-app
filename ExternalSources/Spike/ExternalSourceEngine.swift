@@ -5,13 +5,39 @@ import Foundation
 // Not production code.
 
 struct ESource: Codable, Sendable { let index: Int; let name: String; let lang: String; let base_url: String }
+/// Opaque JSON the extension attaches to SManga/SChapter (Keiyoushi 1.6 `memo`); must round-trip untouched.
+enum Memo: Codable, Sendable {
+    case null, bool(Bool), num(Double), str(String), arr([Memo]), obj([String: Memo])
+    init(from d: Decoder) throws {
+        let c = try d.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Double.self) { self = .num(v) }
+        else if let v = try? c.decode(String.self) { self = .str(v) }
+        else if let v = try? c.decode([Memo].self) { self = .arr(v) }
+        else { self = .obj(try c.decode([String: Memo].self)) }
+    }
+    func encode(to e: Encoder) throws {
+        var c = e.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .num(let v): try c.encode(v)
+        case .str(let v): try c.encode(v)
+        case .arr(let v): try c.encode(v)
+        case .obj(let v): try c.encode(v)
+        }
+    }
+}
+
 struct EManga: Codable, Sendable {
     var title = "", author = "", artist = "", description = "", genre = ""
     var status = 0
     var thumbnail_url = "", url = ""
+    var memo: Memo?
 }
 struct EMangaPage: Codable, Sendable { let has_next: Bool; let mangas: [EManga] }
-struct EChapter: Codable, Sendable { let name: String; let url: String; let date_upload: Int64; let scanlator: String }
+struct EChapter: Codable, Sendable { let name: String; let url: String; let date_upload: Int64; let scanlator: String; var memo: Memo? }
 struct EPage: Codable, Sendable { let index: Int; let name: String; let url: String; let image_url: String }
 
 struct ExternalSourceError: Error, CustomStringConvertible, Sendable {
@@ -102,6 +128,16 @@ final class ExternalSourceEngine: @unchecked Sendable {
     func sources() async throws -> [ESource] { try await call { dex_sources_json($0) } }
     func popular(source: Int, page: Int) async throws -> EMangaPage {
         try await call { dex_popular_json($0, Int32(source), Int32(page)) }
+    }
+    func search(source: Int, page: Int, query: String) async throws -> EMangaPage {
+        try await call { dex_search_json($0, Int32(source), Int32(page), query) }
+    }
+    /// Fetches one page image through the extension's imageRequest and the host HTTP callback.
+    func image(source: Int, page: EPage) async throws -> Data {
+        struct R: Decodable { let body_b64: String }
+        let r: R = try await call { dex_image_json($0, Int32(source), page.url, page.image_url) }
+        guard let d = Data(base64Encoded: r.body_b64) else { throw ExternalSourceError(description: "bad base64") }
+        return d
     }
     func details(source: Int, manga: EManga) async throws -> EManga {
         let j = json(manga)

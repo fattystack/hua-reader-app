@@ -18,6 +18,8 @@ void dex_close(DexEngine *e);
 void dex_set_http(DexEngine *e, DexHttpCallback cb, void *user);
 char *dex_sources_json(DexEngine *e);
 char *dex_popular_json(DexEngine *e, int32_t source, int32_t page);
+char *dex_search_json(DexEngine *e, int32_t source, int32_t page, const char *query);
+char *dex_image_json(DexEngine *e, int32_t source, const char *page_url, const char *image_url); /* {"body_b64"} via imageRequest + host HTTP */
 char *dex_details_json(DexEngine *e, int32_t source, const char *manga_json);
 char *dex_chapters_json(DexEngine *e, int32_t source, const char *manga_json);
 char *dex_pages_json(DexEngine *e, int32_t source, const char *chapter_json);

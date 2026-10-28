@@ -2,14 +2,13 @@
 
 Date: 2026-10-27. Branch `external-sources-spike`. Spike code, not for merge.
 
-## Verdict: GO for "can run a Mihon/Keiyoushi APK on iOS", with a coverage risk
+## Verdict: GO for "can run a Mihon/Keiyoushi APK on iOS", but coverage is the risk
 
 dexvm 0.2.1 (git `38d3438d7e36b5c2c17414029fd36b2d717eefcb`, Apache-2.0) builds for
-`aarch64-apple-ios-sim` and `aarch64-apple-ios`, links into the app, and ran a real,
-current (extensions-lib 1.6) Keiyoushi APK end to end in the iOS 27 simulator:
-popular page 1, manga details, chapter list and page list, with real HTTP over URLSession.
-No crashes. The risk is shim coverage: 2 of the 3 APKs I tried died on missing `java.time`
-shims (details below), so expect a long tail of per-source failures.
+`aarch64-apple-ios-sim` and `aarch64-apple-ios`, links into the app and runs current (extensions-lib 1.6)
+Keiyoushi APKs end to end in the iOS 27 simulator. Phase 0b (10 APKs, after our shims): **5 of 10 pass every call**
+(popular, search, details, chapters, pages, image fetch + UIImage decode). The other 5 fail on a long tail of gaps
+(see "Missing classes and methods"). Roughly every second extension needs new dexvm work, and we would own it.
 
 ## What was built
 
@@ -90,12 +89,13 @@ job), search, filters, settings/preferences, image decrypt via `image_data`.
 brew install rustup && rustup toolchain install stable && rustup target add aarch64-apple-ios-sim aarch64-apple-ios
 ExternalSources/build-xcframework.sh
 cd App && xcodegen
-# put the three v1.6.0 APKs (MangaPill, MangaDex, Comic Fury) from the Keiyoushi release assets in $DEXVM_APK_DIR
+# put the Keiyoushi release-asset APKs named in ExternalSourceSpikeTests.swift in $DEXVM_APK_DIR (adding one = one test line)
 TEST_RUNNER_DEXVM_APK_DIR=/path/to/apks xcodebuild test -project Reader.xcodeproj -scheme ExternalSourcesSpike \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
 ## Not done / skipped
 
-Device run (builds for `aarch64-apple-ios`, not executed), a wider survey of sources (needs approval to
-download more APKs), image fetching, in-app Credits screen entry for dexvm, transitive crate license audit.
+- **Physical-device run: not done. Eric has to do it** (the lib builds for `aarch64-apple-ios`; nothing was executed on hardware).
+- WebView challenge bridge (Phase 2), filters, preferences, image descrambling, transitive crate license audit, in-app Credits entry for dexvm.
+- This round the `xcodebuild test` run exited normally even with failing tests (the earlier hang did not recur); keep running it with a watchdog.
