@@ -270,6 +270,13 @@ struct ExternalRepoDetailView: View {
 
     var body: some View {
         List {
+            if repo.signingKeyChanged {
+                Section {
+                    Label(ExternalInstallError.keyChanged.errorDescription ?? "", systemImage: "exclamationmark.shield")
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("keyChanged")
+                }
+            }
             if let loaded {
                 let languages = loaded.languages(includeNSFW: showAdult)
                 if languages.count > 1 {
