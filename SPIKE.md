@@ -20,12 +20,13 @@ shims (details below), so expect a long tail of per-source failures.
   the classic request/parse path for older ones.
 - `ExternalSources/build-xcframework.sh`: builds `DexVM.xcframework` (device + simulator, arm64 only).
   Not committed (138 MB, in `.gitignore`).
-- `App/Reader/ExternalSources/ExternalSourceEngine.swift`: Swift wrapper, one dedicated 64 MB-stack thread
+- `ExternalSources/Spike/ExternalSourceEngine.swift`: Swift wrapper, one dedicated 64 MB-stack thread
   per engine (dexvm is `Rc`-based, single-threaded, deeply recursive), async API, HTTP via URLSession with a
   semaphore (`shortcut:` comment in the code).
-- `App/ReaderTests/ExternalSourceSpikeTests.swift`: the end-to-end test. Needs the APKs, which are not
-  committed; set `DEXVM_APK_DIR` or use the default spike dir.
-- `App/project.yml`: links the xcframework into Reader (needs the build script run first).
+- `ExternalSources/Spike/ExternalSourceSpikeTests.swift`: the end-to-end test. Needs the APKs, which are not
+  committed; skips unless `DEXVM_APK_DIR` is set.
+- `App/project.yml`: an opt-in `ExternalSourcesSpike` test target and scheme that links the xcframework. The
+  `Reader` app and its CI scheme do not depend on it, so a clean checkout builds without Rust.
 
 Build notes: `rquickjs` has no prebuilt iOS bindings, so the crate forces its `bindgen` feature (uses Xcode's
 libclang). Release build of the FFI crate is about 20 s per target.
@@ -90,8 +91,8 @@ brew install rustup && rustup toolchain install stable && rustup target add aarc
 ExternalSources/build-xcframework.sh
 cd App && xcodegen
 # put the three v1.6.0 APKs (MangaPill, MangaDex, Comic Fury) from the Keiyoushi release assets in $DEXVM_APK_DIR
-xcodebuild test -project Reader.xcodeproj -scheme Reader -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -only-testing:ReaderTests/ExternalSourceSpikeTests CODE_SIGNING_ALLOWED=NO
+TEST_RUNNER_DEXVM_APK_DIR=/path/to/apks xcodebuild test -project Reader.xcodeproj -scheme ExternalSourcesSpike \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
 ## Not done / skipped

@@ -1,18 +1,11 @@
 import XCTest
-@testable import Reader
 
-/// F19 Phase 0 spike. Hits the real network; needs the APKs in the spike dir (not committed).
+/// F19 Phase 0 spike. Hits the real network and skips unless DEXVM_APK_DIR points at the downloaded APKs
+/// (pass it as TEST_RUNNER_DEXVM_APK_DIR to xcodebuild).
 final class ExternalSourceSpikeTests: XCTestCase {
     static let apkDir = ProcessInfo.processInfo.environment["DEXVM_APK_DIR"]
-        ?? "/Users/ericqiu/.claude/jobs/556f2c71/tmp/spike/apks"
-    static let logPath = "/Users/ericqiu/.claude/jobs/556f2c71/tmp/spike/results.log"
 
-    func log(_ s: String) {
-        print("SPIKE \(s)")
-        let line = s + "\n"
-        if let h = FileHandle(forWritingAtPath: Self.logPath) { h.seekToEndOfFile(); h.write(Data(line.utf8)); h.closeFile() }
-        else { try? line.write(toFile: Self.logPath, atomically: true, encoding: .utf8) }
-    }
+    func log(_ s: String) { print("SPIKE \(s)") }
 
     func timed<T>(_ label: String, _ eng: ExternalSourceEngine, _ f: () async throws -> T) async -> T? {
         let n0 = eng.httpLog.count
@@ -31,7 +24,8 @@ final class ExternalSourceSpikeTests: XCTestCase {
     }
 
     func runApk(_ file: String) async throws {
-        let path = Self.apkDir + "/" + file
+        guard let dir = Self.apkDir, !dir.isEmpty else { throw XCTSkip("set DEXVM_APK_DIR to run the spike") }
+        let path = dir + "/" + file
         try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "missing \(path)")
         log("=== \(file)")
         let t0 = Date()

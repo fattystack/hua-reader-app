@@ -18,10 +18,29 @@ struct ExternalSourceError: Error, CustomStringConvertible, Sendable {
     let description: String
 }
 
-/// One engine = one APK. All dexvm calls run on one dedicated big-stack thread (dexvm is not thread-safe).
-final class ExternalSourceEngine: @unchecked Sendable {
+/// The job queue the dexvm thread owns, so the thread never touches a freed engine.
+private final class Worker: @unchecked Sendable {
     private let lock = NSCondition()
     private var jobs: [() -> Void] = []
+
+    func add(_ job: @escaping () -> Void) {
+        lock.lock(); jobs.append(job); lock.signal(); lock.unlock()
+    }
+
+    func loop() {
+        while true {
+            lock.lock()
+            while jobs.isEmpty { lock.wait() }
+            let j = jobs.removeFirst()
+            lock.unlock()
+            j()
+        }
+    }
+}
+
+/// One engine = one APK. All dexvm calls run on one dedicated big-stack thread (dexvm is not thread-safe).
+final class ExternalSourceEngine: @unchecked Sendable {
+    private let worker = Worker()
     private var engine: OpaquePointer?
     private var httpBox: Unmanaged<HTTPBox>?
 
@@ -29,7 +48,7 @@ final class ExternalSourceEngine: @unchecked Sendable {
     nonisolated(unsafe) private(set) var httpLog: [(url: String, status: Int, bytes: Int, seconds: Double)] = []
 
     init(apkPath: String) throws {
-        let t = Thread { [unowned self] in self.loop() }
+        let t = Thread { [worker] in worker.loop() }
         // shortcut: 64 MB stack guessed for the interpreter's recursion depth, measure before shipping.
         t.stackSize = 64 << 20
         t.name = "dexvm"
@@ -52,36 +71,24 @@ final class ExternalSourceEngine: @unchecked Sendable {
     deinit {
         let e = engine
         let box = httpBox
-        lock.lock(); jobs.append { if let e { dex_close(e) }; box?.release(); Thread.exit() }; lock.signal(); lock.unlock()
-    }
-
-    private func loop() {
-        while true {
-            lock.lock()
-            while jobs.isEmpty { lock.wait() }
-            let j = jobs.removeFirst()
-            lock.unlock()
-            j()
-        }
+        worker.add { if let e { dex_close(e) }; box?.release(); Thread.exit() }
     }
 
     private func runSync<T>(_ f: @escaping () -> T) -> T {
         let sem = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var out: T?
-        lock.lock(); jobs.append { out = f(); sem.signal() }; lock.signal(); lock.unlock()
+        worker.add { out = f(); sem.signal() }
         sem.wait()
         return out!
     }
 
     private func call<T: Decodable>(_ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let raw: String = await withCheckedContinuation { cont in
-            lock.lock()
-            jobs.append {
+            worker.add {
                 guard let e = self.engine, let p = f(e) else { cont.resume(returning: #"{"error":"null"}"#); return }
                 cont.resume(returning: String(cString: p))
                 dex_free_string(p)
             }
-            lock.signal(); lock.unlock()
         }
         let data = Data(raw.utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = obj["error"] as? String {
@@ -114,7 +121,8 @@ final class ExternalSourceEngine: @unchecked Sendable {
     }
 }
 
-private final class HTTPBox { let owner: ExternalSourceEngine; init(owner: ExternalSourceEngine) { self.owner = owner } }
+/// Weak, so the retained box does not keep the engine alive.
+private final class HTTPBox { weak var owner: ExternalSourceEngine?; init(owner: ExternalSourceEngine) { self.owner = owner } }
 
 private let session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
@@ -144,10 +152,10 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
                     "headers": http.allHeaderFields.compactMap { k, v in (k as? String).flatMap { k in (v as? String).map { [k, $0] } } },
                     "body_b64": (data ?? Data()).base64EncodedString(),
                 ]
-                box.owner.record(s, http.statusCode, data?.count ?? 0, secs)
+                box.owner?.record(s, http.statusCode, data?.count ?? 0, secs)
             } else {
                 out["message"] = error?.localizedDescription ?? "no response"
-                box.owner.record(s, 0, 0, secs)
+                box.owner?.record(s, 0, 0, secs)
             }
             sem.signal()
         }.resume()
