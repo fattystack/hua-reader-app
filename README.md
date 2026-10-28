@@ -29,6 +29,16 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
 
 The iOS Simulator works the same way. Drag files onto the Simulator, save them in the Files app, then import them.
 
+## Updating after a merge
+
+```bash
+scripts/update.sh
+```
+
+then press Run. The script pulls, rebuilds the source engine only when something it is built from changed (the dexvm pin, the shim patch, or the FFI sources; usually it is skipped and the whole thing takes seconds), and regenerates `App/Reader.xcodeproj`. The Reader target refuses to build with a stale engine ("Engine out of date: run scripts/update.sh").
+
+To make a plain `git pull` enough, run `scripts/install-hooks.sh` once. It installs a `post-merge` hook that does the same work after every merge.
+
 Comics are copied into the app’s documents folder. CBR/RAR and CB7 are not supported yet. PDF pages are rendered to JPEG on import. OPDS 1.2 and 2.0 catalogs work under Browse (plain HTTP is allowed on the local network only). Komga (native API) and Kavita (OPDS plus reader progress sync) servers can be added under Browse.
 
 ## Tests

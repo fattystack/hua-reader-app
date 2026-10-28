@@ -48,4 +48,6 @@ xcodebuild -create-xcframework \
   -library target/aarch64-apple-ios/release/libdexvm_ffi.a -headers include \
   -library target/aarch64-apple-ios-sim/release/libdexvm_ffi.a -headers include \
   -output "$OUT/DexVM.xcframework"
+# scripts/update.sh and the Reader pre-build check compare this with cache-key.sh to spot a stale engine.
+"$HERE/cache-key.sh" > "$OUT/DexVM.xcframework/.cache-key"
 du -sh "$OUT/DexVM.xcframework"

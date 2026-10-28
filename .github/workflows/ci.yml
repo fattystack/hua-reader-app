@@ -112,6 +112,7 @@ jobs:
             rm -rf "$cache"
             mv "$tmp" "$cache"
           fi
+          echo "$key" > "$cache/DexVM.xcframework/.cache-key"  # caches built before .cache-key existed
           rm -rf ExternalSources/DexVM.xcframework
           ln -s "$cache/DexVM.xcframework" ExternalSources/DexVM.xcframework
 
