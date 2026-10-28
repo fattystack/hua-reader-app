@@ -117,9 +117,12 @@ struct BrowseView: View {
 
     @ViewBuilder
     private var externalSection: some View {
-        if !installed.isEmpty {
+        // Typing narrows the list by name; Search then looks inside every source.
+        let term = query.trimmingCharacters(in: .whitespaces)
+        let shown = installed.filter { term.isEmpty || $0.name.localizedStandardContains(term) }
+        if !shown.isEmpty {
             Section("External") {
-                ForEach(installed.map(ExternalPackage.init)) { ExternalSourceRow(package: $0) }
+                ForEach(shown.map(ExternalPackage.init)) { ExternalSourceRow(package: $0) }
             }
         }
     }
