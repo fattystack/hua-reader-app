@@ -11,8 +11,9 @@ enum WebCheck {
         return "Mozilla/5.0 (iPhone; CPU iPhone OS \(v.majorVersion)_\(v.minorVersion) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v.majorVersion).0 Mobile/15E148 Safari/604.1"
     }()
 
-    /// Where a passed check leaves its cookies; the engine's HTTP session reads the same store.
-    static let cookies = HTTPCookieStorage.shared
+    /// Where a passed check leaves its cookies; only the engine's HTTP session reads it. A private in-memory jar, so
+    /// package code never sees the app's own server cookies (`.shared`) and a clearance lasts until relaunch.
+    static let cookies = URLSessionConfiguration.ephemeral.httpCookieStorage!
 
     /// Runs `request`; if it comes back as a challenge, shows the check via `present` and retries once.
     /// Throws `Failure` when it is still a challenge (the caller then shows `WebCheckNeeded`).

@@ -22,12 +22,12 @@ struct WebCheckFixtureRow: View {
         Section {
             Button("Web check fixture") {
                 landed = false
-                HTTPCookieStorage.shared.cookies(for: WebCheckFixture.url)?.forEach(HTTPCookieStorage.shared.deleteCookie)
+                WebCheck.cookies.cookies(for: WebCheckFixture.url)?.forEach(WebCheck.cookies.deleteCookie)
                 showing = true
             }
             .sheet(isPresented: $showing) {
                 WebCheckView(url: WebCheckFixture.url, html: WebCheckFixture.page) { _ in
-                    landed = HTTPCookieStorage.shared.cookies(for: WebCheckFixture.url)?.contains { $0.name == "cf_clearance" } == true
+                    landed = WebCheck.cookies.cookies(for: WebCheckFixture.url)?.contains { $0.name == "cf_clearance" } == true
                 }
             }
             Text(landed ? "cookie: yes" : "cookie: no").accessibilityIdentifier("webcheck-cookie")

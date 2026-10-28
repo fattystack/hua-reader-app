@@ -9,6 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    # The engine ships an arm64-only simulator slice.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     SWIFT_STRICT_CONCURRENCY: complete
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"

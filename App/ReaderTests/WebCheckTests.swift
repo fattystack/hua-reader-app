@@ -56,6 +56,7 @@ import Testing
         WebCheck.cookies.setCookie(cookie)
         defer { WebCheck.cookies.deleteCookie(cookie) }
         let store = try #require(engineSession.configuration.httpCookieStorage)
+        #expect(store !== HTTPCookieStorage.shared)
         #expect(store.cookies(for: url)?.contains { $0.name == "cf_clearance" } == true)
         #expect(engineSession.configuration.httpAdditionalHeaders?["User-Agent"] as? String == WebCheck.userAgent)
     }
