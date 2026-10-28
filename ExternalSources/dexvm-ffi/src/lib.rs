@@ -14,6 +14,8 @@ extern "C" {
 pub struct DexEngine {
     ext: Keiyoushi,
     sources: Vec<Source>,
+    /// Per source: declares getMangaUpdate (tachiyomix 1.6), so details and chapters come from one call.
+    update: Vec<bool>,
 }
 
 type HttpCb = extern "C" fn(*mut c_void, *const c_char) -> *mut c_char;
@@ -117,7 +119,7 @@ pub unsafe extern "C" fn dex_open(path: *const c_char, err: *mut *mut c_char) ->
         Ok::<_, String>(ext)
     }));
     match r {
-        Ok(Ok(ext)) => Box::into_raw(Box::new(DexEngine { ext, sources: vec![] })),
+        Ok(Ok(ext)) => Box::into_raw(Box::new(DexEngine { ext, sources: vec![], update: vec![] })),
         Ok(Err(m)) => { if !err.is_null() { *err = out(m) }; std::ptr::null_mut() }
         Err(_) => { if !err.is_null() { *err = out(format!("panic: {}", LAST_PANIC.with(|p| p.take()))) }; std::ptr::null_mut() }
     }
@@ -157,13 +159,17 @@ pub unsafe extern "C" fn dex_set_http(e: *mut DexEngine, cb: Option<HttpCb>, use
 pub unsafe extern "C" fn dex_sources_json(e: *mut DexEngine) -> *mut c_char {
     let e = &mut *e;
     guard(|| {
-        e.sources = e.ext.sources().map_err(|x| e.ext.describe_error(&x))?;
+        // Kept once found: a source instance holds state, so asking again would build a second one.
+        if e.sources.is_empty() {
+            e.sources = e.ext.sources().map_err(|x| e.ext.describe_error(&x))?;
+            e.update = e.sources.clone().iter().map(|s| e.ext.declares_method(s, "getMangaUpdate")).collect();
+        }
         let mut v = vec![];
         for (i, s) in e.sources.clone().iter().enumerate() {
             let name = e.ext.source_name(s).unwrap_or_default();
             let lang = e.ext.source_lang(s).unwrap_or_default();
             let base = e.ext.source_base_url(s).unwrap_or_default();
-            v.push(json!({"index":i,"name":name,"lang":lang,"base_url":base}));
+            v.push(json!({"index":i,"name":name,"lang":lang,"base_url":base,"manga_update":e.update[i]}));
         }
         Ok(Value::Array(v))
     })
@@ -203,38 +209,58 @@ pub unsafe extern "C" fn dex_image_json(e: *mut DexEngine, s: i32, page_url: *co
     })
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn dex_details_json(e: *mut DexEngine, s: i32, manga: *const c_char) -> *mut c_char {
-    let e = &mut *e;
-    let m = serde_json::from_str::<Value>(&cstr(manga)).unwrap_or_default();
-    guard(|| {
-        let s = src(e, s)?;
-        let mg = manga_from(&m);
-        // 1.6+ extensions: getMangaUpdate; pre-1.6: classic request/parse.
-        let d = match e.ext.manga_update_details(&s, &mg) {
-            Ok(d) => d,
-            Err(first) => e.ext.manga_details(&s, &mg).map_err(|x| {
-                format!("{} (getMangaUpdate: {})", e.ext.describe_error(&x), e.ext.describe_error(&first))
-            })?,
-        };
-        Ok(manga_v(&d))
-    })
+/// The three ways to read a series; the real one wraps the engine, the test one is a guard fixture.
+trait Loader {
+    fn update(&mut self, m: &Manga, known: &[Chapter]) -> Result<(Manga, Vec<Chapter>), String>;
+    fn details(&mut self, m: &Manga) -> Result<Manga, String>;
+    fn chapters(&mut self, m: &Manga) -> Result<Vec<Chapter>, String>;
 }
 
+struct Engine<'a>(&'a mut Keiyoushi, Source);
+
+impl Loader for Engine<'_> {
+    fn update(&mut self, m: &Manga, known: &[Chapter]) -> Result<(Manga, Vec<Chapter>), String> {
+        self.0.manga_update(&self.1, m, known).map_err(|x| self.0.describe_error(&x))
+    }
+    fn details(&mut self, m: &Manga) -> Result<Manga, String> {
+        self.0.manga_details(&self.1, m).map_err(|x| self.0.describe_error(&x))
+    }
+    fn chapters(&mut self, m: &Manga) -> Result<Vec<Chapter>, String> {
+        self.0.chapters(&self.1, m).map_err(|x| self.0.describe_error(&x))
+    }
+}
+
+/// The path is picked from what the source declares, never by trying one and falling back: a failed
+/// getMangaUpdate would leave the source's own guard set and the fallback's error would hide the real one.
+fn load(l: &mut impl Loader, update_style: bool, m: &Manga, known: &[Chapter]) -> Result<(Manga, Vec<Chapter>), String> {
+    if update_style { l.update(m, known) } else { Ok((l.details(m)?, l.chapters(m)?)) }
+}
+
+fn chapter_v(c: &Chapter) -> Value {
+    json!({"name":c.name,"url":c.url,"date_upload":c.date_upload,"scanlator":c.scanlator,"memo":memo_v(&c.memo)})
+}
+
+fn chapter_from(c: &Value) -> Chapter {
+    Chapter {
+        name: c["name"].as_str().unwrap_or("").into(), url: c["url"].as_str().unwrap_or("").into(),
+        date_upload: c["date_upload"].as_i64().unwrap_or(0), scanlator: c["scanlator"].as_str().unwrap_or("").into(),
+        memo: memo_from(&c["memo"]),
+    }
+}
+
+/// A series' details and chapters in one call. `known` is the chapters saved so far (JSON array).
+/// Returns {"manga": ..., "chapters": [...]}.
 #[no_mangle]
-pub unsafe extern "C" fn dex_chapters_json(e: *mut DexEngine, s: i32, manga: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn dex_update_json(e: *mut DexEngine, s: i32, manga: *const c_char, known: *const c_char) -> *mut c_char {
     let e = &mut *e;
     let m = serde_json::from_str::<Value>(&cstr(manga)).unwrap_or_default();
+    let known: Vec<Chapter> = serde_json::from_str::<Vec<Value>>(&cstr(known)).unwrap_or_default().iter().map(chapter_from).collect();
     guard(|| {
+        let i = s;
         let s = src(e, s)?;
-        let mg = manga_from(&m);
-        let c = match e.ext.manga_update_chapters(&s, &mg) {
-            Ok(c) => c,
-            Err(first) => e.ext.chapters(&s, &mg).map_err(|x| {
-                format!("{} (getMangaUpdate: {})", e.ext.describe_error(&x), e.ext.describe_error(&first))
-            })?,
-        };
-        Ok(Value::Array(c.iter().map(|c| json!({"name":c.name,"url":c.url,"date_upload":c.date_upload,"scanlator":c.scanlator,"memo":memo_v(&c.memo)})).collect()))
+        let update_style = e.update.get(i as usize).copied().unwrap_or(false);
+        let (d, c) = load(&mut Engine(&mut e.ext, s), update_style, &manga_from(&m), &known)?;
+        Ok(json!({"manga": manga_v(&d), "chapters": c.iter().map(chapter_v).collect::<Vec<_>>()}))
     })
 }
 
@@ -244,11 +270,7 @@ pub unsafe extern "C" fn dex_pages_json(e: *mut DexEngine, s: i32, chapter: *con
     let c = serde_json::from_str::<Value>(&cstr(chapter)).unwrap_or_default();
     guard(|| {
         let s = src(e, s)?;
-        let ch = Chapter {
-            name: c["name"].as_str().unwrap_or("").into(), url: c["url"].as_str().unwrap_or("").into(),
-            date_upload: c["date_upload"].as_i64().unwrap_or(0), scanlator: c["scanlator"].as_str().unwrap_or("").into(),
-            memo: memo_from(&c["memo"]),
-        };
+        let ch = chapter_from(&c);
         let p = e.ext.pages_coro(&s, &ch).map_err(|x| e.ext.describe_error(&x))?;
         Ok(Value::Array(p.iter().map(|p| json!({"index":p.index,"name":p.name,"url":p.url,"image_url":p.image_url})).collect()))
     })
@@ -257,4 +279,47 @@ pub unsafe extern "C" fn dex_pages_json(e: *mut DexEngine, s: i32, chapter: *con
 #[no_mangle]
 pub unsafe extern "C" fn dex_free_string(s: *mut c_char) {
     if !s.is_null() { drop(CString::from_raw(s)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// Mirrors a source's getMangaUpdate guard: a second call while one is running is an error.
+    #[derive(Default)]
+    struct Guarded { running: Cell<bool>, update_calls: u32, classic_calls: u32, overlapped: bool }
+
+    impl Loader for Guarded {
+        fn update(&mut self, m: &Manga, _: &[Chapter]) -> Result<(Manga, Vec<Chapter>), String> {
+            if self.running.replace(true) { self.overlapped = true; return Err("getMangaUpdate must not be called concurrently".into()) }
+            self.update_calls += 1;
+            self.running.set(false);
+            Ok((m.clone(), vec![]))
+        }
+        fn details(&mut self, _: &Manga) -> Result<Manga, String> { self.classic_calls += 1; Err("mangaDetailsParse missing".into()) }
+        fn chapters(&mut self, _: &Manga) -> Result<Vec<Chapter>, String> { self.classic_calls += 1; Ok(vec![]) }
+    }
+
+    #[test]
+    fn update_style_source_is_called_once_and_never_overlaps() {
+        let mut g = Guarded::default();
+        load(&mut g, true, &Manga::default(), &[]).unwrap();
+        assert_eq!((g.update_calls, g.classic_calls, g.overlapped), (1, 0, false));
+    }
+
+    #[test]
+    fn running_guard_error_is_reported_as_is() {
+        let mut g = Guarded::default();
+        g.running.set(true);
+        let err = load(&mut g, true, &Manga::default(), &[]).unwrap_err();
+        assert!(err.contains("concurrently") && g.classic_calls == 0, "{err}");
+    }
+
+    #[test]
+    fn classic_source_never_touches_get_manga_update() {
+        let mut g = Guarded::default();
+        assert!(load(&mut g, false, &Manga::default(), &[]).unwrap_err().contains("mangaDetailsParse"));
+        assert_eq!(g.update_calls, 0);
+    }
 }

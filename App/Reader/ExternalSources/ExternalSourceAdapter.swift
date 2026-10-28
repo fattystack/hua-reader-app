@@ -42,6 +42,12 @@ struct ExternalSeries: Codable, Sendable, Hashable, Identifiable {
     var id: String { url }
 }
 
+/// A series' details and chapters, read together because new-style sources give both from one call.
+struct ExternalUpdate: Codable, Sendable {
+    let manga: ExternalSeries
+    let chapters: [ExternalChapter]
+}
+
 struct ExternalSeriesPage: Codable, Sendable {
     let has_next: Bool
     let mangas: [ExternalSeries]
@@ -83,8 +89,8 @@ protocol ExternalSourceAdapter: Sendable {
     func sources() async throws -> [ExternalSourceInfo]
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage
-    func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries
-    func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter]
+    /// `chapters` are the ones saved so far (a source may use them to fetch only what is new).
+    func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage]
     /// Image bytes fetched the way the source wants them (its own headers).
     func image(source: Int, page: ExternalPage) async throws -> Data
@@ -126,8 +132,9 @@ struct TimedAdapter: ExternalSourceAdapter {
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         try await run { try await $0.search(source: source, page: page, query: query) }
     }
-    func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries { try await run { try await $0.details(source: source, series: series) } }
-    func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter] { try await run { try await $0.chapters(source: source, series: series) } }
+    func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
+        try await run { try await $0.update(source: source, series: series, chapters: chapters) }
+    }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { try await run { try await $0.pages(source: source, chapter: chapter) } }
     func image(source: Int, page: ExternalPage) async throws -> Data { try await run { try await $0.image(source: source, page: page) } }
 }

@@ -13,8 +13,7 @@ final class ExternalSourceAdapterTests: XCTestCase {
         func sources() async throws -> [ExternalSourceInfo] { try await wait(); return [ExternalSourceInfo(index: 0, name: "Fake", lang: "en")] }
         func popular(source: Int, page: Int) async throws -> ExternalSeriesPage { try await wait(); return ExternalSeriesPage(has_next: false, mangas: [ExternalSeries(title: "T", url: "/t")]) }
         func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage { try await popular(source: source, page: page) }
-        func details(source: Int, series: ExternalSeries) async throws -> ExternalSeries { series }
-        func chapters(source: Int, series: ExternalSeries) async throws -> [ExternalChapter] { [] }
+        func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate { ExternalUpdate(manga: series, chapters: []) }
         func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { [] }
         func image(source: Int, page: ExternalPage) async throws -> Data { Data() }
     }

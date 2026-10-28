@@ -12,7 +12,7 @@ index 302ec6f..afe973a 100644
          0x22 => Ok((Insn::NewInstance(a8, u32::from(w1()?)), pc + 2)),
          0x23 => Ok((Insn::NewArray(a4, b4, u32::from(w1()?)), pc + 2)),
 diff --git a/src/keiyoushi.rs b/src/keiyoushi.rs
-index a3d3400..43bef38 100644
+index a3d3400..a108b73 100644
 --- a/src/keiyoushi.rs
 +++ b/src/keiyoushi.rs
 @@ -56,6 +56,8 @@ pub struct Manga {
@@ -134,7 +134,96 @@ index a3d3400..43bef38 100644
          let cont = self.suspend_cont()?;
          let out = self.ctx.invoke_on(
              src.inst,
-@@ -1103,6 +1129,11 @@ impl Keiyoushi {
+@@ -1035,6 +1061,7 @@ impl Keiyoushi {
+         &mut self,
+         src: &Source,
+         manga: &Manga,
++        known: &[Chapter],
+         fetch_details: bool,
+         fetch_chapters: bool,
+     ) -> Result<JValue, JvmError> {
+@@ -1043,10 +1070,22 @@ impl Keiyoushi {
+             .ctx
+             .vm()
+             .ensure_class_by_desc("Ljava/util/ArrayList;")?;
++        let ccid = self.ctx.vm().ensure_class_by_desc(SCHAPTER)?;
++        let mut items = Vec::with_capacity(known.len());
++        for c in known {
++            let mut payload = empty_chapter(c.url.clone(), c.name.clone());
++            let memo = self.alloc_memo(&c.memo)?;
++            if let Native::SChapter { date_upload, scanlator, memo: m, .. } = &mut payload {
++                *date_upload = c.date_upload;
++                *scanlator = c.scanlator.clone();
++                *m = memo;
++            }
++            items.push(JValue::Obj(self.ctx.vm().arena.alloc(ccid, Vec::new(), Some(payload))));
++        }
+         let empty_list = JValue::Obj(self.ctx.vm().arena.alloc(
+             cid,
+             Vec::new(),
+-            Some(Native::List(Vec::new())),
++            Some(Native::List(items)),
+         ));
+         let cont = self.suspend_cont()?;
+         self.ctx.invoke_on(
+@@ -1065,7 +1104,7 @@ impl Keiyoushi {
+ 
+     /// `getMangaUpdate(..., true, false)` read as a manga.
+     pub fn manga_update_details(&mut self, src: &Source, manga: &Manga) -> Result<Manga, JvmError> {
+-        let out = self.manga_update_coro(src, manga, true, false)?;
++        let out = self.manga_update_coro(src, manga, &[], true, false)?;
+         let JValue::Obj(out_id) = out else {
+             return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
+         };
+@@ -1079,13 +1118,46 @@ impl Keiyoushi {
+             .ok_or_else(|| JvmError::Resolution("getMangaUpdate: not a SManga".into()))
+     }
+ 
++    /// One `getMangaUpdate(manga, known, true, true)` call read as details plus chapters.
++    pub fn manga_update(
++        &mut self,
++        src: &Source,
++        manga: &Manga,
++        known: &[Chapter],
++    ) -> Result<(Manga, Vec<Chapter>), JvmError> {
++        let out = self.manga_update_coro(src, manga, known, true, true)?;
++        let JValue::Obj(out_id) = out else {
++            return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
++        };
++        let smanga = self.ctx.invoke_on(out_id, "getManga", "()Leu/kanade/tachiyomi/source/model/SManga;", &[])?;
++        let details = self
++            .read_manga(smanga)?
++            .ok_or_else(|| JvmError::Resolution("getMangaUpdate: not a SManga".into()))?;
++        let list = self.ctx.invoke_on(out_id, "getChapters", "()Ljava/util/List;", &[])?;
++        Ok((details, self.read_chapter_list(list)?))
++    }
++
++    /// Whether the source's class or a superclass declares `name`.
++    pub fn declares_method(&mut self, src: &Source, name: &str) -> bool {
++        let vm = self.ctx.vm();
++        let mut c = Some(vm.arena.objects[src.inst as usize].class);
++        while let Some(id) = c {
++            let class = &vm.classes[id as usize];
++            if class.methods.iter().any(|m| vm.str_of(m.name) == name) {
++                return true;
++            }
++            c = class.superclass;
++        }
++        false
++    }
++
+     /// `getMangaUpdate(..., false, true)` read as a chapter list.
+     pub fn manga_update_chapters(
+         &mut self,
+         src: &Source,
+         manga: &Manga,
+     ) -> Result<Vec<Chapter>, JvmError> {
+-        let out = self.manga_update_coro(src, manga, false, true)?;
++        let out = self.manga_update_coro(src, manga, &[], false, true)?;
+         let JValue::Obj(out_id) = out else {
+             return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
+         };
+@@ -1103,6 +1175,11 @@ impl Keiyoushi {
      /// Build the request through the source's imageRequest so its Referer,
      /// Origin and any source-specific headers reach image hosts too.
      pub fn image_data(&mut self, src: &Source, url: &str) -> Result<Vec<u8>, JvmError> {
@@ -146,7 +235,7 @@ index a3d3400..43bef38 100644
          let client = self
              .ctx
              .invoke_on(src.inst, "getClient", "()Lokhttp3/OkHttpClient;", &[])?;
-@@ -1116,8 +1147,8 @@ impl Keiyoushi {
+@@ -1116,8 +1193,8 @@ impl Keiyoushi {
              Some(Native::SPPage {
                  index: 0,
                  name: String::new(),
