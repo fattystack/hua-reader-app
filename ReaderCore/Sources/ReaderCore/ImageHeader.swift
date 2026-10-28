@@ -90,6 +90,23 @@ public enum ImageHeader {
         return nil
     }
 
+    /// The file extension for the image format the bytes start with, for images fetched without a name; nil when unknown.
+    public static func fileExtension(of data: Data) -> String? {
+        guard data.count >= 12 else { return nil }
+        let b = [UInt8](data.prefix(12))
+        if b[0] == 0xFF, b[1] == 0xD8 { return "jpg" }
+        if b[0] == 0x89, b[1] == 0x50, b[2] == 0x4E, b[3] == 0x47 { return "png" }
+        if b[0] == 0x47, b[1] == 0x49, b[2] == 0x46 { return "gif" }
+        if b[0] == 0x42, b[1] == 0x4D { return "bmp" }
+        if b[0] == 0x52, b[1] == 0x49, b[2] == 0x46, b[3] == 0x46, b[8] == 0x57, b[9] == 0x45, b[10] == 0x42, b[11] == 0x50 { return "webp" }
+        if b[4] == 0x66, b[5] == 0x74, b[6] == 0x79, b[7] == 0x70 {
+            let brand = String(bytes: b[8..<12], encoding: .ascii) ?? ""
+            if brand.hasPrefix("avi") { return "avif" }
+            if brand.hasPrefix("hei") || brand.hasPrefix("mif") { return "heic" }
+        }
+        return nil
+    }
+
     /// Reads only the front of the file. Enough for PNG, GIF, BMP, WebP and typical JPEG headers.
     public static func pixelSize(at url: URL, maxBytes: Int = 2_000_000) -> PixelSize? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }

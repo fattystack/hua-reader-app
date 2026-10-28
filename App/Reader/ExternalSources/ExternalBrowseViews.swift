@@ -1,4 +1,5 @@
 import ReaderCore
+import SwiftData
 import SwiftUI
 
 struct ExternalSourceRoute: Hashable {
@@ -226,17 +227,40 @@ struct ExternalSourceView: View {
     }
 }
 
-/// The smallest series screen: details and the chapter names. Opening a chapter in the reader comes in a later phase.
+/// A chapter with its pages, ready for the reader.
+private struct ExternalReading: Identifiable {
+    let chapter: ExternalChapter
+    let pages: [ExternalPage]
+    var id: String { chapter.url }
+}
+
+/// Series details and chapters: tap one to stream it from the source, or download it into the library.
+// shortcut: reading leaves no History or progress yet; a series has no library identity until it gets one (F19 3b).
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
     @State private var series: ExternalSeries
     @State private var chapters: [ExternalChapter] = []
     @State private var failure: ExternalSourceError?
+    @State private var oldestFirst = false
+    @State private var opening: ExternalChapter?
+    @State private var reading: ExternalReading?
+    @State private var openComic: UUID?
+    @Environment(DownloadQueue.self) private var downloads
+    @Environment(ImportController.self) private var importer
+    @Environment(\.modelContext) private var modelContext
+    @Query private var comics: [ComicRecord]
 
     init(route: ExternalSeriesRoute) {
         self.route = route
         _series = State(initialValue: route.series)
     }
+
+    /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
+    private var seriesComics: [String: ComicRecord] {
+        Dictionary(comics.filter { $0.seriesName == series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
 
     var body: some View {
         ScrollView {
@@ -255,19 +279,110 @@ struct ExternalSeriesView: View {
                     }
                 }
                 if !series.description.isEmpty { Text(series.description) }
-                if !chapters.isEmpty {
-                    Text("\(chapters.count) Chapters").font(.headline)
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(chapters, id: \.url) { Text($0.name) }
-                    }
-                }
+                if !chapters.isEmpty { chapterList }
             }
             .padding()
         }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Download All Chapters") {
+                        downloads.add(missing, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
+                    }
+                    .disabled(missing.isEmpty)
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                }
+                .accessibilityLabel("Download options")
+            }
+        }
+        .modifier(ReaderCover(comicID: $openComic))
+        .fullScreenCover(item: $reading) { item in
+            RemoteReaderView(
+                cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
+                count: item.pages.count, start: 0,
+                fetch: { [pkg = route.pkg, source = route.source, pages = item.pages] index in
+                    try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
+                },
+                save: { _ in }, errorTitle: "Couldn't load from this source"
+            )
+        }
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private var chapterList: some View {
+        let shown = oldestFirst ? Array(chapters.reversed()) : chapters
+        let library = seriesComics
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("\(chapters.count) \(chapters.count == 1 ? "Chapter" : "Chapters")").font(.headline)
+                Spacer()
+                Button { oldestFirst.toggle() } label: {
+                    Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Sort chapters")
+                .accessibilityValue(oldestFirst ? "Oldest first" : "Newest first")
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(shown, id: \.url) { chapter in
+                    HStack(spacing: 0) {
+                        Button { open(chapter) } label: {
+                            ExternalChapterRow(chapter: chapter, opening: opening == chapter)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(opening != nil)
+                        downloadButton(chapter, library: library)
+                    }
+                    Divider()
+                }
+            }
+        }
+    }
+
+    /// Asks the source for the chapter's pages, then shows the reader; the row spins meanwhile.
+    private func open(_ chapter: ExternalChapter) {
+        guard opening == nil else { return }
+        opening = chapter
+        Task {
+            do {
+                let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
+                failure = nil
+                reading = ExternalReading(chapter: chapter, pages: pages)
+            } catch { failure = .of(error) }
+            opening = nil
+        }
+    }
+
+    private func status(of chapter: ExternalChapter, library: [String: ComicRecord]) -> ChapterDownloadStatus {
+        let item = downloads.item(ExternalChapterDownload.id(pkg: route.pkg, source: route.source, chapter: chapter))
+        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: chapter.name), library: Set(library.keys))
+    }
+
+    @ViewBuilder
+    private func downloadButton(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> some View {
+        switch status(of: chapter, library: library) {
+        case .notDownloaded:
+            Button {
+                downloads.add([chapter], series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
+            } label: {
+                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Download \(chapter.name)")
+        case .inProgress:
+            ProgressView().frame(width: 44, height: 44)
+                .accessibilityLabel("Downloading \(chapter.name)")
+        case .downloaded:
+            let comic = library[DownloadItem.stem(of: chapter.name)]
+            Button { openComic = comic?.id } label: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
+            }
+            .disabled(comic == nil)
+            .accessibilityLabel("Downloaded \(chapter.name)")
+            .accessibilityHint("Opens the downloaded copy")
+        }
     }
 
     private func load() async {
@@ -279,6 +394,33 @@ struct ExternalSeriesView: View {
             chapters = result.chapters
             failure = nil
         } catch { failure = .of(error) }
+    }
+}
+
+private struct ExternalChapterRow: View {
+    let chapter: ExternalChapter
+    let opening: Bool
+
+    /// Scanlator and upload date, whichever the source gave.
+    private var detail: String {
+        let date = chapter.date_upload > 0
+            ? Date(timeIntervalSince1970: TimeInterval(chapter.date_upload) / 1000).formatted(date: .abbreviated, time: .omitted) : ""
+        return [chapter.scanlator, date].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(chapter.name).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 0)
+            if opening { ProgressView() }
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -26,12 +26,17 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         return ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }.map(series) : [])
     }
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
-        ExternalUpdate(manga: series, chapters: [ExternalChapter(name: "Chapter 1", url: series.url + "/1", date_upload: 0, scanlator: "")])
+        ExternalUpdate(manga: series, chapters: [2, 1].map {
+            ExternalChapter(name: "Chapter \($0)", url: series.url + "/\($0)", date_upload: $0 == 2 ? 1_700_000_000_000 : 0, scanlator: "")
+        })
     }
-    func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { [] }
+    func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] {
+        (0..<3).map { ExternalPage(index: $0, name: "", url: chapter.url + "/\($0)", image_url: "https://external.test/page/\($0)") }
+    }
+    /// A solid block: indigo for covers, a shade per page so turning pages is visible.
     func image(source: Int, page: ExternalPage) async throws -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 120, height: 180)).pngData { ctx in
-            UIColor.systemIndigo.setFill()
+            UIColor.systemIndigo.withAlphaComponent(1 - CGFloat(page.index) * 0.25).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 180))
         }
     }

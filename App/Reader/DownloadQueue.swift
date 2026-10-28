@@ -14,39 +14,59 @@ extension OPDSEntry {
 @MainActor
 @Observable
 final class DownloadQueue {
+    /// Produces the file or folder the importer gets for one item.
+    typealias Fetch = @Sendable () async throws -> URL
+
     private(set) var state = DownloadQueueState()
-    private var sources: [String: ServerSource] = [:]
+    private var fetchers: [String: Fetch] = [:]
     private var importer: ImportController?
     private var context: ModelContext?
     private var task: Task<Void, Never>?
     private var backgroundID = UIBackgroundTaskIdentifier.invalid
     private var suspendedByBackground = false
 
-    func item(_ id: URL) -> DownloadItem? { state.items.first { $0.id == id.absoluteString } }
+    func item(_ id: URL) -> DownloadItem? { item(id.absoluteString) }
+    func item(_ id: String) -> DownloadItem? { state.items.first { $0.id == id } }
 
     func add(_ entries: [OPDSEntry], series: String, source: ServerSource, importer: ImportController, context: ModelContext) {
-        let items = entries.compactMap { entry -> (DownloadItem, URL)? in
+        let items = entries.compactMap { entry -> (DownloadItem, Fetch)? in
             guard let acquisition = entry.downloadAcquisition else { return nil }
-            return (DownloadItem(
+            let item = DownloadItem(
                 id: acquisition.url.absoluteString, title: entry.title, series: series,
                 fileExtension: acquisition.fileExtension
-            ), acquisition.url)
+            )
+            return (item, Self.serverFetch(acquisition.url, source: source, item: item))
         }
-        enqueue(items, source: source, importer: importer, context: context)
+        enqueue(items, importer: importer, context: context)
     }
 
     func add(_ books: [KomgaBook], series: String, api: KomgaAPI, source: ServerSource, importer: ImportController, context: ModelContext) {
-        let items = books.compactMap { book -> (DownloadItem, URL)? in
+        let items = books.compactMap { book -> (DownloadItem, Fetch)? in
             guard let url = api.file(book: book.id) else { return nil }
-            return (DownloadItem(id: url.absoluteString, title: book.title, series: series, fileExtension: book.fileExtension), url)
+            let item = DownloadItem(id: url.absoluteString, title: book.title, series: series, fileExtension: book.fileExtension)
+            return (item, Self.serverFetch(url, source: source, item: item))
         }
-        enqueue(items, source: source, importer: importer, context: context)
+        enqueue(items, importer: importer, context: context)
     }
 
-    private func enqueue(_ items: [(DownloadItem, URL)], source: ServerSource, importer: ImportController, context: ModelContext) {
+    /// Chapters of an external source: the package fetches each page, and the importer gets them as a folder.
+    func add(_ chapters: [ExternalChapter], series: String, pkg: String, source: Int, importer: ImportController, context: ModelContext) {
+        let items = chapters.map { chapter -> (DownloadItem, Fetch) in
+            let item = DownloadItem(id: ExternalChapterDownload.id(pkg: pkg, source: source, chapter: chapter),
+                                    title: chapter.name, series: series, fileExtension: "")
+            return (item, { try await ExternalChapterDownload.fetch(pkg: pkg, source: source, chapter: chapter, title: item.fileStem) })
+        }
+        enqueue(items, importer: importer, context: context)
+    }
+
+    private static func serverFetch(_ url: URL, source: ServerSource, item: DownloadItem) -> Fetch {
+        { try await ServerClient.download(url, source: source, name: item.fileStem + "." + item.fileExtension) }
+    }
+
+    private func enqueue(_ items: [(DownloadItem, Fetch)], importer: ImportController, context: ModelContext) {
         self.importer = importer
         self.context = context
-        for (_, url) in items { sources[url.absoluteString] = source }
+        for (item, fetch) in items { fetchers[item.id] = fetch }
         state.add(items.map(\.0))
         pump()
     }
@@ -98,14 +118,12 @@ final class DownloadQueue {
         guard task == nil, let importer, let context else { return }
         task = Task {
             while !Task.isCancelled, let item = state.startNext() {
-                guard let url = URL(string: item.id), let source = sources[item.id] else {
+                guard let fetch = fetchers[item.id] else {
                     state.fail(item.id, "Missing download address.")
                     continue
                 }
                 do {
-                    let file = try await ServerClient.download(
-                        url, source: source, name: item.fileStem + "." + item.fileExtension
-                    )
+                    let file = try await fetch()
                     try Task.checkCancellation()
                     // shortcut: the temp file is left for the system to purge.
                     let added = await importer.importFiles([SecurityScope(file)], context: context, series: item.series)

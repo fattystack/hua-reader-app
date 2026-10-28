@@ -147,4 +147,35 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Fixture Popular Three"].waitForExistence(timeout: 10))
         snap("99-external-search")
     }
+
+    /// A chapter row streams the chapter into the reader; its download button fetches the pages into the library.
+    func testReadAndDownloadExternalChapter() {
+        openFixtureRepo()
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+
+        tab("Browse").tap()
+        app.buttons["external-source-fixture.a"].tap()
+        app.buttons["Fixture Popular One"].tap()
+        XCTAssertTrue(app.staticTexts["Fixture Author"].waitForExistence(timeout: 10))
+
+        let chapter = app.buttons["Chapter 1"]
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+        snap("100-external-series")
+        chapter.tap()
+        XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        snap("101-external-reader")
+        app.buttons["Close"].tap()
+
+        let download = app.buttons["Download Chapter 1"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        download.tap()
+        let done = app.buttons["Downloaded Chapter 1"]
+        XCTAssertTrue(done.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Download Chapter 2"].exists)
+        snap("102-external-downloaded")
+
+        done.tap()
+        XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+    }
 }
