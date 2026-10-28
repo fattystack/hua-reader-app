@@ -23,7 +23,6 @@ private final class Worker: @unchecked Sendable {
 
 /// One adapter = one APK. dexvm is not thread-safe and recurses deeply, so every call runs on one dedicated
 /// big-stack thread; the APK is opened on that thread by the first call.
-// shortcut: dexvm opens the APK with every sandbox permission (no filesystem/process/env limits in the FFI yet); restrict in dexvm-ffi before shipping.
 final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let apkPath: String
     private let worker = Worker()

@@ -1,5 +1,6 @@
 //! Minimal C API over dexvm's Keiyoushi bridge. Spike code, JSON in/out.
 use base64::Engine as _;
+use dexvm::permission::{FilesystemPermission, Permission, ProcessPermission};
 use dexvm::vm::object::JsonVal;
 use dexvm::keiyoushi::{Chapter, HttpData, HttpResp, Keiyoushi, Manga, Source};
 use serde_json::{json, Value};
@@ -84,7 +85,15 @@ fn src(e: &DexEngine, i: i32) -> Result<Source, String> {
 
 #[no_mangle]
 pub unsafe extern "C" fn dex_open(path: *const c_char, err: *mut *mut c_char) -> *mut DexEngine {
-    let r = catch_unwind(AssertUnwindSafe(|| Keiyoushi::open(&cstr(path)).map_err(|e| format!("{e:?}"))));
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let mut ext = Keiyoushi::open(&cstr(path)).map_err(|e| format!("{e:?}"))?;
+        // Third-party code: keep network (it only reaches the app's HTTP callback), drop files, processes and env.
+        let ctx = ext.ctx();
+        ctx.revoke(&Permission::Filesystem(FilesystemPermission::Any));
+        ctx.revoke(&Permission::Process(ProcessPermission::Any));
+        ctx.revoke(&Permission::Env);
+        Ok::<_, String>(ext)
+    }));
     match r {
         Ok(Ok(ext)) => Box::into_raw(Box::new(DexEngine { ext, sources: vec![] })),
         Ok(Err(m)) => { if !err.is_null() { *err = out(m) }; std::ptr::null_mut() }
