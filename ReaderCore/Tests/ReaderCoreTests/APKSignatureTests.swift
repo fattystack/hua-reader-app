@@ -64,6 +64,7 @@ import Testing
         #expect(s.isUpdate(over: 4) && !s.isUpdate(over: 5) && !s.isUpdate(over: 6))
         let index = URL(string: "https://x.test/repo/index.min.json")!
         #expect(s.apkURL(repoIndex: index)?.absoluteString == "https://x.test/repo/apk/tachiyomi-en.foo-v1.4.5.apk")
+        #expect(ExternalSource.iconURL(s.packageName, repoIndex: index).absoluteString == "https://x.test/repo/icon/eu.kanade.tachiyomi.extension.en.foo.png")
         var full = s
         full.apk = "https://cdn.test/a.apk"
         #expect(full.apkURL(repoIndex: index)?.absoluteString == "https://cdn.test/a.apk")

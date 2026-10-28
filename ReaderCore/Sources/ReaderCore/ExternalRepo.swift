@@ -25,6 +25,11 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
         self.apk = apk
     }
 
+    /// A package's icon, kept beside the repository index as icon/<package>.png.
+    public static func iconURL(_ packageName: String, repoIndex: URL) -> URL {
+        repoIndex.deletingLastPathComponent().appending(path: "icon/\(packageName).png")
+    }
+
     /// "EN", "ALL" or "MULTI" when the package spans several languages.
     public var languageLabel: String { languages.count == 1 ? languages[0].uppercased() : languages.isEmpty ? "" : "MULTI" }
 }
