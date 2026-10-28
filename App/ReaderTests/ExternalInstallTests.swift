@@ -42,4 +42,20 @@ final class ExternalInstallTests: XCTestCase {
         ExternalSources.pruneMissing([record], in: context)
         XCTAssertTrue(try context.fetch(FetchDescriptor<InstalledExtensionRecord>()).isEmpty)
     }
+
+    func testRepositoryKeyIsPinnedAtAddAndAChangedKeyBlocksInstalls() async throws {
+        let context = ModelContext(try ModelContainer(for: InstalledExtensionRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
+        let url = URL(string: "https://a.test/repo/index.min.json")!
+        let added = repo(url.absoluteString, key: "AA")
+        added.apply(ExternalRepo(url: url, name: "A", website: "", fingerprint: "aa", sources: []))
+        XCTAssertFalse(added.signingKeyChanged)
+
+        added.apply(ExternalRepo(url: url, name: "A", website: "", fingerprint: "EVIL", sources: []))
+        XCTAssertEqual(added.fingerprint, "AA")
+        XCTAssertTrue(added.signingKeyChanged)
+        do {
+            try await ExternalSources.install(source, from: added, in: context)
+            XCTFail("installed with a changed key")
+        } catch { XCTAssertEqual(error as? ExternalInstallError, .keyChanged) }
+    }
 }

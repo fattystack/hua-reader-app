@@ -51,6 +51,14 @@ import Testing
         #expect(throws: APKSignatureError.self) { try APKSignature.fingerprint(of: Data(Self.a.prefix(Self.a.count - 30))) }
     }
 
+    @Test func pairRegionShorterThanAHeaderThrows() {
+        // Block size 28 leaves 4 bytes for pairs: not enough for a length and an id.
+        func le(_ v: UInt64, _ n: Int) -> [UInt8] { (0..<n).map { UInt8(truncatingIfNeeded: v >> (8 * UInt64($0))) } }
+        let block = le(28, 8) + [0, 0, 0, 0] + le(28, 8) + Array("APK Sig Block 42".utf8)
+        let eocd: [UInt8] = [0x50, 0x4b, 5, 6] + [UInt8](repeating: 0, count: 12) + le(UInt64(block.count), 4) + [0, 0]
+        #expect(throws: APKSignatureError.malformed) { try APKSignature.fingerprint(of: Data(block + eocd)) }
+    }
+
     @Test func updateDetectionAndApkURL() {
         let s = ExternalSource(name: "A", packageName: "eu.kanade.tachiyomi.extension.en.foo", languages: ["en"], versionCode: 5, versionName: "1.4.5", nsfw: false, sourceCount: 1)
         #expect(s.isUpdate(over: 4) && !s.isUpdate(over: 5) && !s.isUpdate(over: 6))

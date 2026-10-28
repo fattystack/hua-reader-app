@@ -3,12 +3,13 @@ import ReaderCore
 import SwiftData
 
 enum ExternalInstallError: LocalizedError, Equatable {
-    case download, otherRepository
+    case download, otherRepository, keyChanged
 
     var errorDescription: String? {
         switch self {
         case .download: "Couldn’t download this source. Check your connection and try again."
         case .otherRepository: "This source is installed from another repository or signing key. Uninstall it first to switch."
+        case .keyChanged: "This repository’s signing key changed. Remove and add the repository again to trust the new key."
         }
     }
 }
@@ -56,9 +57,10 @@ extension ExternalSources {
     @MainActor
     static func install(_ source: ExternalSource, from repo: ExternalRepoRecord, in context: ModelContext) async throws {
         guard let url = URL(string: repo.url) else { throw ExternalInstallError.download }
+        guard !repo.signingKeyChanged else { throw ExternalInstallError.keyChanged }
         let pkg = source.packageName
         let existing = try context.fetch(FetchDescriptor<InstalledExtensionRecord>(predicate: #Predicate { $0.pkg == pkg })).first
-        // A record without its APK (synced from another device) counts as not installed.
+        // A record without its APK (after a device restore) counts as not installed.
         if let existing, existing.hasFile, !existing.isFrom(repoURL: repo.url, fingerprint: repo.fingerprint) { throw ExternalInstallError.otherRepository }
         try await download(source, repoURL: url, fingerprint: repo.fingerprint)
         let record = existing ?? InstalledExtensionRecord(pkg: pkg)
@@ -67,7 +69,7 @@ extension ExternalSources {
         try context.save()
     }
 
-    /// Drops records whose APK is missing (they may have synced from a device that has the file).
+    /// Drops records whose APK is missing, as after a device restore (APKs are excluded from backups).
     @MainActor
     static func pruneMissing(_ records: [InstalledExtensionRecord], in context: ModelContext) {
         let missing = records.filter { !$0.hasFile }

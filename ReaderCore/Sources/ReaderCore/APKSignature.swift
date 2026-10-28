@@ -42,6 +42,7 @@ public enum APKSignature {
         var value: Range<Int>?
         var isV3 = false
         while pos < end {
+            guard end - pos >= 12 else { throw APKSignatureError.malformed }
             let len = try uint64(b, pos)
             guard len >= 4, len <= UInt64(end - pos - 8) else { throw APKSignatureError.malformed }
             let id = try uint32(b, pos + 8)

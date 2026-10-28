@@ -45,10 +45,12 @@ struct ReaderApp: App {
     private static func makeContainer() -> ModelContainer {
         do {
             // The default configuration name is unchanged, so existing on-device stores keep opening.
+            let synced: [any PersistentModel.Type] = [ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self]
             return try ModelContainer(
-                for: ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self,
-                InstalledExtensionRecord.self,
-                configurations: ModelConfiguration(cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none)
+                for: Schema(synced + [InstalledExtensionRecord.self]),
+                configurations: ModelConfiguration(schema: Schema(synced), cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none),
+                // Installed packages describe files on this device only, so they never sync.
+                ModelConfiguration("LocalOnly", schema: Schema([InstalledExtensionRecord.self]), cloudKitDatabase: .none)
             )
         } catch {
             do {
