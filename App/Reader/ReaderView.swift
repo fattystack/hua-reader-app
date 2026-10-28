@@ -119,38 +119,12 @@ struct ReaderView: View {
         .padding(32)
     }
 
-    private var pagePill: some View {
-        VStack {
-            Spacer()
-            HStack(spacing: 4) {
-                if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
-                Text("\(page + 1) / \(max(pages.count, 1))")
-            }
-                .font(.caption.monospacedDigit())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 10)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+    private var pagePill: some View { ReaderPagePill(page: page, count: pages.count, incognito: incognito) }
 
     private func chromeOverlay(perSlot: Int) -> some View {
-        let rtl = comic.mode == .rtl
-        let slots = PageSlots(count: pages.count, perSlot: perSlot)
-        return VStack(spacing: 10) {
+        VStack(spacing: 10) {
             HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.backward")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .chromeGlass(Circle())
-                .accessibilityLabel("Back to library")
+                ChromeIconButton(symbol: "chevron.backward", label: "Back to library") { dismiss() }
                 let heading = ChapterSubtitle.make(title: comic.title, seriesName: comic.seriesName)
                 VStack(spacing: 1) {
                     Label {
@@ -172,94 +146,25 @@ struct ReaderView: View {
                 .chromeGlass(Capsule())
                 .accessibilityElement(children: .combine)
                 let marked = comic.bookmarks.contains(page)
-                Button {
+                ChromeIconButton(
+                    symbol: marked ? "bookmark.fill" : "bookmark", label: marked ? "Remove bookmark" : "Add bookmark",
+                    tint: marked ? Color.accentColor : .primary
+                ) {
                     comic.bookmarks = Bookmarks.toggled(comic.bookmarks, page: page)
                     try? modelContext.save()
-                } label: {
-                    Image(systemName: marked ? "bookmark.fill" : "bookmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(marked ? Color.accentColor : .primary)
-                        .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
-                .chromeGlass(Circle())
-                .accessibilityLabel(marked ? "Remove bookmark" : "Add bookmark")
                 .sensoryFeedback(.selection, trigger: marked) { _, _ in hapticsEnabled }
             }
             Spacer()
             if pages.count > 1 {
-                HStack(spacing: 10) {
-                    stepButton("backward.end.fill", "Previous page", disabled: page == 0) {
-                        goTo(slots.settledPage(slot: max(slots.slot(of: page) - 1, 0)))
-                    }
-                    HStack(spacing: 12) {
-                        Text("\(page + 1)").font(.caption.monospacedDigit())
-                        Slider(
-                            value: Binding(
-                                get: { Double(page) },
-                                set: { goTo(Int($0.rounded())) }
-                            ),
-                            in: 0...Double(pages.count - 1),
-                            step: 1
-                        ) { Text("Page") }
-                        .accessibilityValue("Page \(page + 1) of \(pages.count)")
-                        Text("\(pages.count)").font(.caption.monospacedDigit())
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .chromeGlass(Capsule())
-                    stepButton("forward.end.fill", "Next page", disabled: page >= pages.count - 1) {
-                        goTo(slots.settledPage(slot: min(slots.slot(of: page) + 1, slots.slotCount - 1)))
-                    }
-                }
-                // Right-to-left flips the slider and the step buttons so they match the page turn direction.
-                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+                ReaderPageSlider(page: page, count: pages.count, perSlot: perSlot, rtl: comic.mode == .rtl, goTo: goTo)
             }
-            modeBar
+            ReaderModeBar(mode: Binding(get: { comic.mode }, set: { comic.mode = $0; try? modelContext.save() })) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .environment(\.colorScheme, .dark)
         .tint(.accentColor)
-    }
-
-    private func stepButton(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .chromeGlass(Circle())
-        .disabled(disabled)
-        .accessibilityLabel(label)
-    }
-
-    private var modeBar: some View {
-        HStack(spacing: 0) {
-            ForEach(ReadingMode.allCases) { item in
-                Button { comic.mode = item; try? modelContext.save() } label: {
-                    Image(systemName: item.symbol)
-                        .font(.title3)
-                        .foregroundStyle(comic.mode == item ? Color.accentColor : .primary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(item.label), \(item.hint)")
-                .accessibilityAddTraits(comic.mode == item ? .isSelected : [])
-            }
-            Button { showDisplay = true } label: {
-                Image(systemName: "sun.max")
-                    .font(.title3)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Display settings")
-        }
-        .chromeGlass(Capsule())
     }
 
     private func goTo(_ newPage: Int) {
@@ -318,9 +223,7 @@ struct ReaderView: View {
         }
     }
 
-    private func perSlot(_ size: CGSize) -> Int {
-        spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1
-    }
+    private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: spreads, size: size) }
 
     private func turn(visualDelta: Int, perSlot: Int) {
         let slots = PageSlots(count: pages.count, perSlot: perSlot)
@@ -363,41 +266,6 @@ struct ReaderView: View {
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
         let urls = neighbors.compactMap { LibraryFiles.pageURL(id: comic.id, file: pages[$0].file) }
         PageImageCache.shared.preload(urls, maxPixel: preloadPixel)
-    }
-}
-
-private struct PageHaptic: ViewModifier {
-    var enabled: Bool
-    var page: Int
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: page)
-        } else {
-            content
-        }
-    }
-}
-
-private extension ReadingMode {
-    var symbol: String {
-        switch self {
-        case .ltr: "text.justify.left"
-        case .rtl: "text.justify.right"
-        case .vertical: "iphone"
-        }
-    }
-}
-
-private extension View {
-    /// Liquid Glass on iOS 26+, a material below.
-    @ViewBuilder
-    func chromeGlass<S: Shape>(_ shape: S) -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: shape)
-        } else {
-            background(.ultraThinMaterial, in: shape)
-        }
     }
 }
 

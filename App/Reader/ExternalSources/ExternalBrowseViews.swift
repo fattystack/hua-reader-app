@@ -306,7 +306,9 @@ struct ExternalSeriesView: View {
                 fetch: { [pkg = route.pkg, source = route.source, pages = item.pages] index in
                     try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
                 },
-                save: { _ in }, errorTitle: "Couldn't load from this source"
+                save: { _ in }, errorTitle: "Couldn't load from this source",
+                title: item.chapter.name, series: route.series.title,
+                modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)"
             )
         }
         .task { await load() }

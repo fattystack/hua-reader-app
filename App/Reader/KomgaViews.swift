@@ -295,7 +295,8 @@ private struct KomgaBooksView: View {
                 finished: { [tracking = trackingController, title = $0.title, series = route.series.title] in
                     Task { await tracking.recordFinished(title: title, series: series) }
                 },
-                visit: { [book = $0] page in recordVisit(book, page: page) }
+                visit: { [book = $0] page in recordVisit(book, page: page) },
+                title: $0.title, series: route.series.title, modeKey: "komga:\(server.source.id):\(route.series.id)"
             )
         }
     }
@@ -513,6 +514,8 @@ private struct ChapterRow: View {
 }
 
 /// Streams the pages of a server book or source chapter into the caches folder, opens at `start` and reports page turns through `save`.
+/// Reads like the library reader: a tap in the middle shows the controls, the reading mode (comics, manga or webtoon) is
+/// remembered per series under `modeKey`, and the display settings are the shared ones.
 struct RemoteReaderView: View {
     /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
     let cache: String?
@@ -526,9 +529,27 @@ struct RemoteReaderView: View {
     /// Called with the 0-based page on open and on each page turn.
     let visit: (Int) -> Void
     let errorTitle: String
+    /// Shown in the title capsule as "series / chapter"; nothing when nil.
+    let title: String?
+    let series: String?
+    /// The reading mode picked here is kept under this key; nil starts from the default every time.
+    let modeKey: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage("readerBrightness") private var brightness = 1.0
+    @AppStorage("readerKeepAwake") private var keepAwake = true
+    @AppStorage("readerSpreads") private var spreads = true
     @State private var urls: [URL] = []
+    /// Pages that are in the cache, and the sizes of those whose header was readable.
+    @State private var have: Set<Int> = []
+    @State private var sizes: [Int: PixelSize] = [:]
+    @State private var mode = ReadingMode.ltr
+    /// Starts shown: the close button is the only way out of the cover.
+    @State private var chrome = true
+    @State private var showDisplay = false
+    @State private var seekToken = 0
     @State private var page = 0
     @State private var sent = -1
     @State private var syncTask: Task<Void, Never>?
@@ -537,7 +558,8 @@ struct RemoteReaderView: View {
 
     init(
         cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
-        finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server"
+        finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server",
+        title: String? = nil, series: String? = nil, modeKey: String? = nil
     ) {
         self.cache = cache
         self.count = count
@@ -547,35 +569,44 @@ struct RemoteReaderView: View {
         self.finished = finished
         self.visit = visit
         self.errorTitle = errorTitle
+        self.title = title
+        self.series = series
+        self.modeKey = modeKey
     }
 
     /// A server book: `pageURL` gives the 0-based page's address, fetched with the server's credentials.
     init(
         cache: String?, count: Int, start: Int, source: ServerSource, pageURL: @escaping (Int) -> URL?,
-        save: @escaping (Int) async throws -> Void, finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }
+        save: @escaping (Int) async throws -> Void, finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in },
+        title: String? = nil, series: String? = nil, modeKey: String? = nil
     ) {
         self.init(cache: cache, count: count, start: start, fetch: { index in
             guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
             return try await ServerClient.data(url, source: source)
-        }, save: save, finished: finished, visit: visit)
+        }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey)
     }
+
+    /// UserDefaults key for the reading mode of a streamed series.
+    static func modeDefaultsKey(_ modeKey: String) -> String { "readingMode:" + modeKey }
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                Color.black.ignoresSafeArea()
+            ZStack {
+                background.color.ignoresSafeArea()
                 if urls.isEmpty {
-                    ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView().tint(background.foreground).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityLabel("Opening book")
                 } else {
-                    PagedReader(
-                        urls: urls, rtl: false, perSlot: 1,
-                        maxPixel: min(8192, max(geo.size.width, geo.size.height) * displayScale * 4),
-                        background: .black, page: $page, onCenterTap: {}
-                    )
-                    .ignoresSafeArea()
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Page \(page + 1) of \(urls.count)")
+                    reader(size: geo.size).ignoresSafeArea()
+                    Color.black.opacity(1 - brightness)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    if chrome {
+                        chromeOverlay(perSlot: readerPerSlot(spreads: spreads, size: geo.size)).transition(.opacity)
+                    } else {
+                        ReaderPagePill(page: page, count: count)
+                    }
                 }
                 if let downloadError {
                     VStack(spacing: 8) {
@@ -585,23 +616,108 @@ struct RemoteReaderView: View {
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
-                Button { close() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold)).padding(12)
-                        .background(.ultraThinMaterial, in: Circle())
+                if urls.isEmpty {
+                    ChromeIconButton(symbol: "xmark", label: "Close") { close() }
+                        .padding()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .environment(\.colorScheme, .dark)
                 }
-                .foregroundStyle(.white)
-                .accessibilityLabel("Close")
-                .padding()
             }
+            .animation(.easeInOut(duration: 0.2), value: chrome)
         }
-        .statusBarHidden()
+        .statusBarHidden(!chrome)
         .task { await open() }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
+        .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .sheet(isPresented: $showDisplay) {
+            ReaderSettingsSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
+        .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
         .onChange(of: page) { _, new in
             scheduleSync()
             visit(new)
             if new == urls.count - 1 { finished() }
         }
         .komgaAlert($errorMessage, title: errorTitle, onDismiss: { dismiss() })
+    }
+
+    private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
+
+    @ViewBuilder
+    private func reader(size: CGSize) -> some View {
+        if mode == .vertical {
+            VerticalReader(
+                pages: (0..<count).map { StoredPage(file: "", width: sizes[$0]?.width ?? 0, height: sizes[$0]?.height ?? 0) },
+                urls: urls.indices.map { have.contains($0) ? urls[$0] : nil },
+                page: $page, seekToken: seekToken, background: background.color, onCenterTap: { chrome.toggle() }
+            )
+        } else {
+            PagedReader(
+                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: spreads, size: size),
+                maxPixel: min(8192, max(size.width, size.height) * displayScale * 4),
+                background: background.uiColor, page: $page, onCenterTap: { chrome.toggle() }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Page \(page + 1) of \(urls.count)")
+            .accessibilityAction(named: Text("Show controls")) { chrome = true }
+        }
+    }
+
+    private func chromeOverlay(perSlot: Int) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ChromeIconButton(symbol: "xmark", label: "Close") { close() }
+                if let title {
+                    let heading = ChapterSubtitle.make(title: title, seriesName: series)
+                    VStack(spacing: 1) {
+                        Text(heading.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if let subtitle = heading.subtitle {
+                            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .chromeGlass(Capsule())
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Spacer()
+                }
+            }
+            Spacer()
+            if count > 1 {
+                ReaderPageSlider(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo)
+            }
+            // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
+            ReaderModeBar(mode: Binding(get: { mode }, set: { pick in
+                mode = pick
+                if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
+            })) { showDisplay = true }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .environment(\.colorScheme, .dark)
+        .tint(.accentColor)
+    }
+
+    private func goTo(_ newPage: Int) {
+        page = newPage
+        seekToken += 1
+    }
+
+    /// The saved mode for the series, else the user's fixed default, else a guess from the page shapes.
+    /// Streamed books always read left to right before modes existed, so only the webtoon guess changes that.
+    private func initialMode() -> ReadingMode {
+        if let modeKey, let saved = UserDefaults.standard.string(forKey: Self.modeDefaultsKey(modeKey)).flatMap(ReadingMode.init(rawValue:)) {
+            return saved
+        }
+        if let fixed = UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey).flatMap(ReadingMode.init(rawValue:)) {
+            return fixed
+        }
+        return ReadingMode.suggested(for: Array(sizes.values)) == .vertical ? .vertical : .ltr
     }
 
     /// Downloads pages from the saved one onward into the caches folder, showing the book once the first few are in.
@@ -619,13 +735,19 @@ struct RemoteReaderView: View {
         let first = min(max(0, start), count - 1)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            have = Set(files.indices.filter { FileManager.default.fileExists(atPath: files[$0].path) })
             for step in 0..<count {
                 let index = (first + step) % count
-                if !FileManager.default.fileExists(atPath: files[index].path) {
+                if have.contains(index) {
+                    if sizes[index] == nil, let size = ImageHeader.pixelSize(at: files[index]) { sizes[index] = size }
+                } else {
                     let data = try await fetch(index)
                     try data.write(to: files[index], options: .atomic)
+                    if let size = ImageHeader.pixelSize(of: data) { sizes[index] = size }
+                    have.insert(index)
                 }
                 if step == min(2, count - 1) {
+                    mode = initialMode()
                     page = first
                     sent = first
                     urls = files
