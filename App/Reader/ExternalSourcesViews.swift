@@ -95,6 +95,7 @@ struct ExternalSourcesView: View {
             }
         }
         .navigationTitle("External Sources")
+        .task { ExternalSources.pruneMissing(installed, in: context) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: add) { Image(systemName: "plus") }
@@ -302,12 +303,12 @@ struct ExternalRepoDetailView: View {
                             trailing(for: item)
                         }
                         .swipeActions {
-                            if let record = record(for: item) {
+                            if let record = record(for: item), isOwn(record) {
                                 Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
                             }
                         }
                         .contextMenu {
-                            if let record = record(for: item) {
+                            if let record = record(for: item), isOwn(record) {
                                 Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
                             }
                         }
@@ -335,6 +336,7 @@ struct ExternalRepoDetailView: View {
             }
         }
         .task {
+            ExternalSources.pruneMissing(installed, in: context)
             guard let url = URL(string: repo.url) else { return }
             do {
                 let fresh = try await ExternalSources.load(url)
@@ -346,13 +348,18 @@ struct ExternalRepoDetailView: View {
         }
     }
 
+    /// The installed copy of this package, whichever repository it came from.
     private func record(for item: ExternalSource) -> InstalledExtensionRecord? { installed.first { $0.pkg == item.packageName } }
+
+    private func isOwn(_ record: InstalledExtensionRecord) -> Bool { record.isFrom(repoURL: repo.url, fingerprint: repo.fingerprint) }
 
     @ViewBuilder
     private func trailing(for item: ExternalSource) -> some View {
         let record = record(for: item)
         if working.contains(item.packageName) {
             ProgressView().accessibilityLabel("Installing")
+        } else if let record, !isOwn(record) {
+            Text("Installed from another repository").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
         } else if let record, !item.isUpdate(over: record.versionCode) {
             Text("Installed · \(record.versionName)").font(.footnote).foregroundStyle(.secondary)
         } else {

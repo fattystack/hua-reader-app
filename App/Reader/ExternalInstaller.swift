@@ -2,19 +2,26 @@ import Foundation
 import ReaderCore
 import SwiftData
 
-enum ExternalInstallError: LocalizedError {
-    case download
+enum ExternalInstallError: LocalizedError, Equatable {
+    case download, otherRepository
 
-    var errorDescription: String? { "Couldn’t download this source. Check your connection and try again." }
+    var errorDescription: String? {
+        switch self {
+        case .download: "Couldn’t download this source. Check your connection and try again."
+        case .otherRepository: "This source is installed from another repository or signing key. Uninstall it first to switch."
+        }
+    }
 }
 
 extension ExternalSources {
     static let checkedKey = "externalSourcesUpdateCheckedAt"
     static let checkInterval: TimeInterval = 12 * 3600
+    static let maxAPKBytes = 20 * 1024 * 1024
+    static let downloadTimeLimit: TimeInterval = 60
 
     static var root: URL { URL.applicationSupportDirectory.appending(path: "ExternalSources", directoryHint: .isDirectory) }
 
-    /// Downloads (20 s limit), checks the signing key against the repository's, then writes the APK atomically.
+    /// Downloads (20 MB and 60 s limits), checks the signing key against the repository's, then writes the APK atomically.
     nonisolated static func download(_ source: ExternalSource, repoURL: URL, fingerprint: String) async throws {
         // The package name comes from the repository and becomes a folder name, so allow only a Java package name.
         guard source.packageName.wholeMatch(of: /[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*/) != nil,
@@ -23,8 +30,16 @@ extension ExternalSources {
         request.timeoutInterval = 20
         let data: Data
         do {
-            let (body, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            // shortcut: byte-at-a-time stream, fine for source packages (~1 MB); chunk it if they grow.
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  response.expectedContentLength <= Int64(maxAPKBytes) else { throw URLError(.badServerResponse) }
+            let deadline = Date.now.addingTimeInterval(downloadTimeLimit)
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+                guard body.count <= maxAPKBytes, Date.now < deadline else { throw URLError(.dataLengthExceedsMaximum) }
+            }
             data = body
         } catch { throw ExternalInstallError.download }
         try APKSignature.verify(data, matches: fingerprint)
@@ -41,13 +56,23 @@ extension ExternalSources {
     @MainActor
     static func install(_ source: ExternalSource, from repo: ExternalRepoRecord, in context: ModelContext) async throws {
         guard let url = URL(string: repo.url) else { throw ExternalInstallError.download }
-        try await download(source, repoURL: url, fingerprint: repo.fingerprint)
         let pkg = source.packageName
         let existing = try context.fetch(FetchDescriptor<InstalledExtensionRecord>(predicate: #Predicate { $0.pkg == pkg })).first
+        // A record without its APK (synced from another device) counts as not installed.
+        if let existing, existing.hasFile, !existing.isFrom(repoURL: repo.url, fingerprint: repo.fingerprint) { throw ExternalInstallError.otherRepository }
+        try await download(source, repoURL: url, fingerprint: repo.fingerprint)
         let record = existing ?? InstalledExtensionRecord(pkg: pkg)
         if existing == nil { context.insert(record) }
-        record.apply(source, repoURL: repo.url)
+        record.apply(source, repoURL: repo.url, fingerprint: repo.fingerprint)
         try context.save()
+    }
+
+    /// Drops records whose APK is missing (they may have synced from a device that has the file).
+    @MainActor
+    static func pruneMissing(_ records: [InstalledExtensionRecord], in context: ModelContext) {
+        let missing = records.filter { !$0.hasFile }
+        for record in missing { context.delete(record) }
+        if !missing.isEmpty { try? context.save() }
     }
 
     @MainActor

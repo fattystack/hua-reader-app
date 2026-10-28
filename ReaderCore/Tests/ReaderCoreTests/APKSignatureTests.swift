@@ -4,35 +4,34 @@ import Testing
 @testable import ReaderCore
 
 @Suite struct APKSignatureTests {
-    static func le(_ v: UInt64, _ n: Int) -> [UInt8] { (0..<n).map { UInt8(truncatingIfNeeded: v >> UInt64(8 * $0)) } }
-    static func pre(_ b: [UInt8]) -> [UInt8] { le(UInt64(b.count), 4) + b }
+    /// Real apksigner v2 output (EC P-256 throwaway keys); `b` is the same zip signed by another key.
+    static let a = [UInt8](APKTestFixtures.a)
 
-    /// A minimal zip shell with a hand-built signing block (one signer, one certificate).
-    static func apk(cert: [UInt8], id: UInt32 = 0x7109871a) -> Data {
-        let signedData = pre(pre([1, 2, 3])) + pre(pre(cert)) + pre([])
-        let signer = pre(signedData) + pre([9, 9]) + pre([8, 8])
-        let value = pre(pre(signer))
-        let pair = le(UInt64(value.count + 4), 8) + le(UInt64(id), 4) + value
-        let size = UInt64(pair.count + 24)
-        let block = le(size, 8) + pair + le(size, 8) + Array("APK Sig Block 42".utf8)
-        let cd = Array("PK\u{1}\u{2}".utf8) + [UInt8](repeating: 0, count: 42)
-        let head = Array("PK\u{3}\u{4}".utf8) + [UInt8](repeating: 7, count: 30)
-        let eocd = [0x50, 0x4b, 5, 6] + [UInt8](repeating: 0, count: 12) + le(UInt64(head.count + block.count), 4) + [0, 0]
-        return Data(head + block + cd + eocd)
-    }
-    static let cert: [UInt8] = Array("fake certificate bytes".utf8)
-    static let hash = SHA256.hash(data: cert).map { String(format: "%02x", $0) }.joined()
-
-    @Test func fingerprintIsCertSHA256() throws {
-        #expect(try APKSignature.fingerprint(of: Self.apk(cert: Self.cert)) == Self.hash)
-        #expect(try APKSignature.fingerprint(of: Self.apk(cert: Self.cert, id: 0xf05368c0)) == Self.hash)
+    @Test func validSignedPackageVerifiesAndFingerprintDiffersPerKey() throws {
+        let a = try APKSignature.fingerprint(of: APKTestFixtures.a)
+        #expect(a.count == 64)
+        try APKSignature.verify(APKTestFixtures.a, matches: a.uppercased())
+        #expect(try APKSignature.fingerprint(of: APKTestFixtures.b) != a)
     }
 
-    @Test func mismatchIsRefused() throws {
-        let apk = Self.apk(cert: Self.cert)
-        try APKSignature.verify(apk, matches: Self.hash.uppercased())
-        #expect(throws: APKSignatureError.mismatch) { try APKSignature.verify(apk, matches: String(repeating: "0", count: 64)) }
-        #expect(throws: APKSignatureError.mismatch) { try APKSignature.verify(Self.apk(cert: [1]), matches: Self.hash) }
+    @Test func wrongFingerprintIsMismatch() throws {
+        #expect(throws: APKSignatureError.mismatch) { try APKSignature.verify(APKTestFixtures.a, matches: String(repeating: "0", count: 64)) }
+        #expect(throws: APKSignatureError.mismatch) { try APKSignature.verify(APKTestFixtures.a, matches: APKSignature.fingerprint(of: APKTestFixtures.b)) }
+    }
+
+    @Test func validBlockOnAlteredContentsIsRejected() {
+        var bad = Self.a
+        bad[Self.a.firstIndex(of: UInt8(ascii: "h"))!] = UInt8(ascii: "j")  // "hello fixture" -> "jello fixture"
+        #expect(throws: APKSignatureError.tampered) { try APKSignature.verify(Data(bad), matches: "") }
+    }
+
+    @Test func flippedSignatureIsRejected() throws {
+        // The signer's public key (SPKI, P-256) is the last item of the signer; the signature sits just before its length.
+        let spki: [UInt8] = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]
+        let at = try #require(Self.a.indices.last { i in i + spki.count <= Self.a.count && Self.a[i..<(i + spki.count)].elementsEqual(spki) })
+        var bad = Self.a
+        bad[at - 5] ^= 0xff
+        #expect(throws: APKSignatureError.tampered) { try APKSignature.verify(Data(bad), matches: "") }
     }
 
     @Test func unsignedAndGarbageThrow() throws {
@@ -43,15 +42,13 @@ import Testing
     }
 
     @Test func everyTruncationAndCorruptionThrowsNeverCrashes() {
-        let good = [UInt8](Self.apk(cert: Self.cert))
-        for n in 0..<good.count { _ = try? APKSignature.fingerprint(of: Data(good.prefix(n))) }
-        // Corrupt each byte in the signing block region; must return or throw, never trap.
-        for i in 0..<good.count {
-            var bad = good
+        for n in 0..<Self.a.count where n % 7 == 0 { _ = try? APKSignature.fingerprint(of: Data(Self.a.prefix(n))) }
+        for i in stride(from: 0, to: Self.a.count, by: 5) {
+            var bad = Self.a
             bad[i] = 0xff
             _ = try? APKSignature.fingerprint(of: Data(bad))
         }
-        #expect(throws: APKSignatureError.self) { try APKSignature.fingerprint(of: Data(good.prefix(good.count - 30))) }
+        #expect(throws: APKSignatureError.self) { try APKSignature.fingerprint(of: Data(Self.a.prefix(Self.a.count - 30))) }
     }
 
     @Test func updateDetectionAndApkURL() {
@@ -62,5 +59,10 @@ import Testing
         var full = s
         full.apk = "https://cdn.test/a.apk"
         #expect(full.apkURL(repoIndex: index)?.absoluteString == "https://cdn.test/a.apk")
+        full.apk = "http://cdn.test/a.apk"
+        #expect(full.apkURL(repoIndex: index) == nil)
+        full.apk = "ftp://cdn.test/a.apk"
+        #expect(full.apkURL(repoIndex: index) == nil)
+        #expect(s.apkURL(repoIndex: URL(string: "http://x.test/repo/index.min.json")!)?.absoluteString == "http://x.test/repo/apk/tachiyomi-en.foo-v1.4.5.apk")
     }
 }

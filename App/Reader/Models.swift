@@ -230,6 +230,8 @@ final class InstalledExtensionRecord {
     var versionCode: Int = 0
     var versionName: String = ""
     var repoURL: String = ""
+    /// The signing-key fingerprint the package was verified against; "" for installs before this was recorded.
+    var fingerprint: String = ""
     var lang: String = ""
     var nsfw: Bool = false
     var sourceCount: Int = 0
@@ -242,11 +244,24 @@ final class InstalledExtensionRecord {
 
     var hasUpdate: Bool { updateVersionCode > versionCode }
 
-    func apply(_ source: ExternalSource, repoURL: String) {
+    /// The repository and key it came from (a record from before fingerprints were stored matches on repository alone).
+    func isFrom(repoURL: String, fingerprint: String) -> Bool {
+        self.repoURL == repoURL && (self.fingerprint.isEmpty || self.fingerprint == Self.normalised(fingerprint))
+    }
+
+    static func normalised(_ fingerprint: String) -> String { fingerprint.filter(\.isHexDigit).lowercased() }
+
+    /// The APK is local only, so a record synced from another device may have none.
+    var hasFile: Bool {
+        FileManager.default.fileExists(atPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
+    }
+
+    func apply(_ source: ExternalSource, repoURL: String, fingerprint: String) {
         name = source.name
         versionCode = source.versionCode
         versionName = source.versionName
         self.repoURL = repoURL
+        self.fingerprint = Self.normalised(fingerprint)
         lang = source.languageLabel
         nsfw = source.nsfw
         sourceCount = source.sourceCount
