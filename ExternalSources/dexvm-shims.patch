@@ -1,8 +1,39 @@
 diff --git a/src/dex/insn.rs b/src/dex/insn.rs
-index 302ec6f..afe973a 100644
+index 302ec6f..58e1881 100644
 --- a/src/dex/insn.rs
 +++ b/src/dex/insn.rs
-@@ -285,7 +285,7 @@ pub fn decode(insns: &[u16], pc: usize) -> Result<(Insn, usize), DexError> {
+@@ -102,8 +102,19 @@ pub enum Unop {
+     IntToShort,
+ }
+ 
+-/// Binary operation; the operand widths (int/long/float/double) are determined
+-/// by the operand `JValue` variants at execution time.
++/// Operand kind of a typed arithmetic opcode (`add-int`, `div-double`, ...).
++/// Needed at execution time because `const`/`const-wide` carry no type: a
++/// double literal arrives in a register as `Long` bits and must be
++/// reinterpreted before the op runs.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum NumKind {
++    Int,
++    Long,
++    Float,
++    Double,
++}
++
++/// Binary operation; the operand kind rides alongside in [`Insn::Binop`].
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum Binop {
+     Add,
+@@ -202,7 +213,7 @@ pub enum Insn {
+     SPutObj(u8, u32),
+     Invoke(InvokeKind, u32, Args),
+     Unop(Unop, u8, u8),
+-    Binop(Binop, u8, u8, u8),
++    Binop(Binop, NumKind, u8, u8, u8),
+     BinopLit(LitOp, u8, u8, i32),
+ }
+ 
+@@ -285,7 +296,7 @@ pub fn decode(insns: &[u16], pc: usize) -> Result<(Insn, usize), DexError> {
          0x1d => Ok((Insn::MonitorEnter(a8), pc + 1)),
          0x1e => Ok((Insn::MonitorExit(a8), pc + 1)),
          0x1f => Ok((Insn::CheckCast(a8, u32::from(w1()?)), pc + 2)),
@@ -11,8 +42,54 @@ index 302ec6f..afe973a 100644
          0x21 => Ok((Insn::ArrayLength(a4, b4), pc + 1)),
          0x22 => Ok((Insn::NewInstance(a8, u32::from(w1()?)), pc + 2)),
          0x23 => Ok((Insn::NewArray(a4, b4, u32::from(w1()?)), pc + 2)),
+@@ -616,8 +627,14 @@ pub fn decode(insns: &[u16], pc: usize) -> Result<(Insn, usize), DexError> {
+                 0x99 | 0xa4 => Binop::Shr,
+                 _ => Binop::Ushr,
+             };
++            let kind = match op {
++                0x90..=0x9a => NumKind::Int,
++                0x9b..=0xa5 => NumKind::Long,
++                0xa6..=0xaa => NumKind::Float,
++                _ => NumKind::Double,
++            };
+             Ok((
+-                Insn::Binop(binop, a8, (w1()? & 0xff) as u8, (w1()? >> 8) as u8),
++                Insn::Binop(binop, kind, a8, (w1()? & 0xff) as u8, (w1()? >> 8) as u8),
+                 pc + 2,
+             ))
+         }
+@@ -636,7 +653,13 @@ pub fn decode(insns: &[u16], pc: usize) -> Result<(Insn, usize), DexError> {
+                 0xb9 | 0xc4 => Binop::Shr,
+                 _ => Binop::Ushr,
+             };
+-            Ok((Insn::Binop(binop, a4, a4, b4), pc + 1))
++            let kind = match op {
++                0xb0..=0xba => NumKind::Int,
++                0xbb..=0xc5 => NumKind::Long,
++                0xc6..=0xca => NumKind::Float,
++                _ => NumKind::Double,
++            };
++            Ok((Insn::Binop(binop, kind, a4, a4, b4), pc + 1))
+         }
+         // lit16 (22s): vA = vA op#+CCCC, A=bits 8-11, B=bits 12-15, literal 16-bit
+         0xd0..=0xd7 => {
+@@ -1003,12 +1026,12 @@ mod tests {
+         // add-int v0, v1, v2 (23x, int)
+         assert_eq!(
+             dec(&[0x90, (1 & 0xff) | (2 << 8)], 0),
+-            Insn::Binop(Binop::Add, 0, 1, 2)
++            Insn::Binop(Binop::Add, NumKind::Int, 0, 1, 2)
+         );
+         // sub-double/2addr v3, v4
+         assert_eq!(
+             dec(&[0xcc | (3 << 8) | (4 << 12)], 0),
+-            Insn::Binop(Binop::Sub, 3, 3, 4)
++            Insn::Binop(Binop::Sub, NumKind::Double, 3, 3, 4)
+         );
+         // add-int/lit16 v0, v1, -1
+         assert_eq!(
 diff --git a/src/keiyoushi.rs b/src/keiyoushi.rs
-index a3d3400..a108b73 100644
+index a3d3400..d6ed532 100644
 --- a/src/keiyoushi.rs
 +++ b/src/keiyoushi.rs
 @@ -56,6 +56,8 @@ pub struct Manga {
@@ -84,7 +161,7 @@ index a3d3400..a108b73 100644
                  });
              }
          }
-@@ -898,6 +907,22 @@ impl Keiyoushi {
+@@ -898,6 +907,31 @@ impl Keiyoushi {
          FilterKind::Plain
      }
  
@@ -95,19 +172,28 @@ index a3d3400..a108b73 100644
 +        }
 +    }
 +
-+    fn alloc_memo(&mut self, memo: &Option<crate::vm::object::JsonVal>) -> Result<JValue, JvmError> {
-+        let Some(v) = memo else { return Ok(JValue::Null) };
++    fn alloc_memo(
++        &mut self,
++        memo: &Option<crate::vm::object::JsonVal>,
++    ) -> Result<JValue, JvmError> {
++        let Some(v) = memo else {
++            return Ok(JValue::Null);
++        };
 +        let cid = self
 +            .ctx
 +            .vm()
 +            .ensure_class_by_desc("Lkotlinx/serialization/json/JsonObject;")?;
-+        Ok(JValue::Obj(self.ctx.vm().arena.alloc(cid, Vec::new(), Some(Native::Json(v.clone())))))
++        Ok(JValue::Obj(self.ctx.vm().arena.alloc(
++            cid,
++            Vec::new(),
++            Some(Native::Json(v.clone())),
++        )))
 +    }
 +
      fn alloc_manga(&mut self, m: &Manga) -> Result<JValue, JvmError> {
          let cid = self.ctx.vm().ensure_class_by_desc(SMANGA)?;
          let payload = Native::SManga {
-@@ -910,7 +935,7 @@ impl Keiyoushi {
+@@ -910,7 +944,7 @@ impl Keiyoushi {
              thumbnail_url: m.thumbnail_url.clone(),
              url: m.url.clone(),
              update_strategy: JValue::Null,
@@ -116,7 +202,7 @@ index a3d3400..a108b73 100644
          };
          Ok(JValue::Obj(self.ctx.vm().arena.alloc(
              cid,
-@@ -1012,11 +1037,12 @@ impl Keiyoushi {
+@@ -1012,11 +1046,12 @@ impl Keiyoushi {
      ) -> Result<Vec<PageRef>, JvmError> {
          let (url, name) = (chapter.url.clone(), chapter.name.clone());
          let cid = self.ctx.vm().ensure_class_by_desc(SCHAPTER)?;
@@ -134,7 +220,7 @@ index a3d3400..a108b73 100644
          let cont = self.suspend_cont()?;
          let out = self.ctx.invoke_on(
              src.inst,
-@@ -1035,6 +1061,7 @@ impl Keiyoushi {
+@@ -1035,6 +1070,7 @@ impl Keiyoushi {
          &mut self,
          src: &Source,
          manga: &Manga,
@@ -142,7 +228,7 @@ index a3d3400..a108b73 100644
          fetch_details: bool,
          fetch_chapters: bool,
      ) -> Result<JValue, JvmError> {
-@@ -1043,10 +1070,22 @@ impl Keiyoushi {
+@@ -1043,10 +1079,22 @@ impl Keiyoushi {
              .ctx
              .vm()
              .ensure_class_by_desc("Ljava/util/ArrayList;")?;
@@ -166,7 +252,7 @@ index a3d3400..a108b73 100644
          ));
          let cont = self.suspend_cont()?;
          self.ctx.invoke_on(
-@@ -1065,7 +1104,7 @@ impl Keiyoushi {
+@@ -1065,7 +1113,7 @@ impl Keiyoushi {
  
      /// `getMangaUpdate(..., true, false)` read as a manga.
      pub fn manga_update_details(&mut self, src: &Source, manga: &Manga) -> Result<Manga, JvmError> {
@@ -175,7 +261,7 @@ index a3d3400..a108b73 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1079,13 +1118,46 @@ impl Keiyoushi {
+@@ -1079,13 +1127,46 @@ impl Keiyoushi {
              .ok_or_else(|| JvmError::Resolution("getMangaUpdate: not a SManga".into()))
      }
  
@@ -223,7 +309,7 @@ index a3d3400..a108b73 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1103,6 +1175,11 @@ impl Keiyoushi {
+@@ -1103,6 +1184,16 @@ impl Keiyoushi {
      /// Build the request through the source's imageRequest so its Referer,
      /// Origin and any source-specific headers reach image hosts too.
      pub fn image_data(&mut self, src: &Source, url: &str) -> Result<Vec<u8>, JvmError> {
@@ -231,11 +317,16 @@ index a3d3400..a108b73 100644
 +    }
 +
 +    /// Like `image_data` but with the Page's `url` and `imageUrl` given separately (MangaDex keeps its token in `url`).
-+    pub fn image_data_page(&mut self, src: &Source, page_url: &str, image_url: &str) -> Result<Vec<u8>, JvmError> {
++    pub fn image_data_page(
++        &mut self,
++        src: &Source,
++        page_url: &str,
++        image_url: &str,
++    ) -> Result<Vec<u8>, JvmError> {
          let client = self
              .ctx
              .invoke_on(src.inst, "getClient", "()Lokhttp3/OkHttpClient;", &[])?;
-@@ -1116,8 +1193,8 @@ impl Keiyoushi {
+@@ -1116,8 +1207,8 @@ impl Keiyoushi {
              Some(Native::SPPage {
                  index: 0,
                  name: String::new(),
@@ -247,7 +338,7 @@ index a3d3400..a108b73 100644
          ));
          let mut req = self.ctx.invoke_on(
 diff --git a/src/vm/class.rs b/src/vm/class.rs
-index 4636f8e..4bfd545 100644
+index 4636f8e..0542e9f 100644
 --- a/src/vm/class.rs
 +++ b/src/vm/class.rs
 @@ -695,7 +695,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
@@ -288,7 +379,7 @@ index 4636f8e..4bfd545 100644
      shim!("Landroid/util/Log;", Some("Ljava/lang/Object;"), &[], 0),
      #[cfg(feature = "android")]
      shim!(
-@@ -1520,6 +1542,30 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1520,6 +1542,39 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          ],
          0
      ),
@@ -301,25 +392,34 @@ index 4636f8e..4bfd545 100644
 +    shim!(
 +        "Ljava/util/concurrent/locks/ReentrantReadWriteLock;",
 +        Some("Ljava/lang/Object;"),
-+        &["Ljava/util/concurrent/locks/ReadWriteLock;", "Ljava/io/Serializable;"],
++        &[
++            "Ljava/util/concurrent/locks/ReadWriteLock;",
++            "Ljava/io/Serializable;"
++        ],
 +        0
 +    ),
 +    shim!(
 +        "Ljava/util/concurrent/locks/ReentrantReadWriteLock$ReadLock;",
 +        Some("Ljava/lang/Object;"),
-+        &["Ljava/util/concurrent/locks/Lock;", "Ljava/io/Serializable;"],
++        &[
++            "Ljava/util/concurrent/locks/Lock;",
++            "Ljava/io/Serializable;"
++        ],
 +        0
 +    ),
 +    shim!(
 +        "Ljava/util/concurrent/locks/ReentrantReadWriteLock$WriteLock;",
 +        Some("Ljava/lang/Object;"),
-+        &["Ljava/util/concurrent/locks/Lock;", "Ljava/io/Serializable;"],
++        &[
++            "Ljava/util/concurrent/locks/Lock;",
++            "Ljava/io/Serializable;"
++        ],
 +        0
 +    ),
      shim!(
          "Ljava/util/concurrent/locks/Condition;",
          None,
-@@ -1668,6 +1714,23 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1668,6 +1723,23 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
              ),
          ]
      ),
@@ -343,7 +443,7 @@ index 4636f8e..4bfd545 100644
      shim!(
          "Lkotlin/time/Duration;",
          Some("Ljava/lang/Object;"),
-@@ -1960,7 +2023,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1960,7 +2032,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
      shim!(
          "Lkotlinx/serialization/json/JsonObject;",
          Some("Lkotlinx/serialization/json/JsonElement;"),
@@ -352,7 +452,7 @@ index 4636f8e..4bfd545 100644
          0,
          [sdef!(
              "Companion",
-@@ -1979,7 +2042,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1979,7 +2051,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
      shim!(
          "Lkotlinx/serialization/json/JsonArray;",
          Some("Lkotlinx/serialization/json/JsonElement;"),
@@ -361,7 +461,7 @@ index 4636f8e..4bfd545 100644
          0
      ),
      #[cfg(feature = "tachiyomi")]
-@@ -1994,7 +2057,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1994,7 +2066,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Lkotlinx/serialization/json/JsonNull;",
          Some("Lkotlinx/serialization/json/JsonPrimitive;"),
          &[],
@@ -375,7 +475,7 @@ index 4636f8e..4bfd545 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -3281,7 +3349,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -3281,7 +3358,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Leu/kanade/tachiyomi/AppInfo;",
          Some("Ljava/lang/Object;"),
          &[],
@@ -389,7 +489,7 @@ index 4636f8e..4bfd545 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -3712,6 +3785,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -3712,6 +3794,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          &[],
          ACC_INTERFACE | ACC_ABSTRACT
      ),
@@ -407,6 +507,153 @@ index 4636f8e..4bfd545 100644
      shim!(
          "Ljava/time/format/DateTimeFormatterBuilder;",
          Some("Ljava/lang/Object;"),
+diff --git a/src/vm/interpret.rs b/src/vm/interpret.rs
+index 9111360..6989808 100644
+--- a/src/vm/interpret.rs
++++ b/src/vm/interpret.rs
+@@ -5,7 +5,7 @@ use std::sync::Arc;
+ 
+ use log::debug;
+ 
+-use crate::dex::insn::{Args, Binop, CmpOp, FillArray, IfOp, Insn, InvokeKind, Unop};
++use crate::dex::insn::{Args, Binop, CmpOp, FillArray, IfOp, Insn, InvokeKind, NumKind, Unop};
+ use crate::dex::TryItem;
+ use crate::vm::error::JvmError;
+ use crate::vm::object::{ArrayData, Native};
+@@ -356,6 +356,7 @@ impl Vm {
+                                 }
+                                 match nf(self, &call_args) {
+                                     Ok(v) => {
++                                        self.check_native_ret(*key, v);
+                                         // <init> natives conventionally
+                                         // return a freshly allocated object;
+                                         // the bytecode keeps the pre-allocated
+@@ -984,7 +985,15 @@ impl Vm {
+                 }
+             }
+             Insn::Cmp(kind, d, a, b) => {
+-                let (va, vb) = (f.regs[*a as usize], f.regs[*b as usize]);
++                let nk = match kind {
++                    CmpOp::CmpLong => NumKind::Long,
++                    CmpOp::CmpgFloat | CmpOp::CmplFloat => NumKind::Float,
++                    CmpOp::CmpgDouble | CmpOp::CmplDouble => NumKind::Double,
++                };
++                let (va, vb) = (
++                    f.regs[*a as usize].coerce(nk),
++                    f.regs[*b as usize].coerce(nk),
++                );
+                 let c = match (*kind, va, vb) {
+                     (CmpOp::CmpLong, JValue::Long(x), JValue::Long(y)) => x.cmp(&y) as i32,
+                     (CmpOp::CmpgFloat, JValue::Float(x), JValue::Float(y)) => fcmp(x, y, true),
+@@ -1319,9 +1328,12 @@ impl Vm {
+                 f.regs[*d as usize] = r;
+                 Flow::Next(0)
+             }
+-            Insn::Binop(op, d, a, b) => {
+-                let (va, vb) = (f.regs[*a as usize], f.regs[*b as usize]);
+-                match binop(self, *op, va, vb) {
++            Insn::Binop(op, kind, d, a, b) => {
++                let (va, vb) = (
++                    f.regs[*a as usize].coerce(*kind),
++                    f.regs[*b as usize].coerce(*kind),
++                );
++                match binop(self, *op, va, vb, f) {
+                     Ok(v) => {
+                         f.regs[*d as usize] = v;
+                         Flow::Next(0)
+@@ -1336,7 +1348,7 @@ impl Vm {
+                 } else {
+                     (f.regs[*a as usize], JValue::Int(*lit))
+                 };
+-                match binop(self, op.to_binop(), va, vb) {
++                match binop(self, op.to_binop(), va, vb, f) {
+                     Ok(v) => {
+                         f.regs[*d as usize] = v;
+                         Flow::Next(0)
+@@ -1492,7 +1504,7 @@ fn f2l(x: f64) -> i64 {
+     }
+ }
+ 
+-fn binop(vm: &mut Vm, op: Binop, a: JValue, b: JValue) -> Result<JValue, u32> {
++fn binop(vm: &mut Vm, op: Binop, a: JValue, b: JValue, f: &Frame) -> Result<JValue, u32> {
+     let div_zero = |vm: &mut Vm| vm.err_arithmetic("/ by zero");
+     match (op, a, b) {
+         // int
+@@ -1567,6 +1579,18 @@ fn binop(vm: &mut Vm, op: Binop, a: JValue, b: JValue) -> Result<JValue, u32> {
+         (Binop::Mul, JValue::Double(x), JValue::Double(y)) => Ok(JValue::Double(x * y)),
+         (Binop::Div, JValue::Double(x), JValue::Double(y)) => Ok(JValue::Double(x / y)),
+         (Binop::Rem, JValue::Double(x), JValue::Double(y)) => Ok(JValue::Double(x % y)),
+-        _ => Err(vm.err_arithmetic("bad binop operands")),
++        // Operands were already coerced to the opcode's kind, so a mismatch
++        // means a native/shim handed back the wrong kind upstream; name the
++        // site so it can be traced.
++        _ => {
++            let msg = format!(
++                "bad binop operands: {op:?} {} × {} in {} @{:#x}",
++                a.ty_tag(),
++                b.ty_tag(),
++                vm.method_desc_str(f.class, f.slot),
++                f.pc
++            );
++            Err(vm.err_arithmetic(msg))
++        }
+     }
+ }
+diff --git a/src/vm/mod.rs b/src/vm/mod.rs
+index 8f14cd9..4fe07b1 100644
+--- a/src/vm/mod.rs
++++ b/src/vm/mod.rs
+@@ -275,6 +275,38 @@ impl Vm {
+         crate::vm::value::dotted_name(self.str_of(self.classes[class as usize].descriptor))
+     }
+ 
++    /// Debug-build check that a native returned the kind its descriptor
++    /// promises (`J` long, `D` double, `F` float, `I`/`Z`/`B`/`C`/`S` int,
++    /// otherwise object or null; `V` accepts anything since `<init>` natives
++    /// return their object, and `Int(0)` passes as null the way `is_null_ref`
++    /// reads it). A wrong kind only surfaces much later, as a "bad binop
++    /// operands" or an `as_obj` panic far from the native at fault.
++    #[cfg(debug_assertions)]
++    pub(crate) fn check_native_ret(&self, key: (u32, u32, u32), v: JValue) {
++        let sig = self.str_of(key.2);
++        let ret = sig.rsplit(')').next().unwrap_or("");
++        let ok = match ret {
++            "V" => true,
++            "J" => matches!(v, JValue::Long(_)),
++            "D" => matches!(v, JValue::Double(_)),
++            "F" => matches!(v, JValue::Float(_)),
++            "I" | "Z" | "B" | "C" | "S" => matches!(v, JValue::Int(_)),
++            _ => matches!(v, JValue::Obj(_) | JValue::Null | JValue::Int(0)),
++        };
++        assert!(
++            ok,
++            "native {}.{}{} returned {} for return type {ret}",
++            crate::vm::value::dotted_name(self.str_of(key.0)),
++            self.str_of(key.1),
++            sig,
++            v.ty_tag()
++        );
++    }
++
++    #[cfg(not(debug_assertions))]
++    #[inline(always)]
++    pub(crate) fn check_native_ret(&self, _key: (u32, u32, u32), _v: JValue) {}
++
+     /// `Class.methodName(args)ret` for a class id + method slot.
+     pub fn method_desc_str(&self, class: u32, slot: u32) -> String {
+         let cls = &self.classes[class as usize];
+@@ -1311,7 +1343,10 @@ impl Vm {
+                     .get(&key)
+                     .ok_or_else(|| JvmError::Fatal(format!("no native for {key:?}")))?;
+                 match f(self, &args) {
+-                    Ok(v) => Ok(v),
++                    Ok(v) => {
++                        self.check_native_ret(key, v);
++                        Ok(v)
++                    }
+                     Err(NatErr::Throw(ex)) => Err(JvmError::Uncaught(ex)),
+                     Err(NatErr::Fatal(e)) => Err(e),
+                 }
 diff --git a/src/vm/native/java/lang/system.rs b/src/vm/native/java/lang/system.rs
 index 8ddeb1b..04e0d15 100644
 --- a/src/vm/native/java/lang/system.rs
@@ -420,17 +667,19 @@ index 8ddeb1b..04e0d15 100644
          "file.separator" => Some(if cfg!(windows) { "\\" } else { "/" }),
          "path.separator" => Some(if cfg!(windows) { ";" } else { ":" }),
 diff --git a/src/vm/native/java/mod.rs b/src/vm/native/java/mod.rs
-index f0bd798..ab3dbe6 100644
+index f0bd798..9e140bd 100644
 --- a/src/vm/native/java/mod.rs
 +++ b/src/vm/native/java/mod.rs
-@@ -17,6 +17,7 @@ pub(crate) use self::io::*;
- pub(crate) use self::nio::*;
- pub(crate) use lang::*;
+@@ -19,7 +19,8 @@ pub(crate) use lang::*;
  pub(crate) use r#time::{
-+    lazy_zone_offset_utc, lazy_kotlin_instant_companion,
      lazy_chrono_unit_days, lazy_chrono_unit_hours, lazy_chrono_unit_millis,
      lazy_chrono_unit_minutes, lazy_chrono_unit_months, lazy_chrono_unit_seconds,
-     lazy_chrono_unit_weeks, lazy_chrono_unit_years,
+-    lazy_chrono_unit_weeks, lazy_chrono_unit_years,
++    lazy_chrono_unit_weeks, lazy_chrono_unit_years, lazy_kotlin_instant_companion,
++    lazy_zone_offset_utc,
+ };
+ pub(crate) use text::*;
+ pub(crate) use util::*;
 diff --git a/src/vm/native/java/text/decimalformat.rs b/src/vm/native/java/text/decimalformat.rs
 index ea2b309..72ac4d3 100644
 --- a/src/vm/native/java/text/decimalformat.rs
@@ -452,10 +701,10 @@ index ea2b309..72ac4d3 100644
          "format",
 diff --git a/src/vm/native/java/time/extra.rs b/src/vm/native/java/time/extra.rs
 new file mode 100644
-index 0000000..5f9b2ae
+index 0000000..e73336e
 --- /dev/null
 +++ b/src/vm/native/java/time/extra.rs
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,195 @@
 +//! Extra java.time shims (F19 phase 0b): ZoneOffset, LocalDateTime arithmetic, formatter zone/builder gaps.
 +//! Same fixed-offset, UTC-epoch-millis model as the rest of java.time (no real zones, no DST).
 +
@@ -474,7 +723,11 @@ index 0000000..5f9b2ae
 +}
 +
 +fn ldt_now(vm: &mut Vm, _args: &[JValue]) -> R {
-+    alloc(vm, "Ljava/time/LocalDateTime;", Native::EpochMillis(now_millis()))
++    alloc(
++        vm,
++        "Ljava/time/LocalDateTime;",
++        Native::EpochMillis(now_millis()),
++    )
 +}
 +
 +fn zdt_format(vm: &mut Vm, args: &[JValue]) -> R {
@@ -497,7 +750,10 @@ index 0000000..5f9b2ae
 +    alloc(
 +        vm,
 +        "Ljava/time/format/DateTimeFormatter;",
-+        Native::DateFormatter { pattern, zone: String::new() },
++        Native::DateFormatter {
++            pattern,
++            zone: String::new(),
++        },
 +    )
 +}
 +
@@ -531,15 +787,69 @@ index 0000000..5f9b2ae
 +}
 +
 +pub(crate) const TABLE: &[NativeEntry] = &[
-+    ne!(KI, "toEpochMilliseconds", "()J", true, super::instant::instant_to_epoch_milli),
-+    ne!("Lkotlin/time/Instant$Companion;", "fromEpochMilliseconds", "(J)Lkotlin/time/Instant;", true, ki_from_millis),
-+    ne!("Lkotlin/time/Instant$Companion;", "parseOrNull", "(Ljava/lang/CharSequence;)Lkotlin/time/Instant;", true, ki_parse_or_null),
-+    ne!("Lkotlin/time/Instant$Companion;", "parse", "(Ljava/lang/CharSequence;)Lkotlin/time/Instant;", true, ki_parse),
-+    ne!("Ljava/time/ZoneOffset;", "ofHours", "(I)Ljava/time/ZoneOffset;", false, zone_offset_of),
-+    ne!("Ljava/time/ZoneOffset;", "ofTotalSeconds", "(I)Ljava/time/ZoneOffset;", false, zone_offset_of),
-+    ne!("Ljava/time/LocalDateTime;", "now", "(Ljava/time/ZoneId;)Ljava/time/LocalDateTime;", false, ldt_now),
-+    ne!("Ljava/time/LocalDateTime;", "now", "()Ljava/time/LocalDateTime;", false, ldt_now),
-+    ne!("Ljava/time/LocalDateTime;", "minusDays", "(J)Ljava/time/LocalDateTime;", true, zdt_minus_days),
++    ne!(
++        KI,
++        "toEpochMilliseconds",
++        "()J",
++        true,
++        super::instant::instant_to_epoch_milli
++    ),
++    ne!(
++        "Lkotlin/time/Instant$Companion;",
++        "fromEpochMilliseconds",
++        "(J)Lkotlin/time/Instant;",
++        true,
++        ki_from_millis
++    ),
++    ne!(
++        "Lkotlin/time/Instant$Companion;",
++        "parseOrNull",
++        "(Ljava/lang/CharSequence;)Lkotlin/time/Instant;",
++        true,
++        ki_parse_or_null
++    ),
++    ne!(
++        "Lkotlin/time/Instant$Companion;",
++        "parse",
++        "(Ljava/lang/CharSequence;)Lkotlin/time/Instant;",
++        true,
++        ki_parse
++    ),
++    ne!(
++        "Ljava/time/ZoneOffset;",
++        "ofHours",
++        "(I)Ljava/time/ZoneOffset;",
++        false,
++        zone_offset_of
++    ),
++    ne!(
++        "Ljava/time/ZoneOffset;",
++        "ofTotalSeconds",
++        "(I)Ljava/time/ZoneOffset;",
++        false,
++        zone_offset_of
++    ),
++    ne!(
++        "Ljava/time/LocalDateTime;",
++        "now",
++        "(Ljava/time/ZoneId;)Ljava/time/LocalDateTime;",
++        false,
++        ldt_now
++    ),
++    ne!(
++        "Ljava/time/LocalDateTime;",
++        "now",
++        "()Ljava/time/LocalDateTime;",
++        false,
++        ldt_now
++    ),
++    ne!(
++        "Ljava/time/LocalDateTime;",
++        "minusDays",
++        "(J)Ljava/time/LocalDateTime;",
++        true,
++        zdt_minus_days
++    ),
 +    ne!(
 +        "Ljava/time/LocalDateTime;",
 +        "truncatedTo",
@@ -554,7 +864,13 @@ index 0000000..5f9b2ae
 +        true,
 +        zdt_format
 +    ),
-+    ne!("Ljava/time/format/DateTimeFormatter;", "getZone", "()Ljava/time/ZoneId;", true, dtf_get_zone),
++    ne!(
++        "Ljava/time/format/DateTimeFormatter;",
++        "getZone",
++        "()Ljava/time/ZoneId;",
++        true,
++        dtf_get_zone
++    ),
 +    ne!(
 +        "Ljava/time/format/DateTimeFormatter;",
 +        "withZone",
@@ -585,26 +901,26 @@ index 0000000..5f9b2ae
 +    ),
 +];
 diff --git a/src/vm/native/java/time/mod.rs b/src/vm/native/java/time/mod.rs
-index 964f753..2391fba 100644
+index 964f753..9b3cedd 100644
 --- a/src/vm/native/java/time/mod.rs
 +++ b/src/vm/native/java/time/mod.rs
-@@ -4,6 +4,7 @@ use crate::vm::native::*;
- 
+@@ -5,6 +5,7 @@ use crate::vm::native::*;
  mod chrono_unit;
  mod date_time_formatter;
-+mod extra;
  mod date_time_formatter_builder;
++mod extra;
  mod instant;
  mod local_date;
-@@ -11,6 +12,8 @@ mod local_date_time;
- mod zone_id;
- mod zoned_date_time;
- 
-+pub(crate) use extra::zone_offset_utc as lazy_zone_offset_utc;
+ mod local_date_time;
+@@ -17,6 +18,8 @@ pub(crate) use chrono_unit::{
+     months as lazy_chrono_unit_months, seconds as lazy_chrono_unit_seconds,
+     weeks as lazy_chrono_unit_weeks, years as lazy_chrono_unit_years,
+ };
 +pub(crate) use extra::kotlin_instant_companion as lazy_kotlin_instant_companion;
- pub(crate) use chrono_unit::{
-     days as lazy_chrono_unit_days, hours as lazy_chrono_unit_hours,
-     millis as lazy_chrono_unit_millis, minutes as lazy_chrono_unit_minutes,
++pub(crate) use extra::zone_offset_utc as lazy_zone_offset_utc;
+ 
+ /// All java.time native tables, grouped for `register`.
+ pub(crate) const TIME_TABLE: &[&[NativeEntry]] = &[
 @@ -27,4 +30,5 @@ pub(crate) const TIME_TABLE: &[&[NativeEntry]] = &[
      local_date_time::TABLE,
      zoned_date_time::TABLE,
@@ -657,10 +973,10 @@ index 9b71d61..24e11f5 100644
              Some(Native::JsoupElements { doc, ids }) => {
                  let doc = doc.clone();
 diff --git a/src/vm/native/java/util/reentrant_lock.rs b/src/vm/native/java/util/reentrant_lock.rs
-index ed5e4fc..fd1e7c7 100644
+index ed5e4fc..73118ec 100644
 --- a/src/vm/native/java/util/reentrant_lock.rs
 +++ b/src/vm/native/java/util/reentrant_lock.rs
-@@ -48,8 +48,37 @@ pub(crate) fn condition_signal_all(_vm: &mut Vm, _args: &[JValue]) -> R {
+@@ -48,8 +48,49 @@ pub(crate) fn condition_signal_all(_vm: &mut Vm, _args: &[JValue]) -> R {
      Ok(JValue::Null)
  }
  
@@ -689,8 +1005,20 @@ index ed5e4fc..fd1e7c7 100644
  pub(crate) const TABLE: &[NativeEntry] = &[
 +    ne!(RRWL, "<init>", "()V", true, rrwl_init),
 +    ne!(RRWL, "<init>", "(Z)V", true, rrwl_init),
-+    ne!(RRWL, "readLock", "()Ljava/util/concurrent/locks/ReentrantReadWriteLock$ReadLock;", true, rrwl_read_lock),
-+    ne!(RRWL, "writeLock", "()Ljava/util/concurrent/locks/ReentrantReadWriteLock$WriteLock;", true, rrwl_write_lock),
++    ne!(
++        RRWL,
++        "readLock",
++        "()Ljava/util/concurrent/locks/ReentrantReadWriteLock$ReadLock;",
++        true,
++        rrwl_read_lock
++    ),
++    ne!(
++        RRWL,
++        "writeLock",
++        "()Ljava/util/concurrent/locks/ReentrantReadWriteLock$WriteLock;",
++        true,
++        rrwl_write_lock
++    ),
 +    ne!(RRWL_READ, "lock", "()V", true, lock_noop),
 +    ne!(RRWL_READ, "unlock", "()V", true, lock_noop),
 +    ne!(RRWL_WRITE, "lock", "()V", true, lock_noop),
@@ -773,25 +1101,101 @@ index c0ecda0..0f7b8b7 100644
  }
  
  pub(crate) fn schapter_set_memo(vm: &mut Vm, args: &[JValue]) -> R {
+diff --git a/src/vm/native/kotlin/collections.rs b/src/vm/native/kotlin/collections.rs
+index d3c0c2d..767b900 100644
+--- a/src/vm/native/kotlin/collections.rs
++++ b/src/vm/native/kotlin/collections.rs
+@@ -217,13 +217,44 @@ pub(super) fn collections_size_or_default(vm: &mut Vm, args: &[JValue]) -> R {
+ 
+ pub(super) fn collections_join_to_string_default(vm: &mut Vm, args: &[JValue]) -> R {
+     let items = coll_elems(vm, args[0])?;
+-    join_to_string_with_items(vm, &items, args)
++    let out = join_items(vm, &items, args)?;
++    Ok(new_str(vm, &out))
++}
++
++/// `joinTo$default(iterable, buffer, separator, …, transform, mask, marker)`:
++/// same as joinToString but with the `Appendable` at args[1], so the trailing
++/// parameters and the mask bits sit one slot further along; appends to the
++/// buffer and returns it.
++pub(super) fn collections_join_to_default(vm: &mut Vm, args: &[JValue]) -> R {
++    let items = coll_elems(vm, args[0])?;
++    let mask = int_of(vm, args[8]) >> 1;
++    let shifted = [
++        args[0],
++        args[2],
++        args[3],
++        args[4],
++        args[5],
++        args[6],
++        args[7],
++        JValue::Int(mask),
++    ];
++    let out = join_items(vm, &items, &shifted)?;
++    let Some(Native::StringBuilder(dst)) = payload_mut(vm, args[1]) else {
++        return Err(npe(vm));
++    };
++    dst.push_str(&out);
++    Ok(args[1])
+ }
+ 
+ /// Shared joinToString machinery over an explicit item list; `args` carry
+ /// the trailing `$default` parameters (separator, prefix, postfix, limit,
+ /// truncated, transform).
+ fn join_to_string_with_items(vm: &mut Vm, items: &[JValue], args: &[JValue]) -> R {
++    let out = join_items(vm, items, args)?;
++    Ok(new_str(vm, &out))
++}
++
++fn join_items(vm: &mut Vm, items: &[JValue], args: &[JValue]) -> Result<String, NatErr> {
+     let mask = if args.len() > 7 {
+         int_of(vm, args[7])
+     } else {
+@@ -294,7 +325,7 @@ fn join_to_string_with_items(vm: &mut Vm, items: &[JValue], args: &[JValue]) ->
+         out.push_str(&truncated);
+     }
+     out.push_str(&postfix);
+-    Ok(new_str(vm, &out))
++    Ok(out)
+ }
+ 
+ pub(super) fn setskt_to_set(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1463,7 +1494,7 @@ pub(crate) const TABLE: &[NativeEntry] = &[
+     ne!("Lkotlin/collections/ArraysKt;", "contains", "([Ljava/lang/Object;Ljava/lang/Object;)Z", false, arrayskt_contains),
+     ne!("Lkotlin/collections/CollectionsKt;", "collectionSizeOrDefault", "(Ljava/lang/Iterable;I)I", false, collections_size_or_default),
+     ne!("Lkotlin/collections/CollectionsKt;", "joinToString$default", "(Ljava/lang/Iterable;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ILjava/lang/CharSequence;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/String;", false, collections_join_to_string_default),
+-    ne!("Lkotlin/collections/CollectionsKt;", "joinTo$default", "(Ljava/lang/Iterable;Ljava/lang/Appendable;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ILjava/lang/CharSequence;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Appendable;", false, collections_join_to_string_default),
++    ne!("Lkotlin/collections/CollectionsKt;", "joinTo$default", "(Ljava/lang/Iterable;Ljava/lang/Appendable;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ILjava/lang/CharSequence;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Appendable;", false, collections_join_to_default),
+     ne!("Lkotlin/collections/ArraysKt;", "copyOfRange", "([BII)[B", false, arrayskt_copy_of_range),
+     ne!("Lkotlin/collections/ArraysKt;", "toList", "([I)Ljava/util/List;", false, arrayskt_int_to_list),
+     ne!(
 diff --git a/src/vm/native/kotlin/support.rs b/src/vm/native/kotlin/support.rs
-index 363c90b..9d114d9 100644
+index 363c90b..1e8d30c 100644
 --- a/src/vm/native/kotlin/support.rs
 +++ b/src/vm/native/kotlin/support.rs
-@@ -29,8 +29,11 @@ pub(super) fn boxing_box_long(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -29,8 +29,19 @@ pub(super) fn boxing_box_long(vm: &mut Vm, args: &[JValue]) -> R {
          Native::LongBox(long_of(vm, args[0])),
      )
  }
 -pub(super) fn boxing_identity(_vm: &mut Vm, args: &[JValue]) -> R {
 -    Ok(args[0])
 +pub(super) fn boxing_box_float(vm: &mut Vm, args: &[JValue]) -> R {
-+    boxed(vm, "Ljava/lang/Float;", Native::FloatBox(float_of(vm, args[0])))
++    boxed(
++        vm,
++        "Ljava/lang/Float;",
++        Native::FloatBox(float_of(vm, args[0])),
++    )
 +}
 +pub(super) fn boxing_box_char(vm: &mut Vm, args: &[JValue]) -> R {
-+    boxed(vm, "Ljava/lang/Character;", Native::CharBox(int_of(vm, args[0]) as u16))
++    boxed(
++        vm,
++        "Ljava/lang/Character;",
++        Native::CharBox(int_of(vm, args[0]) as u16),
++    )
  }
  pub(super) fn boxing_box_double(vm: &mut Vm, args: &[JValue]) -> R {
      boxed(
-@@ -145,9 +148,9 @@ pub(crate) const TABLE: &[NativeEntry] = &[
+@@ -145,9 +156,9 @@ pub(crate) const TABLE: &[NativeEntry] = &[
      ne!("Lkotlin/enums/EnumEntriesKt;", "enumEntries", "([Ljava/lang/Enum;)Lkotlin/enums/EnumEntries;", false, enum_entries),
      ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxBoolean", "(Z)Ljava/lang/Boolean;", false, boxing_box_boolean),
      ne!("Lkotlin/coroutines/jvm/internal/Boxing;", "boxInt", "(I)Ljava/lang/Integer;", false, boxing_box_int),
@@ -825,10 +1229,10 @@ index dccebfb..b95e0f2 100644
 +    assert_eq!(regex_replace_case_insensitive("abc", "", "-"), "abc");
 +}
 diff --git a/src/vm/native/kotlin/text.rs b/src/vm/native/kotlin/text.rs
-index 6d3cd47..120d5cf 100644
+index 6d3cd47..cb8a691 100644
 --- a/src/vm/native/kotlin/text.rs
 +++ b/src/vm/native/kotlin/text.rs
-@@ -411,12 +411,11 @@ fn split_literal(value: &str, delimiters: &[String], ignore_case: bool, limit: i
+@@ -411,12 +411,12 @@ fn split_literal(value: &str, delimiters: &[String], ignore_case: bool, limit: i
              .iter()
              .filter(|delimiter| !delimiter.is_empty())
              .filter_map(|delimiter| {
@@ -840,12 +1244,13 @@ index 6d3cd47..120d5cf 100644
 -                    rest.find(delimiter)
 -                }?;
 -                Some((index, delimiter.len()))
-+                    rest.find(delimiter.as_str()).map(|index| (index, delimiter.len()))
++                    rest.find(delimiter.as_str())
++                        .map(|index| (index, delimiter.len()))
 +                }
              })
              .min_by_key(|(index, _)| *index);
          let Some((index, delimiter_len)) = hit else {
-@@ -434,9 +433,14 @@ fn split_literal(value: &str, delimiters: &[String], ignore_case: bool, limit: i
+@@ -434,9 +434,14 @@ fn split_literal(value: &str, delimiters: &[String], ignore_case: bool, limit: i
  /// based lookups this is safe for strings whose lowercasing changes their
  /// byte length.
  fn find_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
@@ -861,7 +1266,7 @@ index 6d3cd47..120d5cf 100644
      }
      let haystack_chars: Vec<(usize, char)> = haystack.char_indices().collect();
      haystack_chars
-@@ -448,10 +452,23 @@ fn find_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
+@@ -448,10 +453,23 @@ fn find_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
                  .all(|((_, hay_char), needle_char)| {
                      hay_char.to_lowercase().next() == needle_char.to_lowercase().next()
                  });
@@ -886,7 +1291,7 @@ index 6d3cd47..120d5cf 100644
  /// Like [`find_ignore_case`], but returns the last match.
  fn rfind_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
      let needle_chars: Vec<char> = needle.chars().collect();
-@@ -571,7 +588,7 @@ fn stringskt_last_index_of_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -571,7 +589,7 @@ fn stringskt_last_index_of_default(vm: &mut Vm, args: &[JValue]) -> R {
      } else {
          int_of(vm, args[2]).max(0) as usize
      };
@@ -895,7 +1300,7 @@ index 6d3cd47..120d5cf 100644
      let found = if int_of(vm, args[3]) != 0 {
          rfind_ignore_case(hay, &needle)
      } else {
-@@ -899,12 +916,12 @@ fn stringskt_replace_first_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -899,12 +917,12 @@ fn stringskt_replace_first_default(vm: &mut Vm, args: &[JValue]) -> R {
      let to = charseq_of(vm, args[2])?;
      let ignore = args[3].as_int() != 0 && args[4].as_int() & 4 == 0;
      let pos = if ignore {
@@ -911,7 +1316,7 @@ index 6d3cd47..120d5cf 100644
          .unwrap_or(s);
      Ok(new_str(vm, &out))
  }
-@@ -1044,10 +1061,14 @@ fn stringskt_substring_after(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1044,10 +1062,14 @@ fn stringskt_substring_after(vm: &mut Vm, args: &[JValue]) -> R {
  fn regex_replace_case_insensitive(s: &str, from: &str, to: &str) -> String {
      let mut out = String::with_capacity(s.len());
      let mut rest = s;
@@ -928,7 +1333,7 @@ index 6d3cd47..120d5cf 100644
      }
      out.push_str(rest);
      out
-@@ -1202,7 +1223,7 @@ fn stringskt_last_index_of_char_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1202,7 +1224,7 @@ fn stringskt_last_index_of_char_default(vm: &mut Vm, args: &[JValue]) -> R {
          int_of(vm, args[2]).max(0) as usize
      };
      let ignore_case = mask & 0x10 == 0 && int_of(vm, args[3]) != 0;
@@ -937,7 +1342,7 @@ index 6d3cd47..120d5cf 100644
      let found = if ignore_case {
          let needle_str = needle.to_string();
          rfind_ignore_case(hay, &needle_str)
-@@ -1478,6 +1499,7 @@ fn stringskt_find_any_of_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1478,6 +1500,7 @@ fn stringskt_find_any_of_default(vm: &mut Vm, args: &[JValue]) -> R {
          int_of(vm, args[2]).max(0) as usize
      };
      let ignore_case = mask & 4 == 0 && int_of(vm, args[3]) != 0;
@@ -963,7 +1368,7 @@ index 4c00fea..c7e3948 100644
      if let Some(s) = v.as_string() {
          let s = s
 diff --git a/src/vm/native/serialization.rs b/src/vm/native/serialization.rs
-index ad3616e..3acf991 100644
+index ad3616e..1d8709e 100644
 --- a/src/vm/native/serialization.rs
 +++ b/src/vm/native/serialization.rs
 @@ -242,7 +242,7 @@ fn summary_of(v: &JsonVal) -> String {
@@ -1018,18 +1423,23 @@ index ad3616e..3acf991 100644
          }
          Some(Native::ArrayListSerializer { child }) => *child,
          Some(Native::LinkedHashMapSerializer { value, .. }) => {
-@@ -859,6 +840,10 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
+@@ -859,6 +840,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
  }
  
  /// Lazy materializer for the `JsonObject.Companion` static field.
 +pub(crate) fn lazy_json_null(vm: &mut Vm) -> JValue {
-+    alloc(vm, "Lkotlinx/serialization/json/JsonNull;", Native::Json(JsonVal::Null)).unwrap_or(JValue::Null)
++    alloc(
++        vm,
++        "Lkotlinx/serialization/json/JsonNull;",
++        Native::Json(JsonVal::Null),
++    )
++    .unwrap_or(JValue::Null)
 +}
 +
  pub(crate) fn lazy_json_object_companion(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -1006,17 +991,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
+@@ -1006,17 +996,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
  
  /// `CompositeDecoder.decodeFloatElement(descriptor, index)`.
  pub(crate) fn dec_decode_float_element(vm: &mut Vm, args: &[JValue]) -> R {
@@ -1051,7 +1461,7 @@ index ad3616e..3acf991 100644
      Ok(JValue::Double(value))
  }
  
-@@ -2007,27 +1994,42 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -2007,27 +1999,42 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
          },
          _ => JsonVal::Null,
      };
@@ -1113,7 +1523,7 @@ index ad3616e..3acf991 100644
  }
  
  /// `EnumSerializer.getDescriptor()` — the enum serial name.
-@@ -2957,6 +2959,62 @@ mod tests {
+@@ -2957,6 +2964,70 @@ mod tests {
          assert_eq!(iter_has_next(vm, &[iterator]).unwrap(), JValue::Int(1));
      }
  
@@ -1132,7 +1542,9 @@ index ad3616e..3acf991 100644
 +        );
 +        let root = json_parse_to_element(vm, &[json, text]).unwrap();
 +        let decoder = json_decoder(vm, root, None).unwrap();
-+        let names = ["rating", "views", "total", "score", "noRating", "noViews", "noTotal", "noScore"];
++        let names = [
++            "rating", "views", "total", "score", "noRating", "noViews", "noTotal", "noScore",
++        ];
 +        let descriptor = alloc(
 +            vm,
 +            "Lkotlinx/serialization/descriptors/SerialDescriptor;",
@@ -1149,8 +1561,14 @@ index ad3616e..3acf991 100644
 +            lazy_long_serializer(vm),
 +            lazy_float_serializer(vm),
 +        ];
-+        let mut decode = |vm: &mut Vm, index: usize| {
-+            let args = [decoder, descriptor, JValue::Int(index as i32), serializers[index % 4], JValue::Null];
++        let decode = |vm: &mut Vm, index: usize| {
++            let args = [
++                decoder,
++                descriptor,
++                JValue::Int(index as i32),
++                serializers[index % 4],
++                JValue::Null,
++            ];
 +            dec_decode_nullable_serializable_element(vm, &args).unwrap()
 +        };
 +
@@ -1176,3 +1594,31 @@ index ad3616e..3acf991 100644
      #[test]
      fn generated_dex_serializer_encodes_through_host_runtime() {
          let apk =
+diff --git a/src/vm/value.rs b/src/vm/value.rs
+index fc98ad4..9986d17 100644
+--- a/src/vm/value.rs
++++ b/src/vm/value.rs
+@@ -68,6 +68,23 @@ impl JValue {
+         }
+     }
+ 
++    /// Reinterpret the register bits as `kind`. `const`/`const-wide` load
++    /// every literal as `Int`/`Long`, so a float or double literal reaches a
++    /// typed opcode in the wrong variant; this is a bit cast, never a numeric
++    /// conversion. Any other variant is returned unchanged for the caller to
++    /// reject.
++    pub fn coerce(self, kind: crate::dex::insn::NumKind) -> JValue {
++        use crate::dex::insn::NumKind;
++        match (kind, self) {
++            (NumKind::Int, JValue::Float(x)) => JValue::Int(x.to_bits() as i32),
++            (NumKind::Int, JValue::Null) => JValue::Int(0),
++            (NumKind::Float, JValue::Int(x)) => JValue::Float(f32::from_bits(x as u32)),
++            (NumKind::Long, JValue::Double(x)) => JValue::Long(x.to_bits() as i64),
++            (NumKind::Double, JValue::Long(x)) => JValue::Double(f64::from_bits(x as u64)),
++            _ => self,
++        }
++    }
++
+     pub fn ty_tag(&self) -> &'static str {
+         match self {
+             JValue::Int(_) => "int",

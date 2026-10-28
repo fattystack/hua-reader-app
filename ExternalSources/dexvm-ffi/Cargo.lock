@@ -465,6 +465,7 @@ version = "0.0.1"
 dependencies = [
  "base64",
  "dexvm",
+ "miniz_oxide 0.8.9",
  "rquickjs",
  "serde_json",
 ]
