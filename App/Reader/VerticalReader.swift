@@ -3,7 +3,8 @@ import SwiftUI
 
 struct VerticalReader: View {
     let pages: [StoredPage]
-    let urls: [URL]
+    /// One per page; nil shows a placeholder until the page is in, then the image loads when the URL arrives.
+    let urls: [URL?]
     @Binding var page: Int
     var seekToken: Int
     var background: Color

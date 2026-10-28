@@ -348,7 +348,9 @@ struct OPDSBookView: View {
                 finished: { [tracking = trackingController, title = book.entry.title, series = book.series] in
                     Task { await tracking.recordFinished(title: title, series: series) }
                 },
-                visit: { page in recordVisit(item, page: page) }
+                visit: { page in recordVisit(item, page: page) },
+                title: book.entry.title, series: book.series,
+                modeKey: "opds:\(book.source.id):\(book.feed?.absoluteString ?? book.series)"
             )
         }
         .alert(
