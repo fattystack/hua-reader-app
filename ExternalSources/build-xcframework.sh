@@ -11,15 +11,36 @@ OUT=${OUT:A}
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
 cd "$HERE/dexvm-ffi"
 
-# dexvm is built from a checkout of the pinned rev with our shim patch applied (Cargo.toml [patch] -> target/dexvm).
-# Edit target/dexvm, then refresh the patch with: git -C target/dexvm add -A && git -C target/dexvm diff --cached > ../dexvm-shims.patch
+# dexvm is built from a checkout of the pinned rev with our shim patch applied as one local commit on top
+# (Cargo.toml [patch] -> target/dexvm). The commit's subject carries the patch's hash, so a patch that changed
+# since it was applied (a pull, a branch switch) is re-applied on a clean checkout, while edits made on top of
+# the current patch are kept and built.
+# Edit target/dexvm, then refresh the patch with:
+#   git -C target/dexvm add -A && git -C target/dexvm diff --cached $REV > ../dexvm-shims.patch
 REV=38d3438d7e36b5c2c17414029fd36b2d717eefcb
+PATCH="$HERE/dexvm-shims.patch"
+want=$(shasum -a 256 "$PATCH" | cut -c1-16)
 if [[ ! -d target/dexvm/.git ]]; then
   mkdir -p target && git clone -q https://github.com/tachibana-shin/dexvm target/dexvm
-  git -C target/dexvm checkout -q --detach $REV
-  git -C target/dexvm apply "$HERE/dexvm-shims.patch"
 fi
-[[ "$(git -C target/dexvm rev-parse HEAD)" == $REV ]] || { echo "target/dexvm is not at $REV"; exit 1; }
+(
+  cd target/dexvm
+  [[ "$(git log -1 --format=%s)" == "shims $want" ]] && exit 0
+  git add -A
+  if [[ "$(git diff --cached $REV | shasum -a 256 | cut -c1-16)" != $want ]]; then
+    # The tree is neither the current patch nor a fresh refresh of it. Only an untouched clone is reset.
+    if [[ "$(git rev-parse HEAD)" != $REV && -n "$(git status --porcelain)" ]]; then
+      echo "target/dexvm has edits on top of an older dexvm-shims.patch: refresh the patch (see above) or discard them"
+      exit 1
+    fi
+    git reset -q --hard $REV && git clean -qfd
+    git apply "$PATCH"
+    git add -A
+  fi
+  git reset -q --soft $REV
+  git -c user.name=shims -c user.email=shims@invalid commit -qm "shims $want"
+)
+[[ "$(git -C target/dexvm rev-parse HEAD^)" == $REV ]] || { echo "target/dexvm is not at $REV"; exit 1; }
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 for t in aarch64-apple-ios aarch64-apple-ios-sim; do cargo build --release --locked --target $t; done
 rm -rf "$OUT/DexVM.xcframework"
