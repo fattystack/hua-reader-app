@@ -1,0 +1,235 @@
+import ReaderCore
+import SwiftUI
+
+struct ExternalSourceRoute: Hashable {
+    let pkg: String
+    let name: String
+}
+
+struct ExternalSeriesRoute: Hashable {
+    let pkg: String
+    let source: Int
+    let series: ExternalSeries
+}
+
+extension ExternalSources {
+    static func adapter(_ pkg: String) async -> any ExternalSourceAdapter { await ExternalSourceRegistry.shared.adapter(for: pkg) }
+}
+
+/// Browse's "External" rows: one per installed package.
+struct ExternalSourceRow: View {
+    let package: ExternalPackage
+
+    var body: some View {
+        NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name)) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(package.name)
+                    Text([package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            } icon: {
+                IconTile(systemName: "puzzlepiece", color: .purple)
+            }
+        }
+        .accessibilityIdentifier("external-source-\(package.pkg)")
+    }
+}
+
+/// A cover loaded through the source (it may need that source's own headers).
+struct ExternalCover: View {
+    let pkg: String
+    let source: Int
+    let url: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        Rectangle().fill(.quaternary)
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .task {
+                guard !url.isEmpty else { return }
+                let adapter = await ExternalSources.adapter(pkg)
+                // shortcut: the cover goes through the page-image call with no page URL and is not cached; add a cache when grids get long.
+                guard let data = try? await adapter.image(source: source, page: ExternalPage(index: 0, name: "", url: "", image_url: url)) else { return }
+                image = UIImage(data: data)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct ExternalSourceView: View {
+    let route: ExternalSourceRoute
+    @State private var sources: [ExternalSourceInfo] = []
+    @State private var selected = 0
+    @State private var items: [ExternalSeries] = []
+    @State private var page = 1
+    @State private var hasNext = false
+    @State private var loading = false
+    @State private var errorMessage: String?
+    @State private var text = ""
+    @State private var term = ""
+    @State private var generation = 0
+
+    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(items) { series in
+                    NavigationLink(value: ExternalSeriesRoute(pkg: route.pkg, source: selected, series: series)) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ExternalCover(pkg: route.pkg, source: selected, url: series.thumbnail_url)
+                            Text(series.title).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear { if series == items.last, hasNext, !loading { Task { await load(reset: false) } } }
+                }
+            }
+            .padding(.horizontal, 16)
+            if loading { ProgressView().frame(maxWidth: .infinity).padding() }
+        }
+        .overlay { status }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")
+        .onSubmit(of: .search) {
+            term = text.trimmingCharacters(in: .whitespaces)
+            Task { await load(reset: true) }
+        }
+        .onChange(of: text) { _, new in
+            if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
+        }
+        .toolbar {
+            if sources.count > 1 {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("Source", selection: $selected) {
+                        ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
+        .onChange(of: selected) { Task { await load(reset: true) } }
+        .task {
+            let adapter = await ExternalSources.adapter(route.pkg)
+            sources = (try? await adapter.sources()) ?? []
+            await load(reset: true)
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if let errorMessage {
+            ContentUnavailableView {
+                Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(errorMessage)
+            } actions: {
+                Button("Try Again") { Task { await load(reset: true) } }.buttonStyle(.borderedProminent)
+            }
+        } else if !loading && items.isEmpty && generation > 0 {
+            if term.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
+        }
+    }
+
+    private var title: String {
+        sources.count > 1 ? sources[min(selected, sources.count - 1)].name : route.name
+    }
+
+    private func load(reset: Bool) async {
+        if reset { page = 1; items = []; hasNext = false }
+        generation += 1
+        let mine = generation
+        loading = true
+        errorMessage = nil
+        defer { if mine == generation { loading = false } }
+        do {
+            let adapter = await ExternalSources.adapter(route.pkg)
+            let result = term.isEmpty
+                ? try await adapter.popular(source: selected, page: page)
+                : try await adapter.search(source: selected, page: page, query: term)
+            guard mine == generation else { return } // a newer request owns the screen
+            let known = Set(items.map(\.id))
+            items += result.mangas.filter { !known.contains($0.id) }
+            hasNext = result.has_next
+            page += 1
+        } catch {
+            guard mine == generation else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// The smallest series screen: details only. The chapter list and the reader come in a later phase.
+struct ExternalSeriesView: View {
+    let route: ExternalSeriesRoute
+    @State private var series: ExternalSeries
+    @State private var errorMessage: String?
+
+    init(route: ExternalSeriesRoute) {
+        self.route = route
+        _series = State(initialValue: route.series)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 16) {
+                    ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url).frame(width: 110)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(series.title).font(.title3.bold())
+                        if !series.author.isEmpty { Text(series.author).foregroundStyle(.secondary) }
+                    }
+                }
+                if let errorMessage { Label(errorMessage, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                if !series.description.isEmpty { Text(series.description) }
+            }
+            .padding()
+        }
+        .navigationTitle(series.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let adapter = await ExternalSources.adapter(route.pkg)
+            do { series = try await adapter.details(source: route.source, series: route.series) } catch { errorMessage = error.localizedDescription }
+        }
+    }
+}
+
+/// One package's answer to a Browse search.
+struct ExternalSearchGroup: Identifiable, Sendable {
+    let package: ExternalPackage
+    var source = 0
+    var items: [ExternalSeries] = []
+    var error: String?
+    var id: String { package.pkg }
+}
+
+enum ExternalBrowseSearch {
+    /// Searches the first source of every package at once; a package that fails or hangs reports its own error.
+    // shortcut: only a package's first source (language) is searched; add a per-language choice if that proves too narrow.
+    static func run(_ term: String, in packages: [ExternalPackage]) async -> [ExternalSearchGroup] {
+        let groups = await withTaskGroup(of: ExternalSearchGroup.self) { tasks in
+            for package in packages { tasks.addTask { await search(term, in: package) } }
+            return await tasks.reduce(into: []) { $0.append($1) }
+        }
+        let order = packages.map(\.pkg)
+        return groups.filter { !$0.items.isEmpty || $0.error != nil }
+            .sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+    }
+
+    private static func search(_ term: String, in package: ExternalPackage) async -> ExternalSearchGroup {
+        var group = ExternalSearchGroup(package: package)
+        do {
+            let adapter = await ExternalSources.adapter(package.pkg)
+            group.source = try await adapter.sources().first?.index ?? 0
+            group.items = try await adapter.search(source: group.source, page: 1, query: term).mangas
+        } catch { group.error = error.localizedDescription }
+        return group
+    }
+}

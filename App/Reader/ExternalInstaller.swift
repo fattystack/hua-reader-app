@@ -65,6 +65,7 @@ extension ExternalSources {
         if existing == nil { context.insert(record) }
         record.apply(source, repoURL: repo.url, fingerprint: repo.fingerprint)
         try context.save()
+        await ExternalSourceRegistry.shared.forget(pkg)
     }
 
     /// Drops records whose APK is missing (they may have synced from a device that has the file).
@@ -78,8 +79,10 @@ extension ExternalSources {
     @MainActor
     static func uninstall(_ record: InstalledExtensionRecord, in context: ModelContext) {
         try? FileManager.default.removeItem(at: root.appending(path: record.pkg))
+        let pkg = record.pkg
         context.delete(record)
         try? context.save()
+        Task { await ExternalSourceRegistry.shared.forget(pkg) }
     }
 
     /// Flags installed packages the repository now lists at a higher version.

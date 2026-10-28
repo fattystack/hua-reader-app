@@ -76,4 +76,16 @@ public enum Credits {
             copyright: "Copyright (c) 2017-2025 Thomas Zoechling"
         ),
     ]
+
+    /// Native code linked into the app (DexVM.xcframework), built from source. dexvm's LICENSE has no copyright line
+    /// and the repository has no NOTICE file (checked at the pinned commit).
+    public static let nativeLibraries: [DependencyCredit] = [
+        DependencyCredit(
+            name: "dexvm",
+            version: "0.2.1 (38d3438)",
+            license: "Apache-2.0",
+            url: "https://github.com/tachibana-shin/dexvm",
+            copyright: "Runs external sources. Unmodified Apache-2.0 license, no copyright line."
+        ),
+    ]
 }
