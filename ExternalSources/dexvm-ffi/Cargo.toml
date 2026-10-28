@@ -16,6 +16,10 @@ base64 = "0.22"
 # iOS has no prebuilt rquickjs bindings; force bindgen (needs libclang from Xcode)
 rquickjs = { version = "0.12.2", features = ["bindgen"] }
 
+[dev-dependencies]
+# inflates the captured HTTP bodies under fixtures/ (already a dexvm dependency)
+miniz_oxide = "0.8"
+
 [profile.release]
 opt-level = "z"
 lto = true
