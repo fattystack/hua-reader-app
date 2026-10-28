@@ -40,6 +40,16 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Sample Source B").exists)
         XCTAssertFalse(text("Sample Source C").exists, "18+ source hidden by default")
         snap("93-external-repo")
+        let filter = app.searchFields.firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        filter.typeText("source b")
+        XCTAssertTrue(text("Sample Source B").waitForExistence(timeout: 5))
+        XCTAssertFalse(text("Sample Source A").exists, "filtered out by name")
+        filter.buttons["Clear text"].tap()
+        XCTAssertTrue(text("Sample Source A").waitForExistence(timeout: 5))
+        // An active search shows Close in place of the back button.
+        app.navigationBars.buttons["Close"].tap()
         app.navigationBars.buttons.firstMatch.tap()
 
         row.swipeLeft()
@@ -106,6 +116,12 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snap("97-external-browse")
+        let names = app.searchFields.firstMatch
+        names.tap()
+        names.typeText("nothing like it")
+        XCTAssertFalse(row.waitForExistence(timeout: 2), "typing filters installed sources by name")
+        names.buttons["Clear text"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
 
         row.tap()
         let one = app.buttons["Fixture Popular One"]

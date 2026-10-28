@@ -264,6 +264,7 @@ struct ExternalRepoDetailView: View {
     @State private var loaded: ExternalRepo?
     @State private var error: String?
     @State private var language: String?
+    @State private var query = ""
     @Query private var installed: [InstalledExtensionRecord]
     @State private var working: Set<String> = []
     @State private var failure: String?
@@ -291,8 +292,14 @@ struct ExternalRepoDetailView: View {
                         .listRowBackground(Color.clear)
                     }
                 }
+                let shown = loaded.visible(includeNSFW: showAdult).filter {
+                    (language == nil || $0.languages.contains(language!)) && (query.isEmpty || $0.name.localizedStandardContains(query))
+                }
+                if shown.isEmpty && !query.isEmpty {
+                    ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
+                }
                 Section {
-                    ForEach(loaded.visible(includeNSFW: showAdult).filter { language == nil || $0.languages.contains(language!) }) { item in
+                    ForEach(shown) { item in
                         HStack(spacing: 12) {
                             Text(String(item.name.prefix(1)).uppercased())
                                 .font(.headline)
@@ -328,6 +335,7 @@ struct ExternalRepoDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sources")
         .alert("Couldn’t Install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") {}
         } message: {
