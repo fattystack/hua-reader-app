@@ -120,6 +120,7 @@ struct BrowseView: View {
         // Typing narrows the list by name; Search then looks inside every source.
         let term = query.trimmingCharacters(in: .whitespaces)
         let shown = installed.filter { term.isEmpty || $0.name.localizedStandardContains(term) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         if !shown.isEmpty {
             Section("External") {
                 ForEach(shown.map(ExternalPackage.init)) { ExternalSourceRow(package: $0) }

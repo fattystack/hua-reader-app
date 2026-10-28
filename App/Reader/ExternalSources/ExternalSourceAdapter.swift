@@ -1,4 +1,5 @@
 import Foundation
+import ReaderCore
 
 /// Opaque JSON a source attaches to a series or chapter; it must round-trip untouched.
 enum ExternalMemo: Codable, Sendable, Hashable {
@@ -90,6 +91,7 @@ struct ExternalPackage: Sendable, Hashable, Identifiable {
     let name: String
     let lang: String
     let sourceCount: Int
+    let icon: URL?
     var id: String { pkg }
 
     init(_ record: InstalledExtensionRecord) {
@@ -97,6 +99,7 @@ struct ExternalPackage: Sendable, Hashable, Identifiable {
         name = record.name
         lang = record.lang
         sourceCount = record.sourceCount
+        icon = URL(string: record.repoURL).map { ExternalSource.iconURL(record.pkg, repoIndex: $0) }
     }
 }
 

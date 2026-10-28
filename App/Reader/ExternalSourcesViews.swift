@@ -66,12 +66,15 @@ struct ExternalSourcesView: View {
                 }
                 if !installed.isEmpty {
                     Section("Installed") {
-                        ForEach(installed) { item in
-                            VStack(alignment: .leading) {
-                                Text(item.name)
-                                Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
-                                    .font(.footnote)
-                                    .foregroundStyle(item.hasUpdate ? Theme.indigo : .secondary)
+                        ForEach(installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
+                            HStack(spacing: 12) {
+                                SourceIcon(url: ExternalPackage(item).icon, name: item.name)
+                                VStack(alignment: .leading) {
+                                    Text(item.name)
+                                    Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
+                                        .font(.footnote)
+                                        .foregroundStyle(item.hasUpdate ? Theme.indigo : .secondary)
+                                }
                             }
                             .swipeActions {
                                 Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
@@ -294,19 +297,14 @@ struct ExternalRepoDetailView: View {
                 }
                 let shown = loaded.visible(includeNSFW: showAdult).filter {
                     (language == nil || $0.languages.contains(language!)) && (query.isEmpty || $0.name.localizedStandardContains(query))
-                }
+                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 if shown.isEmpty && !query.isEmpty {
                     ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
                 }
                 Section {
                     ForEach(shown) { item in
                         HStack(spacing: 12) {
-                            Text(String(item.name.prefix(1)).uppercased())
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(Theme.indigo, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .accessibilityHidden(true)
+                            SourceIcon(url: ExternalSource.iconURL(item.packageName, repoIndex: loaded.url), name: item.name)
                             VStack(alignment: .leading) {
                                 Text(item.name)
                                 Text([item.languageLabel, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))

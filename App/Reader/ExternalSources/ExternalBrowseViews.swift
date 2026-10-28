@@ -30,10 +30,30 @@ struct ExternalSourceRow: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } icon: {
-                IconTile(systemName: "puzzlepiece", color: .purple)
+                SourceIcon(url: package.icon, name: package.name, size: 30)
             }
         }
         .accessibilityIdentifier("external-source-\(package.pkg)")
+    }
+}
+
+/// A package's icon from its repository; its first letter until that loads or when there is none.
+struct SourceIcon: View {
+    let url: URL?
+    let name: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+            Text(String(name.prefix(1)).uppercased())
+                .font(size > 32 ? .headline : .subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.indigo)
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
