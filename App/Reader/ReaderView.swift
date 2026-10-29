@@ -28,6 +28,9 @@ struct ReaderView: View {
     @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
     @AppStorage("readerBrightness") private var brightness = 1.0
     @AppStorage("readerKeepAwake") private var keepAwake = true
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
+    @AppStorage(NightLight.warmthKey) private var nightWarmth = NightLight.defaultWarmth
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var pages: [StoredPage] = []
     @AppStorage(Privacy.incognitoKey) private var incognito = false
@@ -61,7 +64,6 @@ struct ReaderView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                    NightLightOverlay()
                     if chrome {
                         chromeOverlay(perSlot: perSlot(geo.size))
                             .transition(.opacity)
@@ -204,6 +206,8 @@ struct ReaderView: View {
                 perSlot: perSlot(size),
                 maxPixel: maxPixel,
                 background: background.uiColor,
+                nightLightOpacity: NightLight.opacity(enabled: nightLight, warmth: nightWarmth),
+                nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
                 page: $page,
                 onCenterTap: { chrome.toggle() }
             )

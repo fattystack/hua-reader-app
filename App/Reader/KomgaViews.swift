@@ -462,6 +462,9 @@ struct RemoteReaderView: View {
     @AppStorage("readerBrightness") private var brightness = 1.0
     @AppStorage("readerKeepAwake") private var keepAwake = true
     @AppStorage("readerSpreads") private var spreads = true
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
+    @AppStorage(NightLight.warmthKey) private var nightWarmth = NightLight.defaultWarmth
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
     @State private var urls: [URL] = []
     /// Pages that are in the cache, and the sizes of those whose header was readable.
@@ -527,7 +530,6 @@ struct RemoteReaderView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                    NightLightOverlay()
                     if chrome {
                         chromeOverlay(perSlot: readerPerSlot(spreads: spreads, size: geo.size)).transition(.opacity)
                     } else {
@@ -616,7 +618,10 @@ struct RemoteReaderView: View {
             PagedReader(
                 urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: spreads, size: size),
                 maxPixel: min(8192, max(size.width, size.height) * displayScale * 4),
-                background: background.uiColor, page: $page, onCenterTap: { chrome.toggle() }
+                background: background.uiColor,
+                nightLightOpacity: NightLight.opacity(enabled: nightLight, warmth: nightWarmth),
+                nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
+                page: $page, onCenterTap: { chrome.toggle() }
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Page \(page + 1) of \(urls.count)")

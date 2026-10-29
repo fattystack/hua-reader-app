@@ -44,6 +44,7 @@ struct VerticalReader: View {
                                 contentMode: .fit
                             )
                                 .frame(width: geo.size.width, height: height)
+                                .overlay { NightLightOverlay() }
                                 .background(alignmentReader(index: index))
                                 .overlay(alignment: .top) { marker(index: index) }
                                 .id(index)

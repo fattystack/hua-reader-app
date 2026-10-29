@@ -48,19 +48,6 @@ struct ChromeIconButton: View {
     }
 }
 
-extension View {
-    /// The bottom control bar. Liquid Glass on iOS 26, the system toolbar material on earlier releases.
-    /// `glassEffect` is iOS 26 only; the deployment target is older, so the call stays inside the check.
-    @ViewBuilder
-    func readerBarChrome() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: Capsule())
-        } else {
-            background(.bar, in: Capsule())
-        }
-    }
-}
-
 /// Previous page, the page slider and next page, plus the one settings button.
 /// Right-to-left flips only the page controls. The gear stays on the trailing edge, and the whole row is one
 /// bar so it cannot clip the way the old full-width mode capsule did.
@@ -81,7 +68,7 @@ struct ReaderBottomBar: View {
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .readerBarChrome()
+            .chromeGlass(Capsule())
         } else {
             HStack {
                 Spacer(minLength: 0)
@@ -194,7 +181,8 @@ enum ReaderSettingsTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Amber wash over the page image only. The chrome is drawn above this, and the view does not take taps.
+/// Amber wash sized by whoever places it. Put it on the page image, not the screen, so the letterbox stays untinted.
+/// It does not take taps.
 struct NightLightOverlay: View {
     @AppStorage(NightLight.enabledKey) private var enabled = false
     @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
@@ -205,8 +193,7 @@ struct NightLightOverlay: View {
         if amount > 0 {
             Color(red: NightLight.red, green: NightLight.green, blue: NightLight.blue)
                 .opacity(amount)
-                .blendMode(NightLight.usesSoftLight(reduceTransparency: reduceTransparency) ? .softLight : .normal)
-                .ignoresSafeArea()
+                .blendMode(NightLight.usesMultiply(reduceTransparency: reduceTransparency) ? .multiply : .normal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
