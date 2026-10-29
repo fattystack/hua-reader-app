@@ -117,12 +117,15 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private func json<T: Encodable>(_ v: T) -> String { (try? JSONEncoder().encode(v)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}" }
 
     func sources() async throws -> [ExternalSourceInfo] {
-        struct Raw: Decodable { let index: Int; let name: String; let lang: String }
+        struct Raw: Decodable { let index: Int; let name: String; let lang: String; let base_url: String? }
         let raw: [Raw] = try await call { dex_sources_json($0) }
-        return raw.map { ExternalSourceInfo(index: $0.index, name: $0.name, lang: $0.lang) }
+        return raw.map { ExternalSourceInfo(index: $0.index, name: $0.name, lang: $0.lang, baseURL: $0.base_url ?? "") }
     }
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage {
         try await call { dex_popular_json($0, Int32(source), Int32(page)) }
+    }
+    func latest(source: Int, page: Int) async throws -> ExternalSeriesPage {
+        try await call { dex_latest_json($0, Int32(source), Int32(page)) }
     }
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         try await call { dex_search_json($0, Int32(source), Int32(page), query) }

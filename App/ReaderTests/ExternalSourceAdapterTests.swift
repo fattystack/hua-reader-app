@@ -12,6 +12,7 @@ final class ExternalSourceAdapterTests: XCTestCase {
         }
         func sources() async throws -> [ExternalSourceInfo] { try await wait(); return [ExternalSourceInfo(index: 0, name: "Fake", lang: "en")] }
         func popular(source: Int, page: Int) async throws -> ExternalSeriesPage { try await wait(); return ExternalSeriesPage(has_next: false, mangas: [ExternalSeries(title: "T", url: "/t")]) }
+        func latest(source: Int, page: Int) async throws -> ExternalSeriesPage { try await popular(source: source, page: page) }
         func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage { try await popular(source: source, page: page) }
         func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate { ExternalUpdate(manga: series, chapters: []) }
         func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { [] }
@@ -53,9 +54,26 @@ final class ExternalSourceAdapterTests: XCTestCase {
             XCTFail("should fail")
         } catch {
             let failure = error as? ExternalSourceError
-            XCTAssertEqual(failure?.message, "This source ran into a problem.")
+            XCTAssertEqual(failure?.message, "This source ran into a problem: boom")
             XCTAssertEqual(failure?.detail, "boom")
         }
+    }
+
+    func testFailureShowsAOneLineReasonAndKeepsTheRawText() {
+        let blocked = ExternalSourceError.failed("uncaught HttpException: HTTP error 403")
+        XCTAssertEqual(blocked.message, "This site is blocking the app (HTTP 403)")
+        XCTAssertEqual(blocked.detail, "uncaught HttpException: HTTP error 403")
+
+        let down = ExternalSourceError.failed("status 503 from the edge")
+        XCTAssertEqual(down.message, "This site is blocking the app (HTTP 503)")
+
+        let broken = ExternalSourceError.failed("GraphQL response is missing the 'data' field")
+        XCTAssertTrue(broken.message.hasPrefix("This source is broken right now, try updating the extension."))
+        XCTAssertTrue(broken.message.contains("GraphQL response is missing the 'data' field"))
+
+        let engine = ExternalSourceError.failed("resolution error: class not found: Lkotlinx/serialization/json/JsonElementSerializer;\nmore")
+        XCTAssertEqual(engine.message, "This source ran into a problem: resolution error: class not found: Lkotlinx/serialization/json/JsonElementSerializer;")
+        XCTAssertEqual(engine.detail, "resolution error: class not found: Lkotlinx/serialization/json/JsonElementSerializer;\nmore")
     }
 
     func testEngineReportsAMissingOrBrokenAPKInsteadOfCrashing() async throws {

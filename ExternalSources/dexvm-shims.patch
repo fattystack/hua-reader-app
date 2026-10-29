@@ -338,7 +338,7 @@ index a3d3400..d6ed532 100644
          ));
          let mut req = self.ctx.invoke_on(
 diff --git a/src/vm/class.rs b/src/vm/class.rs
-index 4636f8e..0542e9f 100644
+index 4636f8e..2f4c826 100644
 --- a/src/vm/class.rs
 +++ b/src/vm/class.rs
 @@ -695,7 +695,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
@@ -443,7 +443,37 @@ index 4636f8e..0542e9f 100644
      shim!(
          "Lkotlin/time/Duration;",
          Some("Ljava/lang/Object;"),
-@@ -1960,7 +2032,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1956,11 +2028,37 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+         &[],
+         0
+     ),
++    // AllManga's generated serializers `sget` these objects. Companion.serializer()
++    // already returned a marker, but the class itself was unresolved.
++    #[cfg(feature = "tachiyomi")]
++    shim!(
++        "Lkotlinx/serialization/json/JsonElementSerializer;",
++        Some("Ljava/lang/Object;"),
++        &["Lkotlinx/serialization/KSerializer;"],
++        0,
++        [sdef!(
++            "INSTANCE",
++            "Lkotlinx/serialization/json/JsonElementSerializer;",
++            ShimValue::Lazy(native::lazy_json_element_serializer)
++        )]
++    ),
++    #[cfg(feature = "tachiyomi")]
++    shim!(
++        "Lkotlinx/serialization/json/JsonPrimitiveSerializer;",
++        Some("Ljava/lang/Object;"),
++        &["Lkotlinx/serialization/KSerializer;"],
++        0,
++        [sdef!(
++            "INSTANCE",
++            "Lkotlinx/serialization/json/JsonPrimitiveSerializer;",
++            ShimValue::Lazy(native::lazy_json_primitive_serializer)
++        )]
++    ),
+     #[cfg(feature = "tachiyomi")]
      shim!(
          "Lkotlinx/serialization/json/JsonObject;",
          Some("Lkotlinx/serialization/json/JsonElement;"),
@@ -452,7 +482,7 @@ index 4636f8e..0542e9f 100644
          0,
          [sdef!(
              "Companion",
-@@ -1979,7 +2051,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1979,7 +2077,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
      shim!(
          "Lkotlinx/serialization/json/JsonArray;",
          Some("Lkotlinx/serialization/json/JsonElement;"),
@@ -461,7 +491,7 @@ index 4636f8e..0542e9f 100644
          0
      ),
      #[cfg(feature = "tachiyomi")]
-@@ -1994,7 +2066,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1994,7 +2092,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Lkotlinx/serialization/json/JsonNull;",
          Some("Lkotlinx/serialization/json/JsonPrimitive;"),
          &[],
@@ -475,7 +505,26 @@ index 4636f8e..0542e9f 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -3281,7 +3358,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -2112,6 +2215,18 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+         0
+     ),
+     #[cfg(feature = "tachiyomi")]
++    shim!(
++        "Lkotlinx/serialization/internal/BooleanSerializer;",
++        Some("Ljava/lang/Object;"),
++        &["Lkotlinx/serialization/KSerializer;"],
++        0,
++        [sdef!(
++            "INSTANCE",
++            "Lkotlinx/serialization/internal/BooleanSerializer;",
++            ShimValue::Lazy(native::lazy_boolean_serializer)
++        )]
++    ),
++    #[cfg(feature = "tachiyomi")]
+     shim!(
+         "Lkotlinx/serialization/internal/StringSerializer;",
+         Some("Ljava/lang/Object;"),
+@@ -3281,7 +3396,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Leu/kanade/tachiyomi/AppInfo;",
          Some("Ljava/lang/Object;"),
          &[],
@@ -489,7 +538,7 @@ index 4636f8e..0542e9f 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -3712,6 +3794,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -3712,6 +3832,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          &[],
          ACC_INTERFACE | ACC_ABSTRACT
      ),
@@ -1179,10 +1228,20 @@ index c0ecda0..0f7b8b7 100644
  
  pub(crate) fn schapter_set_memo(vm: &mut Vm, args: &[JValue]) -> R {
 diff --git a/src/vm/native/kotlin/collections.rs b/src/vm/native/kotlin/collections.rs
-index d3c0c2d..767b900 100644
+index d3c0c2d..80e1741 100644
 --- a/src/vm/native/kotlin/collections.rs
 +++ b/src/vm/native/kotlin/collections.rs
-@@ -217,13 +217,44 @@ pub(super) fn collections_size_or_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -44,7 +44,8 @@ pub(super) fn collections_remove_all(vm: &mut Vm, args: &[JValue]) -> R {
+                 vec![value],
+             )
+             .map_err(nat_fatal)?;
+-        if result.as_int() != 0 {
++        // Function1<T, Boolean> boxes the result (AllManga drops CloudflareInterceptor this way).
++        if bool_of(vm, result) {
+             removed = true;
+         } else {
+             kept.push(value);
+@@ -217,13 +218,44 @@ pub(super) fn collections_size_or_default(vm: &mut Vm, args: &[JValue]) -> R {
  
  pub(super) fn collections_join_to_string_default(vm: &mut Vm, args: &[JValue]) -> R {
      let items = coll_elems(vm, args[0])?;
@@ -1228,7 +1287,7 @@ index d3c0c2d..767b900 100644
      let mask = if args.len() > 7 {
          int_of(vm, args[7])
      } else {
-@@ -294,7 +325,7 @@ fn join_to_string_with_items(vm: &mut Vm, items: &[JValue], args: &[JValue]) ->
+@@ -294,7 +326,7 @@ fn join_to_string_with_items(vm: &mut Vm, items: &[JValue], args: &[JValue]) ->
          out.push_str(&truncated);
      }
      out.push_str(&postfix);
@@ -1237,7 +1296,7 @@ index d3c0c2d..767b900 100644
  }
  
  pub(super) fn setskt_to_set(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -1463,7 +1494,7 @@ pub(crate) const TABLE: &[NativeEntry] = &[
+@@ -1463,7 +1495,7 @@ pub(crate) const TABLE: &[NativeEntry] = &[
      ne!("Lkotlin/collections/ArraysKt;", "contains", "([Ljava/lang/Object;Ljava/lang/Object;)Z", false, arrayskt_contains),
      ne!("Lkotlin/collections/CollectionsKt;", "collectionSizeOrDefault", "(Ljava/lang/Iterable;I)I", false, collections_size_or_default),
      ne!("Lkotlin/collections/CollectionsKt;", "joinToString$default", "(Ljava/lang/Iterable;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ILjava/lang/CharSequence;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/String;", false, collections_join_to_string_default),
@@ -1480,6 +1539,20 @@ index ad4e4b3..2eb96e5 100644
      ne!(
          "Lokio/Buffer;",
          "writeAll",
+diff --git a/src/vm/native/proto.rs b/src/vm/native/proto.rs
+index 917a93f..4963bf8 100644
+--- a/src/vm/native/proto.rs
++++ b/src/vm/native/proto.rs
+@@ -500,6 +500,9 @@ fn wire_value_as(vm: &mut Vm, v: &WireValue, serializer: JValue) -> PR {
+                 WireValue::Bytes(b) => new_str(vm, &String::from_utf8_lossy(b)),
+                 _ => new_str(vm, ""),
+             },
++            crate::vm::object::PrimitiveSerializerKind::Boolean => {
++                JValue::Int(i32::from(wire_to_int(v) != 0))
++            }
+             crate::vm::object::PrimitiveSerializerKind::Int => JValue::Int(wire_to_int(v)),
+             crate::vm::object::PrimitiveSerializerKind::Long => JValue::Long(wire_to_long(v)),
+             crate::vm::object::PrimitiveSerializerKind::Float => JValue::Float(wire_to_float(v)),
 diff --git a/src/vm/native/quickjs.rs b/src/vm/native/quickjs.rs
 index 4c00fea..c7e3948 100644
 --- a/src/vm/native/quickjs.rs
@@ -1498,7 +1571,7 @@ index 4c00fea..c7e3948 100644
      if let Some(s) = v.as_string() {
          let s = s
 diff --git a/src/vm/native/serialization.rs b/src/vm/native/serialization.rs
-index ad3616e..1d8709e 100644
+index ad3616e..22ce784 100644
 --- a/src/vm/native/serialization.rs
 +++ b/src/vm/native/serialization.rs
 @@ -242,7 +242,7 @@ fn summary_of(v: &JsonVal) -> String {
@@ -1553,7 +1626,15 @@ index ad3616e..1d8709e 100644
          }
          Some(Native::ArrayListSerializer { child }) => *child,
          Some(Native::LinkedHashMapSerializer { value, .. }) => {
-@@ -859,6 +840,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
+@@ -743,6 +724,7 @@ fn run_serializer_encode(
+         Some(Native::PrimitiveSerializer(kind)) => {
+             return Ok(match kind {
+                 PrimitiveSerializerKind::String => JsonVal::Str(jstr(vm, value)?),
++                PrimitiveSerializerKind::Boolean => JsonVal::Bool(bool_of(vm, value)),
+                 PrimitiveSerializerKind::Int => JsonVal::Int(i64::from(int_of(vm, value))),
+                 PrimitiveSerializerKind::Long => JsonVal::Int(long_of(vm, value)),
+                 PrimitiveSerializerKind::Float => JsonVal::Double(f64::from(float_of(vm, value))),
+@@ -859,6 +841,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
  }
  
  /// Lazy materializer for the `JsonObject.Companion` static field.
@@ -1569,7 +1650,7 @@ index ad3616e..1d8709e 100644
  pub(crate) fn lazy_json_object_companion(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -1006,17 +996,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
+@@ -1006,17 +997,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
  
  /// `CompositeDecoder.decodeFloatElement(descriptor, index)`.
  pub(crate) fn dec_decode_float_element(vm: &mut Vm, args: &[JValue]) -> R {
@@ -1591,7 +1672,53 @@ index ad3616e..1d8709e 100644
      Ok(JValue::Double(value))
  }
  
-@@ -2007,27 +1999,42 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1341,6 +1334,45 @@ pub(crate) fn lazy_double_serializer(vm: &mut Vm) -> JValue {
+     )
+ }
+ 
++pub(crate) fn lazy_boolean_serializer(vm: &mut Vm) -> JValue {
++    lazy_primitive_serializer(
++        vm,
++        "Lkotlinx/serialization/internal/BooleanSerializer;",
++        PrimitiveSerializerKind::Boolean,
++    )
++}
++
++/// `JsonElementSerializer` singleton. Same marker as `JsonElement.Companion.serializer()`.
++pub(crate) fn lazy_json_element_serializer(vm: &mut Vm) -> JValue {
++    alloc(
++        vm,
++        "Lkotlinx/serialization/json/JsonElementSerializer;",
++        Native::JsonElementSerializer,
++    )
++    .unwrap_or(JValue::Null)
++}
++
++/// `JsonPrimitiveSerializer` singleton. A primitive node is already a `JsonPrimitive`,
++/// so the JsonElement marker (return the node / write its value) is the right behavior.
++pub(crate) fn lazy_json_primitive_serializer(vm: &mut Vm) -> JValue {
++    alloc(
++        vm,
++        "Lkotlinx/serialization/json/JsonPrimitiveSerializer;",
++        Native::JsonElementSerializer,
++    )
++    .unwrap_or(JValue::Null)
++}
++
++fn json_bool(v: &JsonVal) -> bool {
++    match v {
++        JsonVal::Bool(b) => *b,
++        JsonVal::Int(i) => *i != 0,
++        JsonVal::Double(d) => *d != 0.0,
++        JsonVal::Str(s) => s == "true" || s == "1",
++        _ => false,
++    }
++}
++
+ // ---------------------------------------------------------------------------
+ // descriptors
+ // ---------------------------------------------------------------------------
+@@ -2007,27 +2039,45 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
          },
          _ => JsonVal::Null,
      };
@@ -1621,6 +1748,9 @@ index ad3616e..1d8709e 100644
 +fn decode_primitive(vm: &mut Vm, kind: PrimitiveSerializerKind, value: &JsonVal) -> R {
 +    match kind {
 +        PrimitiveSerializerKind::String => Ok(new_str(vm, &jsonval_to_string(value))),
++        PrimitiveSerializerKind::Boolean => {
++            boxed(vm, "Ljava/lang/Boolean;", Native::BoolBox(json_bool(value)))
++        }
 +        PrimitiveSerializerKind::Int => {
 +            let v = match value {
 +                JsonVal::Int(v) => *v as i32,
@@ -1653,7 +1783,15 @@ index ad3616e..1d8709e 100644
  }
  
  /// `EnumSerializer.getDescriptor()` — the enum serial name.
-@@ -2957,6 +2964,70 @@ mod tests {
+@@ -2830,6 +2880,7 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
+     ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "<init>", "(Lkotlinx/serialization/KSerializer;Lkotlinx/serialization/KSerializer;)V", true, linked_hash_map_init),
+     ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, linked_hash_map_deserialize),
+     ne!("Lkotlinx/serialization/internal/StringSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
++    ne!("Lkotlinx/serialization/internal/BooleanSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
+     ne!("Lkotlinx/serialization/internal/IntSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
+     ne!("Lkotlinx/serialization/internal/LongSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
+     ne!("Lkotlinx/serialization/internal/FloatSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
+@@ -2957,6 +3008,70 @@ mod tests {
          assert_eq!(iter_has_next(vm, &[iterator]).unwrap(), JValue::Int(1));
      }
  
@@ -1724,6 +1862,65 @@ index ad3616e..1d8709e 100644
      #[test]
      fn generated_dex_serializer_encodes_through_host_runtime() {
          let apk =
+@@ -2993,4 +3108,46 @@ mod tests {
+             ])
+         );
+     }
++
++    /// AllManga's generated serializers `sget` these singletons. They are not in the APK.
++    #[test]
++    fn json_element_primitive_and_boolean_serializer_singletons() {
++        let data = std::fs::read("fixtures/classes.dex").unwrap();
++        let mut ctx = Context::new(&data).unwrap();
++        let vm = ctx.vm();
++
++        fn instance(vm: &mut crate::vm::Vm, class: &str) -> JValue {
++            let class_desc = vm.intern(class);
++            let name = vm.intern("INSTANCE");
++            let ty = vm.intern(class);
++            vm.static_field_get(crate::vm::FieldRef {
++                name,
++                ty,
++                class_desc,
++            })
++            .unwrap_or_else(|e| panic!("{class} INSTANCE: {e}"))
++        }
++
++        let element = instance(vm, "Lkotlinx/serialization/json/JsonElementSerializer;");
++        let primitive = instance(vm, "Lkotlinx/serialization/json/JsonPrimitiveSerializer;");
++        let boolean = instance(vm, "Lkotlinx/serialization/internal/BooleanSerializer;");
++        assert!(!element.is_null_ref());
++        assert!(!primitive.is_null_ref());
++        assert!(!boolean.is_null_ref());
++
++        let node = alloc_json_node(vm, &JsonVal::Str("one-piece".into())).unwrap();
++        assert_eq!(
++            run_serializer_encode(vm, element, node).unwrap(),
++            JsonVal::Str("one-piece".into())
++        );
++        let again = alloc_json_node(vm, &JsonVal::Bool(false)).unwrap();
++        assert_eq!(
++            run_serializer_encode(vm, primitive, again).unwrap(),
++            JsonVal::Bool(false)
++        );
++        assert_eq!(
++            run_serializer_encode(vm, boolean, JValue::Int(1)).unwrap(),
++            JsonVal::Bool(true)
++        );
++    }
+ }
+diff --git a/src/vm/object.rs b/src/vm/object.rs
+index 046456c..e2a8d43 100644
+--- a/src/vm/object.rs
++++ b/src/vm/object.rs
+@@ -181,6 +181,7 @@ pub enum PreferenceEdit {
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum PrimitiveSerializerKind {
+     String,
++    Boolean,
+     Int,
+     Long,
+     Float,
 diff --git a/src/vm/value.rs b/src/vm/value.rs
 index fc98ad4..9986d17 100644
 --- a/src/vm/value.rs

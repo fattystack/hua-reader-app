@@ -32,6 +32,9 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage {
         ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.map(series) : [])
     }
+    func latest(source: Int, page: Int) async throws -> ExternalSeriesPage {
+        ExternalSeriesPage(has_next: false, mangas: page == 1 ? [series("Fixture Latest")] : [])
+    }
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         if query == "hang" { try await Task.sleep(for: .seconds(3600)) }
         return ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }.map(series) : [])
