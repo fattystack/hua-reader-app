@@ -31,6 +31,8 @@ struct VerticalReader: View {
     @State private var overscroll: CGFloat = 0
     @State private var viewport: CGFloat = 1
     @State private var armed = false
+    /// Stays true from arming until the finger lifts or the pull is gone; keeps the arrow enlarged.
+    @State private var held = false
     @State private var popToken = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -70,6 +72,7 @@ struct VerticalReader: View {
                                 model: chapterEnd,
                                 progress: chapterEnd.next == nil ? 0 : pullProgress,
                                 armed: armed,
+                                held: held,
                                 popToken: popToken,
                                 reduceMotion: reduceMotion
                             )
@@ -133,11 +136,14 @@ struct VerticalReader: View {
                 armed = nowArmed
                 if nowArmed { popToken += 1 }
             }
+            let nowHeld = ChapterPull.isHeld(held, armed: nowArmed, overscroll: next)
+            if nowHeld != held { held = nowHeld }
         }
     }
 
     /// Finger up. Armed loads the next chapter; a short pull lets the scroll view spring back and the ring empties.
     private func releasePull() {
+        held = false
         guard armed, chapterEnd?.next != nil else { return }
         armed = false
         withAnimation(ChapterMotionStyle.animation(reduceMotion: reduceMotion)) {
