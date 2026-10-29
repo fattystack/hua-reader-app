@@ -44,7 +44,7 @@ enum UITestSeed {
         try? FileManager.default.removeItem(at: LibraryFiles.root())
         // Streamed chapters cache their pages; a run must start without the last run's.
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("external"))
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, BrowseSourceMemory.openedKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(RemoteReaderView.modeDefaultsKey("")) {

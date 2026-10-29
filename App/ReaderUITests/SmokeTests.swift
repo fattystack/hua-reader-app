@@ -86,7 +86,7 @@ final class SmokeTests: ReaderUITestCase {
         snap("10-history")
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["Servers"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["On This Device"].waitForExistence(timeout: 5))
         snap("11-browse")
 
         tab("More").tap()

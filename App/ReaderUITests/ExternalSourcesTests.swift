@@ -119,6 +119,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let names = app.searchFields.firstMatch
         names.tap()
         names.typeText("nothing like it")
+        XCTAssertTrue(app.buttons["Search all sources for \"nothing like it\""].waitForExistence(timeout: 5))
         XCTAssertFalse(row.waitForExistence(timeout: 2), "typing filters installed sources by name")
         names.buttons["Clear text"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
