@@ -66,7 +66,7 @@ Claude review is a separate workflow. The one-line change that lets the Cursor b
 
 ## iCloud sync (needs a paid Apple Developer account)
 
-The models are CloudKit-compatible and the container is built with CloudKit only when `CloudSync.isAvailable` is true (`App/Reader/CloudSync.swift`), so the Settings toggle is disabled for now. To turn it on:
+The models are CloudKit-compatible and the container is built with CloudKit only when `CloudSync.isAvailable` is true (`App/Reader/CloudSync.swift`). Settings hides the iCloud row until then. To turn it on:
 
 1. Join the Apple Developer Program and use that team for the **Reader** target.
 2. In **Signing & Capabilities**, add **iCloud**, tick **CloudKit**, and add the container `iCloud.com.fattystack.reader`.

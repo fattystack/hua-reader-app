@@ -4,15 +4,15 @@ import XCTest
 final class OnboardingTests: ReaderUITestCase {
     func testThreeScreensThenGetStarted() {
         launch(.onboarding)
-        XCTAssertTrue(app.staticTexts["Add comics from Files"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Files on this device"].waitForExistence(timeout: 10))
         snap("20-onboarding-1-files")
 
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Folders are coming soon"].waitForExistence(timeout: 5))
-        snap("21-onboarding-2-folders")
+        XCTAssertTrue(app.staticTexts["Komga, Kavita, and extensions"].waitForExistence(timeout: 5))
+        snap("21-onboarding-2-servers")
 
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Servers are coming soon"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tracking and progress"].waitForExistence(timeout: 5))
         snap("22-onboarding-3-servers")
 
         app.buttons["Get started"].tap()

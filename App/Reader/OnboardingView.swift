@@ -14,18 +14,18 @@ struct OnboardingView: View {
     private static let steps = [
         Step(
             icon: "doc.on.doc",
-            title: "Add comics from Files",
-            text: "Import CBZ, ZIP and PDF files, or images, from Files or iCloud Drive. They are copied into your library to read offline."
-        ),
-        Step(
-            icon: "folder",
-            title: "Folders are coming soon",
-            text: "Importing whole folders is planned. For now, pick several files at once to add them together."
+            title: "Files on this device",
+            text: "Import CBZ, ZIP, PDF, and images from Files. They are copied into the library on this device."
         ),
         Step(
             icon: "server.rack",
-            title: "Servers are coming soon",
-            text: "Connecting to a server such as OPDS, Komga or Kavita is planned. Reader doesn't include any sources of its own."
+            title: "Komga, Kavita, and extensions",
+            text: "Connect a Komga or Kavita server. Add extensions with a repository link you provide. Reader does not include a repository."
+        ),
+        Step(
+            icon: "list.clipboard",
+            title: "Tracking and progress",
+            text: "AniList and MyAnimeList record a finished chapter for a series you link. Progress is kept by chapter."
         ),
     ]
 

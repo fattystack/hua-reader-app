@@ -1,6 +1,7 @@
 import Foundation
 
-/// App-wide amber page tint. The reader sheet and the page overlay both use these keys through `@AppStorage`.
+/// App-wide amber page tint. These keys are the defaults. A comic or series can override them;
+/// the page image is given the value that wins.
 public enum NightLight: Sendable {
     public static let enabledKey = "readerNightLight"
     public static let warmthKey = "readerNightLightWarmth"

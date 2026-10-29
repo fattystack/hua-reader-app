@@ -72,7 +72,7 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
         app.buttons["White"].tap()
         snap("25-reader-display-sheet")
-        app.buttons["Black"].tap() // reset the pref so other tests stay black
+        app.buttons["Black"].tap() // this comic only; other comics keep the default background
 
         app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
@@ -96,6 +96,6 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.isSelected)
         app.buttons["Filter"].tap()
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
-        app.switches["Night light"].tap() // leave the default off for later tests
+        app.switches["Night light"].tap() // this comic only; the Settings default stays off
     }
 }

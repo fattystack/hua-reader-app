@@ -25,11 +25,14 @@ struct ReaderView: View {
     @Environment(Trackers.self) private var tracking
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
-    @AppStorage("readerBrightness") private var brightness = 1.0
-    @AppStorage("readerKeepAwake") private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
-    @AppStorage(NightLight.warmthKey) private var nightWarmth = NightLight.defaultWarmth
+    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    /// Display overrides for this comic. Nil fields use the Settings defaults.
+    @State private var settings: ReaderSessionSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var pages: [StoredPage] = []
@@ -41,8 +44,12 @@ struct ReaderView: View {
     @State private var showDisplay = false
     @State private var preloadPixel: CGFloat = 0
     @State private var ready = false
-    @AppStorage("readerSpreads") private var spreads = true
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
+
+    init(comic: ComicRecord) {
+        _comic = Bindable(wrappedValue: comic)
+        _settings = State(initialValue: ReaderSessionSettings.load(from: .standard, scope: comic.id.uuidString))
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -60,7 +67,7 @@ struct ReaderView: View {
                     reader(maxPixel: maxPixel, size: geo.size)
                         .onAppear { preloadPixel = maxPixel; preload() }
                         .ignoresSafeArea()
-                    Color.black.opacity(1 - brightness)
+                    Color.black.opacity(1 - display.brightness)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -81,12 +88,18 @@ struct ReaderView: View {
         }
         .statusBarHidden(!chrome)
         .task { load() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
-        .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
+        .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
                 mode: Binding(get: { comic.mode }, set: { comic.mode = $0; try? modelContext.save() }),
                 modeScope: "this comic",
+                backgroundRaw: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.background, fallback: backgroundRaw),
+                brightness: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.brightness, fallback: brightness),
+                keepAwake: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.keepAwake, fallback: keepAwake),
+                spreads: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.spreads, fallback: spreads),
+                nightLight: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.nightLight, fallback: nightLight),
+                warmth: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.warmth, fallback: warmth),
                 bookmarks: comic.bookmarks,
                 jump: { goTo($0); showDisplay = false }
             )
@@ -114,7 +127,14 @@ struct ReaderView: View {
         }
     }
 
-    private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
+    private var display: ReaderDisplaySettings {
+        settings.display(
+            background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
+            nightLight: nightLight, warmth: warmth
+        )
+    }
+
+    private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
 
     private var missing: some View {
         VStack(spacing: 16) {
@@ -197,6 +217,8 @@ struct ReaderView: View {
                 page: $page,
                 seekToken: seekToken,
                 background: background.color,
+                nightLight: display.nightLight,
+                warmth: display.warmth,
                 onCenterTap: { chrome.toggle() }
             )
         } else {
@@ -206,7 +228,7 @@ struct ReaderView: View {
                 perSlot: perSlot(size),
                 maxPixel: maxPixel,
                 background: background.uiColor,
-                nightLightOpacity: NightLight.opacity(enabled: nightLight, warmth: nightWarmth),
+                nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
                 page: $page,
                 onCenterTap: { chrome.toggle() }
@@ -238,7 +260,7 @@ struct ReaderView: View {
         }
     }
 
-    private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: spreads, size: size) }
+    private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: display.spreads, size: size) }
 
     private func turn(visualDelta: Int, perSlot: Int) {
         let slots = PageSlots(count: pages.count, perSlot: perSlot)
