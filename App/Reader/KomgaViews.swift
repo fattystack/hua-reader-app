@@ -201,7 +201,10 @@ private struct KomgaBooksView: View {
     private var saved: SavedSeries? { savedSeries.first { $0.serverID == route.server.source.id && $0.seriesID == route.series.id } }
 
     private var komgaChapterLinks: [ReaderChapterLink] {
-        books.map { book in
+        let oldestFirst = SeriesChapterOrder.readingOrder(
+            books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst
+        )
+        return oldestFirst.map { book in
             let local = seriesComics[DownloadItem.stem(of: book.title)]
             return ReaderChapterLink(
                 id: book.id, title: book.title, pageCount: book.media.pagesCount, dateText: nil,
@@ -489,6 +492,8 @@ struct RemoteReaderView: View {
     var arriving: Bool = false
     var arrivalMotion: ChapterMotion = .forward
     @State private var edge: ChapterEdge?
+    @State private var notedFinish = false
+    @State private var chapterCache = ChapterLinkCache()
     @State private var chapterPresented = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -634,7 +639,16 @@ struct RemoteReaderView: View {
         .task { await open() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
         .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            // A chapter swap replaces this view before the delayed progress push runs.
+            // Skipping ahead already queued the completed page, so don't also push the page we left.
+            syncTask?.cancel()
+            syncTask = nil
+            if !notedFinish || page >= count - 1 {
+                Task { await push() }
+            }
+        }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
                 mode: Binding(get: { mode }, set: { pick in
@@ -659,7 +673,10 @@ struct RemoteReaderView: View {
             guard edge == nil else { return }
             scheduleSync()
             visit(new)
-            if new == urls.count - 1 { finished() }
+            if new == urls.count - 1 {
+                notedFinish = true
+                finished()
+            }
         }
         .onChange(of: edge) { _, new in
             if new == .next { noteFinished() }
@@ -733,12 +750,14 @@ struct RemoteReaderView: View {
         return [ReaderChapterLink(id: chapterID, title: title ?? "", pageCount: count, dateText: nil, downloaded: false, coverURL: nil)]
     }
 
+    private var sequence: ChapterLinkSequence { chapterCache.sequence(for: chapterLinks) }
+
     private var transitionModel: ChapterTransitionModel {
-        ChapterCatalog.model(currentTitle: title ?? "", links: chapterLinks, currentID: chapterID, tracked: recordsRead)
+        ChapterCatalog.model(currentTitle: title ?? "", sequence: sequence, currentID: chapterID, tracked: recordsRead)
     }
 
-    private var previousChapter: ReaderChapterLink? { ChapterCatalog.previous(of: chapterID, in: chapterLinks) }
-    private var nextChapter: ReaderChapterLink? { ChapterCatalog.next(of: chapterID, in: chapterLinks) }
+    private var previousChapter: ReaderChapterLink? { sequence.previous(of: chapterID) }
+    private var nextChapter: ReaderChapterLink? { sequence.next(of: chapterID) }
 
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
@@ -749,7 +768,7 @@ struct RemoteReaderView: View {
                 }
                 if let title {
                     let heading = ChapterSubtitle.make(title: title, seriesName: series)
-                    let subtitle = ChapterCatalog.subtitle(currentTitle: title, links: chapterLinks, currentID: chapterID, edge: edge)
+                    let subtitle = ChapterCatalog.subtitle(currentTitle: title, sequence: sequence, currentID: chapterID, edge: edge)
                         ?? heading.subtitle
                     VStack(spacing: 1) {
                         Text(heading.title).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -846,7 +865,8 @@ struct RemoteReaderView: View {
 
     /// Same finish as landing on the last page: server progress, the series' chapter, and tracker sync.
     private func noteFinished() {
-        guard recordsRead, Privacy.recordsProgress, count > 0 else { return }
+        guard recordsRead, Privacy.recordsProgress, count > 0, !notedFinish else { return }
+        notedFinish = true
         let last = count - 1
         visit(last)
         finished()

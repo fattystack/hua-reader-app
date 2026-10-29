@@ -395,7 +395,10 @@ private struct KavitaSeriesScreen: View {
     }
 
     private var kavitaChapterLinks: [ReaderChapterLink] {
-        entries.compactMap { entry in
+        let oldestFirst = SeriesChapterOrder.readingOrder(
+            entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst
+        )
+        return oldestFirst.compactMap { entry in
             guard let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return nil }
             let stem = DownloadItem.stem(of: entry.title)
             let local = comics.first { $0.title == stem || $0.title == entry.title }

@@ -48,6 +48,8 @@ struct ReaderView: View {
     @State private var edge: ChapterEdge?
     @State private var chapterPresented = true
     @State private var chapterMotion = ChapterMotion.forward
+    @State private var notedFinish = false
+    @State private var chapterCache = ChapterLinkCache()
     @Query private var library: [ComicRecord]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
@@ -72,7 +74,7 @@ struct ReaderView: View {
             siblings = [current]
         }
         let sorted = naturalSort(siblings) { $0.title }
-        return ChapterCatalog.ordered(sorted.map { item in
+        return sorted.map { item in
             ReaderChapterLink(
                 id: item.id.uuidString,
                 title: item.title,
@@ -81,11 +83,13 @@ struct ReaderView: View {
                 downloaded: true,
                 coverURL: LibraryFiles.pageURL(id: item.id, file: item.coverFileName)
             )
-        })
+        }
     }
 
+    private var sequence: ChapterLinkSequence { chapterCache.sequence(for: chapterLinks) }
+
     private var transitionModel: ChapterTransitionModel {
-        ChapterCatalog.model(currentTitle: current.title, links: chapterLinks, currentID: current.id.uuidString, tracked: true)
+        ChapterCatalog.model(currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, tracked: true)
     }
 
     var body: some View {
@@ -153,7 +157,10 @@ struct ReaderView: View {
                 current.lastPage = clamped
                 current.lastReadAt = .now
                 try? modelContext.save()
-                if clamped == pages.count - 1 { recordChapterFinished() }
+                if clamped == pages.count - 1 {
+                    notedFinish = true
+                    recordChapterFinished()
+                }
             }
             preload()
         }
@@ -196,12 +203,8 @@ struct ReaderView: View {
         ReaderPagePill(page: page, count: pages.count, incognito: incognito, title: edge == nil ? nil : "Chapter end")
     }
 
-    private var previousChapter: ReaderChapterLink? {
-        ChapterCatalog.previous(of: current.id.uuidString, in: chapterLinks)
-    }
-    private var nextChapter: ReaderChapterLink? {
-        ChapterCatalog.next(of: current.id.uuidString, in: chapterLinks)
-    }
+    private var previousChapter: ReaderChapterLink? { sequence.previous(of: current.id.uuidString) }
+    private var nextChapter: ReaderChapterLink? { sequence.next(of: current.id.uuidString) }
 
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
@@ -212,7 +215,7 @@ struct ReaderView: View {
                 }
                 let heading = ChapterSubtitle.make(title: current.title, seriesName: current.seriesName)
                 let subtitle = ChapterCatalog.subtitle(
-                    currentTitle: current.title, links: chapterLinks, currentID: current.id.uuidString, edge: edge
+                    currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
                 ) ?? heading.subtitle
                 VStack(spacing: 1) {
                     Label {
@@ -397,6 +400,7 @@ struct ReaderView: View {
                 return
             }
             failed = false
+            notedFinish = false
             pages = manifest.pages
             let clamped = min(max(0, comic.lastPage), manifest.pages.count - 1)
             page = clamped
@@ -439,7 +443,8 @@ struct ReaderView: View {
 
     /// Last page, or leaving the chapter forward: the chapter is read and tracking gets the same finish it does today.
     private func markFinished() {
-        guard Privacy.recordsProgress, !pages.isEmpty else { return }
+        guard Privacy.recordsProgress, !pages.isEmpty, !notedFinish else { return }
+        notedFinish = true
         let comic = current
         let last = pages.count - 1
         comic.lastPage = last

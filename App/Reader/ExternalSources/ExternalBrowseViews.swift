@@ -477,7 +477,10 @@ struct ExternalSeriesView: View {
 
     private var externalChapterLinks: [ReaderChapterLink] {
         let library = seriesComics
-        return chapters.map { chapter in
+        let oldestFirst = SeriesChapterOrder.readingOrder(
+            chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst
+        )
+        return oldestFirst.map { chapter in
             let local = library[DownloadItem.stem(of: chapter.name)]
             return ReaderChapterLink(
                 id: chapter.url, title: chapter.name, pageCount: local?.pageCount ?? 0,

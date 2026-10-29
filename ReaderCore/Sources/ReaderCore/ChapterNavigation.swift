@@ -13,21 +13,19 @@ public struct ReaderChapter: Hashable, Sendable, Identifiable {
 
 /// Which chapter comes before or after the one on screen.
 public enum ChapterNavigation {
-    /// Reading order. When every item has no chapter or volume number, the list is returned unchanged
-    /// (the caller already chose an order). Numbered items sort by number, volumes before chapters,
-    /// and titles with no number stay at the end in their original order.
+    /// Oldest-first reading order. The caller passes chapters already oldest-first (see `SeriesChapterOrder`).
+    /// Numbers are parsed once. The list is sorted by those numbers only when every title has one, volumes before
+    /// chapters. A prologue or oneshot stays where the caller put it.
     public static func readingOrder(_ chapters: [ReaderChapter]) -> [ReaderChapter] {
-        let keyed = chapters.filter { SeriesMigration.chapterKey($0.title) != nil }
-        guard !keyed.isEmpty else { return chapters }
-        let sorted = keyed.enumerated().sorted { lhs, rhs in
-            let left = SeriesMigration.chapterKey(lhs.element.title)!
-            let right = SeriesMigration.chapterKey(rhs.element.title)!
+        let keys = chapters.map { SeriesMigration.chapterKey($0.title) }
+        guard keys.allSatisfy({ $0 != nil }) else { return chapters }
+        return chapters.enumerated().sorted { lhs, rhs in
+            let left = keys[lhs.offset]!
+            let right = keys[rhs.offset]!
             if left.unit != right.unit { return left.unit == .volume }
             if left.number != right.number { return left.number < right.number }
             return lhs.offset < rhs.offset
         }.map(\.element)
-        let unkeyed = chapters.filter { SeriesMigration.chapterKey($0.title) == nil }
-        return sorted + unkeyed
     }
 
     /// The chapter before `id` in `chapters`, which is already in reading order. Nil at the start or when `id` is absent.

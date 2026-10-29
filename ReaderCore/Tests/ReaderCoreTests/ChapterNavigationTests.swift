@@ -37,15 +37,30 @@ import Testing
         #expect(ChapterNavigation.previous(of: "b", in: ordered)?.id == "a")
     }
 
-    @Test func volumesSortBeforeChaptersAndUnnumberedStayLast() {
+    @Test func volumesSortBeforeChaptersWhenEveryTitleHasANumber() {
         let list = chapters([
             ("v2", "Volume 2"),
-            ("extra", "Omake"),
             ("c2", "Chapter 2"),
             ("v10", "Vol. 10"),
             ("v1", "Vol. 1"),
         ])
-        #expect(ChapterNavigation.readingOrder(list).map(\.id) == ["v1", "v2", "v10", "c2", "extra"])
+        #expect(ChapterNavigation.readingOrder(list).map(\.id) == ["v1", "v2", "v10", "c2"])
+    }
+
+    @Test func unnumberedChaptersStayWhereTheCallerPutThem() {
+        let list = chapters([("p", "Prologue"), ("c1", "Chapter 1"), ("c2", "Chapter 2")])
+        #expect(ChapterNavigation.readingOrder(list).map(\.id) == ["p", "c1", "c2"])
+        #expect(ChapterNavigation.neighbors(of: "c2", in: list).next == nil)
+        #expect(ChapterNavigation.neighbors(of: "c1", in: list).previous?.id == "p")
+    }
+
+    @Test func newestFirstWithoutNumbersReadsOldestFirstAfterReversing() {
+        let stored = chapters([("two", "Part Two"), ("one", "Part One")])
+        let oldest = SeriesChapterOrder.readingOrder(stored, storedNewestFirst: true)
+        #expect(ChapterNavigation.readingOrder(oldest).map(\.id) == ["one", "two"])
+        let neighbors = ChapterNavigation.neighbors(of: "one", in: oldest)
+        #expect(neighbors.previous == nil)
+        #expect(neighbors.next?.id == "two")
     }
 
     @Test func listWithoutNumbersKeepsCallerOrder() {

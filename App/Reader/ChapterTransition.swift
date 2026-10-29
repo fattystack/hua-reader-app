@@ -39,28 +39,56 @@ struct ReaderChapterLink: Identifiable, Equatable {
     var coverURL: URL?
 }
 
+/// Oldest-first chapters with an id index, built once per series rather than on every page turn.
+struct ChapterLinkSequence: Equatable {
+    var ordered: [ReaderChapterLink]
+    private var index: [String: Int]
+
+    init(_ links: [ReaderChapterLink]) {
+        var byID: [String: ReaderChapterLink] = [:]
+        byID.reserveCapacity(links.count)
+        for link in links where byID[link.id] == nil { byID[link.id] = link }
+        var seen = Set<String>()
+        ordered = ChapterNavigation.readingOrder(links.map { ReaderChapter(id: $0.id, title: $0.title) }).compactMap { ref in
+            guard seen.insert(ref.id).inserted else { return nil }
+            return byID[ref.id]
+        }
+        index = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1.id, $0) })
+    }
+
+    func previous(of id: String) -> ReaderChapterLink? {
+        guard let place = index[id], place > 0 else { return nil }
+        return ordered[place - 1]
+    }
+
+    func next(of id: String) -> ReaderChapterLink? {
+        guard let place = index[id], place + 1 < ordered.count else { return nil }
+        return ordered[place + 1]
+    }
+}
+
+/// Holds one sequence until the chapter list itself changes.
+@MainActor
+final class ChapterLinkCache {
+    private var signature: [String] = []
+    private var stored = ChapterLinkSequence([])
+
+    func sequence(for links: [ReaderChapterLink]) -> ChapterLinkSequence {
+        let next = links.map {
+            "\($0.id)\u{1}\($0.title)\u{1}\($0.pageCount)\u{1}\($0.downloaded)\u{1}\($0.dateText ?? "")\u{1}\($0.coverURL?.absoluteString ?? "")"
+        }
+        if next != signature {
+            signature = next
+            stored = ChapterLinkSequence(links)
+        }
+        return stored
+    }
+}
+
 enum ChapterCatalog {
-    static func ordered(_ links: [ReaderChapterLink]) -> [ReaderChapterLink] {
-        let refs = links.map { ReaderChapter(id: $0.id, title: $0.title) }
-        let order = ChapterNavigation.readingOrder(refs).map(\.id)
-        return order.compactMap { id in links.first { $0.id == id } }
-    }
-
-    static func previous(of id: String, in links: [ReaderChapterLink]) -> ReaderChapterLink? {
-        let ordered = ordered(links)
-        return ChapterNavigation.previous(of: id, in: ordered.map { ReaderChapter(id: $0.id, title: $0.title) })
-            .flatMap { ref in ordered.first { $0.id == ref.id } }
-    }
-
-    static func next(of id: String, in links: [ReaderChapterLink]) -> ReaderChapterLink? {
-        let ordered = ordered(links)
-        return ChapterNavigation.next(of: id, in: ordered.map { ReaderChapter(id: $0.id, title: $0.title) })
-            .flatMap { ref in ordered.first { $0.id == ref.id } }
-    }
-
-    static func model(currentTitle: String, links: [ReaderChapterLink], currentID: String, tracked: Bool) -> ChapterTransitionModel {
-        let next = next(of: currentID, in: links)
-        let previous = previous(of: currentID, in: links)
+    static func model(currentTitle: String, sequence: ChapterLinkSequence, currentID: String, tracked: Bool) -> ChapterTransitionModel {
+        let next = sequence.next(of: currentID)
+        let previous = sequence.previous(of: currentID)
         return ChapterTransitionModel(
             finishedTitle: ChapterNavigation.displayTitle(currentTitle),
             tracked: tracked && Privacy.recordsProgress,
@@ -70,16 +98,16 @@ enum ChapterCatalog {
         )
     }
 
-    static func subtitle(currentTitle: String, links: [ReaderChapterLink], currentID: String, edge: ChapterEdge?) -> String? {
+    static func subtitle(currentTitle: String, sequence: ChapterLinkSequence, currentID: String, edge: ChapterEdge?) -> String? {
         let current = ChapterNavigation.barLabel(currentTitle)
         switch edge {
         case .next:
-            if let next = next(of: currentID, in: links) {
+            if let next = sequence.next(of: currentID) {
                 return "\(current) → \(ChapterNavigation.barLabel(next.title))"
             }
             return "\(current) · caught up"
         case .previous:
-            if let previous = previous(of: currentID, in: links) {
+            if let previous = sequence.previous(of: currentID) {
                 return "\(ChapterNavigation.barLabel(previous.title)) → \(current)"
             }
             return current
@@ -349,10 +377,16 @@ struct VerticalChapterEnd: View {
     var popToken: Int
     var reduceMotion: Bool
 
+    /// The pull gesture is `onScrollPhaseChange`, which is iOS 18. Below that the ring would fill and never advance.
+    private var canPull: Bool {
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             ChapterTransitionCards(edge: .next, model: model, hint: nil)
-            if model.next != nil {
+            if model.next != nil, canPull {
                 ring
                 pullLabel
                 if let next = model.next {
