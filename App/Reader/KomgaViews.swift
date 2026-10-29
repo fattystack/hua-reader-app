@@ -202,69 +202,54 @@ private struct KomgaBooksView: View {
         Dictionary(comics.filter { $0.seriesName == route.series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The book in progress, else the first unread one.
-    private var resumeBook: KomgaBook? {
-        books.last { $0.readProgress.map { !$0.completed } ?? false } ?? books.first { $0.readProgress == nil }
+    private var resumeTarget: SeriesResumeTarget? {
+        SeriesResume.target(
+            in: books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst,
+            readAgain: SeriesDetailCapabilities.komga.readAgainWhenFinished
+        )
     }
 
     var body: some View {
         let server = route.server
-        let shown = newestFirst ? Array(books.reversed()) : books
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                hero
-                actionRow
-                SeriesAboutSection(info: about)
-                HStack {
-                    Text("\(books.count) \(books.count == 1 ? "Chapter" : "Chapters")")
-                        .font(.title3.bold())
-                    Spacer()
-                    Button { newestFirst.toggle() } label: {
-                        Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Sort chapters")
-                    .accessibilityValue(newestFirst ? "Newest first" : "Oldest first")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 20)
-                ForEach(shown) { book in
-                    HStack(spacing: 0) {
-                        Button { reading = book } label: {
-                            ChapterRow(book: book)
-                        }
-                        .buttonStyle(.plain)
-                        downloadButton(book)
-                    }
-                    Divider().padding(.leading, 16)
-                }
-                moreLikeThis
-            }
-            .padding(.bottom, 96)
-        }
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 360).ignoresSafeArea()
-        }
-        .overlay {
-            if !loaded { ProgressView() } else if books.isEmpty && errorMessage == nil {
-                ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if let book = resumeBook {
-                Button { reading = book } label: {
-                    Label(book.readProgress == nil ? "Start" : "Resume", systemImage: "book.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 22)
-                        .frame(minHeight: 50)
-                        .foregroundStyle(.white)
-                        .background(Color.accentColor, in: Capsule())
-                        .shadow(color: Color.accentColor.opacity(0.4), radius: 12, y: 6)
-                }
-                .padding(.bottom, 12)
-                .accessibilityLabel("\(book.readProgress == nil ? "Start" : "Resume") \(book.title)")
-            }
-        }
+        let shown = SeriesChapterOrder.displayed(
+            books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst, showNewestFirst: newestFirst
+        )
+        let resumeBook = resumeTarget.flatMap { target in books.first { $0.id == target.id } }
+        SeriesDetailView(
+            title: series.title,
+            author: series.authorText,
+            meta: [series.statusText, route.server.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            about: about,
+            chapters: shown.map { book in
+                SeriesChapterItem(
+                    id: book.id,
+                    label: AnyView(ChapterRow(book: book)),
+                    trailing: AnyView(downloadButton(book)),
+                    open: { reading = book }
+                )
+            },
+            heading: SeriesDetailCopy.heading(count: books.count),
+            showsChapters: true,
+            sort: SeriesDetailCapabilities.komga.sort
+                ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
+            resume: resumeBook.map { book in
+                let label = (resumeTarget?.title(.komga)) ?? "Resume"
+                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { reading = book }
+            },
+            library: SeriesLibraryControl(
+                inLibrary: saved?.inLibrary == true,
+                hint: SeriesDetailCopy.libraryHint(inLibrary: saved?.inLibrary == true),
+                haptics: false,
+                action: toggleSaved,
+                longPress: SeriesDetailCapabilities.komga.libraryLongPress ? toggleSaved : nil
+            ),
+            share: SeriesShareControl(title: route.series.title, url: route.server.api.seriesPage(route.series.id)),
+            tracking: SeriesTrackingControl(linked: trackingController.isLinked(series: route.series.title)) { tracking = true },
+            isLoading: !loaded,
+            isEmpty: loaded && books.isEmpty && errorMessage == nil,
+            cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
+            footer: AnyView(moreLikeThis)
+        )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -332,55 +317,22 @@ private struct KomgaBooksView: View {
         try? modelContext.save()
     }
 
-    @ViewBuilder
     private func downloadButton(_ book: KomgaBook) -> some View {
         let stem = DownloadItem.stem(of: book.title)
         let url = route.server.api.file(book: book.id)
         let item = url.flatMap { downloads.item($0) }
         let library = seriesComics
-        switch DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys)) {
-        case .notDownloaded:
-            Button {
+        let status = DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys))
+        return SeriesDownloadButton(
+            title: book.title,
+            offer: SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.komga.downloads, canFetch: true, status: status),
+            download: {
                 downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
                               importer: importer, context: modelContext)
-            } label: {
-                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Download \(book.title)")
-        case .inProgress:
-            ProgressView().frame(width: 44, height: 44)
-                .accessibilityLabel("Downloading \(book.title)")
-        case .downloaded:
-            Button { openComic = library[stem]?.id } label: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
-            }
-            .disabled(library[stem] == nil)
-            .accessibilityLabel("Downloaded \(book.title)")
-            .accessibilityHint("Opens the downloaded copy")
-        }
-    }
-
-    private var hero: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            OPDSThumbnail(url: route.server.api.seriesThumbnail(route.series.id), source: route.server.source)
-                .frame(width: 112, height: 168)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(series.title).font(.title2.bold())
-                if let author = series.authorText {
-                    Text(author).font(.body).foregroundStyle(.secondary)
-                }
-                Text([series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+            },
+            open: { openComic = library[stem]?.id },
+            canOpen: library[stem] != nil
+        )
     }
 
     /// Chapters that are neither downloaded nor downloading.
@@ -390,48 +342,6 @@ private struct KomgaBooksView: View {
             let item = route.server.api.file(book: $0.id).flatMap { downloads.item($0) }
             return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: $0.title), library: library) == .notDownloaded
         }
-    }
-
-    private var actionRow: some View {
-        let inLibrary = saved?.inLibrary == true
-        return HStack(spacing: 0) {
-            actionButton(inLibrary ? "In Library" : "Add to Library", inLibrary ? "heart.fill" : "heart", highlighted: inLibrary) {
-                toggleSaved()
-            }
-            .accessibilityLabel(inLibrary ? "In Library" : "Add to Library")
-            .accessibilityHint(inLibrary ? "Removes the series from your Library" : "Saves the series without downloading it")
-            // shortcut: follow-per-series for Chapter Alerts doesn't exist (all server series are followed).
-            Group {
-                if let url = route.server.api.seriesPage(route.series.id) {
-                    ShareLink(item: url, subject: Text(route.series.title)) { actionLabel("Share", "square.and.arrow.up") }
-                } else {
-                    ShareLink(item: route.series.title) { actionLabel("Share", "square.and.arrow.up") }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Share \(route.series.title)")
-            actionButton("Tracking", "chart.line.uptrend.xyaxis", highlighted: trackingController.isLinked(series: route.series.title)) {
-                tracking = true
-            }
-            .accessibilityLabel("Tracking")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    private func actionButton(_ title: String, _ symbol: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(title, symbol, highlighted: highlighted) }
-            .frame(maxWidth: .infinity)
-    }
-
-    private func actionLabel(_ title: String, _ symbol: String, highlighted: Bool = false) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).font(.title3).frame(height: 28)
-            Text(title).font(.caption.weight(.medium))
-        }
-        .foregroundStyle(highlighted ? Color.accentColor : .secondary)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .contentShape(Rectangle())
     }
 
     private var series: KomgaSeries { fetched ?? route.series }
@@ -525,8 +435,9 @@ private struct ChapterRow: View {
 }
 
 /// Streams the pages of a server book or source chapter into the caches folder, opens at `start` and reports page turns through `save`.
-/// Reads like the library reader: a tap in the middle shows the controls, the reading mode (comics, manga or webtoon) is
-/// remembered per series under `modeKey`, and the display settings are the shared ones.
+/// Reads like the library reader: the same tap zones turn the page or open the menu, and the bars start hidden.
+/// Reading mode and display settings picked here are kept for the series under `modeKey`, or for this opening when there is no key.
+/// Otherwise the Settings defaults apply.
 struct RemoteReaderView: View {
     /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
     let cache: String?
@@ -548,17 +459,23 @@ struct RemoteReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
-    @AppStorage("readerBrightness") private var brightness = 1.0
-    @AppStorage("readerKeepAwake") private var keepAwake = true
-    @AppStorage("readerSpreads") private var spreads = true
+    @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
+    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    /// Display overrides for this series. Nil fields use the Settings defaults. Unsaved when `modeKey` is nil.
+    @State private var settings: ReaderSessionSettings
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
     @State private var urls: [URL] = []
     /// Pages that are in the cache, and the sizes of those whose header was readable.
     @State private var have: Set<Int> = []
     @State private var sizes: [Int: PixelSize] = [:]
     @State private var mode = ReadingMode.ltr
-    /// Starts shown: the close button is the only way out of the cover.
-    @State private var chrome = true
+    /// Hidden when the chapter opens. A center tap shows the bars. The loading cover keeps its own close button.
+    @State private var chrome = false
     @State private var showDisplay = false
     @State private var seekToken = 0
     @State private var page = 0
@@ -586,6 +503,7 @@ struct RemoteReaderView: View {
         self.title = title
         self.series = series
         self.modeKey = modeKey
+        _settings = State(initialValue: modeKey.map { ReaderSessionSettings.load(from: .standard, scope: $0) } ?? ReaderSessionSettings())
     }
 
     /// A server book: `pageURL` gives the 0-based page's address, fetched with the server's credentials.
@@ -612,14 +530,18 @@ struct RemoteReaderView: View {
                         .accessibilityLabel("Opening book")
                 } else {
                     reader(size: geo.size).ignoresSafeArea()
-                    Color.black.opacity(1 - brightness)
+                    Color.black.opacity(1 - display.brightness)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     if chrome {
-                        chromeOverlay(perSlot: readerPerSlot(spreads: spreads, size: geo.size)).transition(.opacity)
+                        chromeOverlay(perSlot: readerPerSlot(spreads: display.spreads, size: geo.size)).transition(.opacity)
                     } else {
                         ReaderPagePill(page: page, count: count)
+                    }
+                    if !tapHintSeen {
+                        ReaderTapZoneHint(mode: mode) { tapHintSeen = true }
+                            .transition(.opacity)
                     }
                 }
                 if let downloadError {
@@ -653,16 +575,30 @@ struct RemoteReaderView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: chrome)
+            .animation(.easeInOut(duration: 0.2), value: tapHintSeen)
         }
         .statusBarHidden(!chrome)
         .task { await open() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
-        .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
+        .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $showDisplay) {
-            ReaderSettingsSheet()
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            ReaderSettingsSheet(
+                mode: Binding(get: { mode }, set: { pick in
+                    mode = pick
+                    // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
+                    if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
+                }),
+                modeScope: modeKey == nil ? nil : "this series",
+                backgroundRaw: readerOverrideBinding($settings, scope: modeKey, keyPath: \.background, fallback: backgroundRaw),
+                brightness: readerOverrideBinding($settings, scope: modeKey, keyPath: \.brightness, fallback: brightness),
+                keepAwake: readerOverrideBinding($settings, scope: modeKey, keyPath: \.keepAwake, fallback: keepAwake),
+                spreads: readerOverrideBinding($settings, scope: modeKey, keyPath: \.spreads, fallback: spreads),
+                nightLight: readerOverrideBinding($settings, scope: modeKey, keyPath: \.nightLight, fallback: nightLight),
+                warmth: readerOverrideBinding($settings, scope: modeKey, keyPath: \.warmth, fallback: warmth)
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
@@ -678,7 +614,14 @@ struct RemoteReaderView: View {
         }
     }
 
-    private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
+    private var display: ReaderDisplaySettings {
+        settings.display(
+            background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
+            nightLight: nightLight, warmth: warmth
+        )
+    }
+
+    private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
 
     @ViewBuilder
     private func reader(size: CGSize) -> some View {
@@ -686,13 +629,17 @@ struct RemoteReaderView: View {
             VerticalReader(
                 pages: (0..<count).map { StoredPage(file: "", width: sizes[$0]?.width ?? 0, height: sizes[$0]?.height ?? 0) },
                 urls: urls.indices.map { have.contains($0) ? urls[$0] : nil },
-                page: $page, seekToken: seekToken, background: background.color, onCenterTap: { chrome.toggle() }
+                page: $page, seekToken: seekToken, background: background.color,
+                nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() }
             )
         } else {
             PagedReader(
-                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: spreads, size: size),
+                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: display.spreads, size: size),
                 maxPixel: min(8192, max(size.width, size.height) * displayScale * 4),
-                background: background.uiColor, page: $page, onCenterTap: { chrome.toggle() }
+                background: background.uiColor,
+                nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
+                nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
+                page: $page, onCenterTap: { chrome.toggle() }
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Page \(page + 1) of \(urls.count)")
@@ -721,14 +668,9 @@ struct RemoteReaderView: View {
                 }
             }
             Spacer()
-            if count > 1 {
-                ReaderPageSlider(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo)
+            ReaderBottomBar(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo) {
+                showDisplay = true
             }
-            // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
-            ReaderModeBar(mode: Binding(get: { mode }, set: { pick in
-                mode = pick
-                if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
-            })) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

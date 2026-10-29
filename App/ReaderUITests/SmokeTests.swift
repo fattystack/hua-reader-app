@@ -55,14 +55,18 @@ final class SmokeTests: ReaderUITestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         snap("06-reader-webtoon")
 
-        // Tapping a webtoon page shows the reader controls, where the reading mode is chosen.
+        // A center tap is the menu zone and shows the reader controls. Reading mode lives in the settings sheet.
         first.tap()
+        let settings = app.buttons["Reader settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
         let manga = app.buttons["Right to Left, Manga"]
         XCTAssertTrue(manga.waitForExistence(timeout: 5))
         snap("07-reader-settings")
         manga.tap()
-        XCTAssertTrue(app.buttons["Right to Left, Manga"].isSelected)
+        XCTAssertTrue(manga.isSelected)
         snap("08-reader-mode-rtl")
+        app.buttons["Done"].tap()
 
         let back = app.buttons["Back to library"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))

@@ -48,7 +48,7 @@ final class AppearanceTests: ReaderUITestCase {
     private func openSettings() {
         tab("More").tap()
         app.staticTexts["Settings"].tap()
-        XCTAssertTrue(app.staticTexts["Default reading mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Appearance"].waitForExistence(timeout: 5))
     }
 
     private func pick(_ mode: String) {

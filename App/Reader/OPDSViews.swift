@@ -34,21 +34,17 @@ struct OPDSFeedView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
 
+    /// A Kavita series is a feed of chapters. The server root is a list of series, which stays a catalog.
+    private var isKavitaSeries: Bool {
+        location.source.kavita != nil && !entries.isEmpty && entries.allSatisfy { $0.navigation == nil }
+    }
+
     var body: some View {
-        List {
-            ForEach(entries, id: \.self) { entry in
-                row(entry)
-            }
-            if let next {
-                Button("Load more") { Task { await load(next, append: true) } }
-                    .onAppear { Task { await load(next, append: true) } }
-            }
-        }
-        .overlay {
-            if loading && entries.isEmpty {
-                ProgressView()
-            } else if entries.isEmpty && errorMessage == nil {
-                ContentUnavailableView(showingSearch ? "No Results" : "Nothing Here", systemImage: "books.vertical")
+        Group {
+            if isKavitaSeries {
+                KavitaSeriesScreen(location: location, entries: entries, onLoadMore: next.map { url in { Task { await load(url, append: true) } } })
+            } else {
+                catalog
             }
         }
         .navigationTitle(location.title)
@@ -106,6 +102,25 @@ struct OPDSFeedView: View {
             Button("OK") { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    private var catalog: some View {
+        List {
+            ForEach(entries, id: \.self) { entry in
+                row(entry)
+            }
+            if let next {
+                Button("Load more") { Task { await load(next, append: true) } }
+                    .onAppear { Task { await load(next, append: true) } }
+            }
+        }
+        .overlay {
+            if loading && entries.isEmpty {
+                ProgressView()
+            } else if entries.isEmpty && errorMessage == nil {
+                ContentUnavailableView(showingSearch ? "No Results" : "Nothing Here", systemImage: "books.vertical")
+            }
         }
     }
 
@@ -198,6 +213,226 @@ struct OPDSFeedView: View {
     }
 }
 
+/// Kavita series page on the shared layout. A chapter still opens its own page, which is where Read and Download lived.
+private struct KavitaSeriesScreen: View {
+    let location: OPDSLocation
+    let entries: [OPDSEntry]
+    var onLoadMore: (() -> Void)?
+
+    @Environment(DownloadQueue.self) private var downloads
+    @Environment(ImportController.self) private var importer
+    @Environment(Trackers.self) private var trackingController
+    @Environment(\.modelContext) private var modelContext
+    @Query private var comics: [ComicRecord]
+    @Query private var servers: [ServerRecord]
+    @Query private var savedSeries: [SavedSeries]
+    @State private var newestFirst = false
+    @State private var opened: OPDSBook?
+    @State private var opening = false
+    @State private var reading: KavitaReading?
+    @State private var readingEntry: OPDSEntry?
+    @State private var errorMessage: String?
+    @State private var openComic: UUID?
+
+    private var server: ServerRecord? { servers.first { $0.id == location.source.id } }
+
+    private var saved: SavedSeries? {
+        guard let server else { return nil }
+        let seriesID = server.stored(location.url)
+        return savedSeries.first { $0.serverID == server.id && $0.seriesID == seriesID }
+    }
+
+    private var chapters: [TitledSeriesChapter] {
+        let last = saved?.lastReadAt == nil ? nil : saved?.lastChapterTitle
+        return entries.map { TitledSeriesChapter(id: $0.id, title: $0.title, lastReadTitle: last) }
+    }
+
+    private var about: SeriesAboutInfo {
+        let only = entries.count == 1 ? entries[0].summary ?? "" : ""
+        let parsed = SeriesDescription.parse(only, title: location.title)
+        let author = entries.compactMap(\.author).first { !$0.isEmpty }
+        return SeriesAboutInfo(
+            title: location.title, author: author, sourceName: server?.name, summary: parsed.summary,
+            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
+            cover: entries.first?.thumbnail.map { AnyView(OPDSThumbnail(url: $0, source: location.source, fills: true)) }
+        )
+    }
+
+    var body: some View {
+        let shown = SeriesChapterOrder.displayed(
+            entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst, showNewestFirst: newestFirst
+        )
+        let target = SeriesResume.target(
+            in: chapters, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst,
+            readAgain: SeriesDetailCapabilities.kavita.readAgainWhenFinished
+        )
+        let resumeEntry = target.flatMap { target in entries.first { $0.id == target.id } }
+        SeriesDetailView(
+            title: location.title,
+            author: about.author,
+            meta: server?.name,
+            about: about,
+            chapters: shown.map { entry in
+                let state = chapters.first { $0.chapterID == entry.id }?.seriesReadState ?? .unread
+                return SeriesChapterItem(
+                    id: entry.id,
+                    label: AnyView(KavitaChapterLabel(title: entry.title, state: state)),
+                    trailing: AnyView(downloadButton(entry)),
+                    open: { opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url) }
+                )
+            },
+            heading: SeriesDetailCopy.heading(count: entries.count),
+            showsChapters: true,
+            sort: SeriesDetailCapabilities.kavita.sort ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
+            resume: resumeEntry.flatMap { entry in
+                guard entry.stream != nil, location.source.kavita != nil, let target else { return nil }
+                let label = target.title(.streaming)
+                return SeriesResumeControl(
+                    title: label, accessibilityLabel: "\(label) \(entry.title)", busy: opening
+                ) { Task { await read(entry) } }
+            },
+            library: libraryControl,
+            share: nil,
+            tracking: nil,
+            isLoading: false,
+            isEmpty: false,
+            cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
+            footer: AnyView(loadMore)
+        )
+        .navigationDestination(item: $opened) { OPDSBookView(book: $0) }
+        .modifier(ReaderCover(comicID: $openComic))
+        .fullScreenCover(item: $reading) { item in
+            RemoteReaderView(
+                cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 },
+                count: item.stream.count, start: item.start, source: location.source,
+                pageURL: { item.stream.page($0) },
+                save: { try await item.session.save(item.ids, index: $0, count: item.stream.count) },
+                finished: { [tracking = trackingController, title = readingEntry?.title ?? location.title, series = location.title] in
+                    Task { await tracking.recordFinished(title: title, series: series) }
+                },
+                visit: { page in
+                    if let readingEntry { recordVisit(item, entry: readingEntry, page: page) }
+                },
+                title: readingEntry?.title ?? location.title, series: location.title,
+                modeKey: "opds:\(location.source.id):\(location.url.absoluteString)"
+            )
+        }
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+        ) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+        .task(id: entries.count) {
+            guard let saved, entries.count > 0, saved.chapterCount != entries.count else { return }
+            saved.chapterCount = entries.count
+            try? modelContext.save()
+        }
+    }
+
+    private var libraryControl: SeriesLibraryControl? {
+        guard SeriesDetailCapabilities.kavita.library, server != nil else { return nil }
+        let inLibrary = saved?.inLibrary == true
+        return SeriesLibraryControl(
+            inLibrary: inLibrary,
+            hint: SeriesDetailCopy.libraryHint(inLibrary: inLibrary),
+            haptics: false,
+            action: toggleSaved,
+            longPress: SeriesDetailCapabilities.kavita.libraryLongPress ? toggleSaved : nil
+        )
+    }
+
+    @ViewBuilder private var loadMore: some View {
+        if let onLoadMore {
+            Button("Load more", action: onLoadMore)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.top, 8)
+        }
+    }
+
+    private func downloadButton(_ entry: OPDSEntry) -> some View {
+        let stem = DownloadItem.stem(of: entry.title)
+        let acquisition = entry.downloadAcquisition
+        let item = acquisition.flatMap { downloads.item($0.url) }
+        let status = DownloadQueueState.status(of: item, stem: stem, library: Set(comics.map(\.title)))
+        let comic = comics.first { $0.title == stem || $0.title == entry.title }
+        return SeriesDownloadButton(
+            title: entry.title,
+            offer: SeriesDownloadOffer.offer(
+                sourceDownloads: SeriesDetailCapabilities.kavita.downloads, canFetch: acquisition != nil, status: status
+            ),
+            download: {
+                downloads.add([entry], series: location.title, source: location.source, importer: importer, context: modelContext)
+            },
+            open: { openComic = comic?.id },
+            canOpen: comic != nil
+        )
+    }
+
+    private func toggleSaved() {
+        guard let server else { return }
+        let seriesID = server.stored(location.url)
+        if let saved {
+            if saved.inLibrary && saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary.toggle() }
+        } else {
+            let thumb = entries.first?.thumbnail.map(server.stored)
+            let new = SavedSeries(serverID: server.id, seriesID: seriesID, title: location.title, thumbnailURL: thumb)
+            new.inLibrary = true
+            new.chapterCount = entries.count
+            modelContext.insert(new)
+        }
+        try? modelContext.save()
+    }
+
+    private func read(_ entry: OPDSEntry) async {
+        guard let api = location.source.kavita, let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return }
+        opening = true
+        defer { opening = false }
+        do {
+            let session = try await KavitaSession.open(api, source: location.source)
+            let start = max(0, min(try await session.startPage(chapter: ids.chapterId), stream.count - 1))
+            readingEntry = entry
+            reading = KavitaReading(session: session, ids: ids, stream: stream, start: start)
+        } catch {
+            if let reason = LoadFailure.reason(error) { errorMessage = reason }
+        }
+    }
+
+    private func recordVisit(_ item: KavitaReading, entry: OPDSEntry, page: Int) {
+        guard let server else { return }
+        SavedSeries.recordRead(
+            modelContext, server: server.id, series: server.stored(location.url), title: location.title,
+            thumbnail: entry.thumbnail.map(server.stored), chapter: entry.title,
+            number: ChapterProgress.number(of: entry.id, in: entries.map(\.id)), count: entries.count, page: page
+        )
+    }
+}
+
+private struct KavitaChapterLabel: View {
+    let title: String
+    let state: SeriesReadState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(state.label)
+                    .font(.footnote)
+                    .foregroundStyle(state == .inProgress ? Color.accentColor : .secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct SearchIf: ViewModifier {
     var enabled: Bool
     @Binding var text: String
@@ -214,22 +449,30 @@ private struct SearchIf: ViewModifier {
 struct OPDSThumbnail: View {
     let url: URL?
     let source: ServerSource
+    /// The series page supplies its own 112×168 clip. Lists keep the small corner radius.
+    var fills = false
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(.quaternary)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        thumbnail
         // shortcut: full-size thumbnails, no cache; downsample and cache when the lists get long.
         .task {
             guard let url, let data = try? await ServerClient.data(url, source: source) else { return }
             image = UIImage(data: data)
         }
         .accessibilityHidden(true)
+    }
+
+    private var thumbnail: some View {
+        let tile = ZStack {
+            Rectangle().fill(.quaternary)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
+        }
+        return Group {
+            if fills { tile } else { tile.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
+        }
     }
 }
 

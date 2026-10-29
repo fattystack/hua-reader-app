@@ -31,6 +31,11 @@ class ReaderUITestCase: XCTestCase {
         add(attachment)
     }
 
+    /// The menu band is the center third in every reading mode. Tapping it shows the bars.
+    func revealReaderChrome() {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     /// Opens the reader from a comic's detail screen.
     func tapRead() {
         let button = app.buttons["read-button"]
