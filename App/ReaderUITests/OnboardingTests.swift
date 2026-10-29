@@ -8,7 +8,7 @@ final class OnboardingTests: ReaderUITestCase {
         snap("20-onboarding-1-files")
 
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Komga, Kavita, and extensions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Komga and Kavita"].waitForExistence(timeout: 5))
         snap("21-onboarding-2-servers")
 
         app.buttons["Next"].tap()

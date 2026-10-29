@@ -19,8 +19,8 @@ struct OnboardingView: View {
         ),
         Step(
             icon: "server.rack",
-            title: "Komga, Kavita, and extensions",
-            text: "Connect a Komga or Kavita server. Add extensions with a repository link you provide. Reader does not include a repository."
+            title: "Komga and Kavita",
+            text: "Connect a Komga or Kavita server."
         ),
         Step(
             icon: "list.clipboard",
