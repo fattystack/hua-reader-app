@@ -138,6 +138,8 @@ enum ServerClient {
             return data
         } catch let error as ServerError {
             throw error
+        } catch where LoadFailure.isCancellation(error) {
+            throw error // not a network failure: callers tell it from one
         } catch {
             throw ServerError.network(error.localizedDescription)
         }
@@ -155,6 +157,8 @@ enum ServerClient {
             try check(response)
         } catch let error as ServerError {
             throw error
+        } catch where LoadFailure.isCancellation(error) {
+            throw error // not a network failure: callers tell it from one
         } catch {
             throw ServerError.network(error.localizedDescription)
         }
@@ -172,6 +176,8 @@ enum ServerClient {
             return destination
         } catch let error as ServerError {
             throw error
+        } catch where LoadFailure.isCancellation(error) {
+            throw error // not a network failure: callers tell it from one
         } catch {
             throw ServerError.network(error.localizedDescription)
         }

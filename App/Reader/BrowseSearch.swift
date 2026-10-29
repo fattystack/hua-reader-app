@@ -80,7 +80,7 @@ enum BrowseSearch {
 
     private static func search(_ term: String, in source: BrowseSource) async -> SearchGroup<BrowseHit> {
         var group = SearchGroup<BrowseHit>(id: source.id, name: source.name)
-        do { group.items = try await hits(term, in: source) } catch { group.error = error.localizedDescription }
+        do { group.items = try await hits(term, in: source) } catch { group.error = LoadFailure.reason(error) }
         return group
     }
 
