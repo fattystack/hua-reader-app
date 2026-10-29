@@ -287,7 +287,7 @@ struct ExternalSeriesView: View {
     @State private var opening: ExternalChapter?
     @State private var reading: ExternalReading?
     /// The chapter inside the open reader. Separate from `reading` so the cover stays presented.
-    @State private var shown: ExternalReading?
+    @State private var shownReading: ExternalReading?
     @State private var chapterShift: ChapterMotion?
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
@@ -423,8 +423,8 @@ struct ExternalSeriesView: View {
         }
         .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
-        .fullScreenCover(item: $reading, onDismiss: { shown = nil; chapterShift = nil }) { original in
-            let item = shown ?? original
+        .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil }) { original in
+            let item = shownReading ?? original
             RemoteReaderView(
                 cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
                 count: item.pages.count, start: 0,
@@ -499,7 +499,7 @@ struct ExternalSeriesView: View {
         let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
         failure = nil
         chapterShift = motion
-        shown = ExternalReading(chapter: chapter, pages: pages)
+        shownReading = ExternalReading(chapter: chapter, pages: pages)
     }
 
     /// Asks the source for the chapter's pages, then shows the reader; the row spins meanwhile.

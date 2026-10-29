@@ -183,6 +183,9 @@ private struct KomgaBooksView: View {
     /// The chapter on screen. Kept separate from `reading` so changing it does not dismiss the cover.
     @State private var readingChapter: KomgaBook?
     @State private var chapterShift: ChapterMotion?
+    /// The 0-based page the reader last saved per book. `books` keeps the series screen's progress until the next
+    /// reload, so a chapter reopened with ‹ › reads this first. Dropped once `load` brings fresh progress.
+    @State private var lastPage: [String: Int] = [:]
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
@@ -291,9 +294,10 @@ private struct KomgaBooksView: View {
         .fullScreenCover(item: $reading, onDismiss: { reload += 1; readingChapter = nil; chapterShift = nil }) { original in
             let book = readingChapter ?? original
             RemoteReaderView(
-                cache: server.api.cacheKey(book: book.id).map { "komga/" + $0 }, count: book.media.pagesCount, start: book.startIndex, source: server.source,
+                cache: server.api.cacheKey(book: book.id).map { "komga/" + $0 }, count: book.media.pagesCount, start: lastPage[book.id] ?? book.startIndex, source: server.source,
                 pageURL: { [api = server.api, id = book.id] in api.page(book: id, number: $0 + 1) },
                 save: { [api = server.api, id = book.id, count = book.media.pagesCount, source = server.source] index in
+                    lastPage[id] = index
                     guard let url = api.readProgress(book: id) else { return }
                     try await ServerClient.send(
                         url, method: "PATCH",
@@ -428,6 +432,7 @@ private struct KomgaBooksView: View {
             parsed = Self.parse(series)
             let all = try await komgaBooks(route)
             books = all
+            lastPage = [:]
             // A Library row carries no metadata; without the server's answer the stored titles stay as they are.
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
@@ -493,6 +498,8 @@ struct RemoteReaderView: View {
     var arrivalMotion: ChapterMotion = .forward
     @State private var edge: ChapterEdge?
     @State private var notedFinish = false
+    /// A chapter swap is loading. Taps on ‹ › meanwhile would start a second load.
+    @State private var switching = false
     @State private var chapterCache = ChapterLinkCache()
     @State private var chapterPresented = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -585,7 +592,10 @@ struct RemoteReaderView: View {
                         ProgressView().tint(background.foreground).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .accessibilityLabel("Opening book")
                     } else {
-                        reader(size: geo.size).ignoresSafeArea()
+                        // Only the pages slide: the bar buttons stay inside the safe area, off the status bar.
+                        reader(size: geo.size)
+                            .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode == .vertical, rtl: mode == .rtl)
+                            .ignoresSafeArea()
                         Color.black.opacity(1 - display.brightness)
                             .ignoresSafeArea()
                             .allowsHitTesting(false)
@@ -601,7 +611,6 @@ struct RemoteReaderView: View {
                             .transition(.opacity)
                     }
                 }
-                .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode == .vertical, rtl: mode == .rtl)
                 if let downloadError {
                     VStack(spacing: 8) {
                         Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
@@ -849,9 +858,11 @@ struct RemoteReaderView: View {
     }
 
     private func openNeighbor(_ id: String, motion: ChapterMotion) {
-        guard id != chapterID else { return }
+        guard id != chapterID, !switching else { return }
+        switching = true
         let open = onOpenChapter
         Task {
+            defer { switching = false }
             do {
                 try await open(id, motion)
             } catch {

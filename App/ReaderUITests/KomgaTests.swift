@@ -63,4 +63,54 @@ final class KomgaTests: ReaderUITestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Other Volume 1, Page 1 of 3"].exists)
     }
+
+    func testChapterJumpsReopenThePageYouLeft() {
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+
+        tab("Browse").tap()
+        app.buttons["Fixture Komga, komga.test"].tap()
+        app.buttons["Fixture Manga"].tap()
+        let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 10))
+        series.tap()
+
+        // Volume 1 was unread when the series screen loaded, so its list progress is page 1.
+        let first = app.buttons.matching(NSPredicate(format: "label == %@", "Fixture Volume 1, Unread")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        // The series list under the cover has a "Page 2 of 3" row for Volume 2, so ask for the reader's own element.
+        func readerPage(_ number: Int) -> XCUIElement { app.otherElements["Page \(number) of 3"] }
+        let one = readerPage(1)
+        XCTAssertTrue(one.waitForExistence(timeout: 15))
+        one.swipeLeft()
+        XCTAssertTrue(readerPage(2).waitForExistence(timeout: 5))
+
+        // The tapped chevron is the one that ends up disabled: going forward lands on the last chapter, back on the first.
+        func jump(_ button: String) {
+            if !app.buttons[button].exists { revealReaderChrome() }
+            app.buttons[button].tap()
+            // The incoming chapter's bars may start hidden: show them again if its buttons are not there.
+            let deadline = Date().addingTimeInterval(20)
+            var absentSince: Date?
+            while Date() < deadline {
+                let chevron = app.buttons[button]
+                if chevron.exists {
+                    absentSince = nil
+                    if !chevron.isEnabled { return }
+                } else if let since = absentSince {
+                    if Date().timeIntervalSince(since) > 2 { revealReaderChrome(); absentSince = nil }
+                } else {
+                    absentSince = Date()
+                }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            XCTFail("\(button) never reached the other end of the series")
+        }
+        jump("Next chapter")
+        jump("Previous chapter")
+        // Before the fix this reopened on page 1, and the next swipe PATCHed that page over the server's.
+        XCTAssertTrue(readerPage(2).waitForExistence(timeout: 10))
+    }
 }

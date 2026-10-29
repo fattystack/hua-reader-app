@@ -319,7 +319,7 @@ private struct KavitaSeriesScreen: View {
                 },
                 title: readingEntry?.title ?? location.title, series: location.title,
                 modeKey: "opds:\(location.source.id):\(location.url.absoluteString)",
-                chapters: kavitaChapterLinks, chapterID: item.ids.chapterId,
+                chapters: kavitaChapterLinks, chapterID: String(item.ids.chapterId),
                 onOpenChapter: { id, motion in try await openChapter(id, motion: motion) },
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
@@ -403,7 +403,7 @@ private struct KavitaSeriesScreen: View {
             let stem = DownloadItem.stem(of: entry.title)
             let local = comics.first { $0.title == stem || $0.title == entry.title }
             return ReaderChapterLink(
-                id: ids.chapterId, title: entry.title, pageCount: stream.count, dateText: nil,
+                id: String(ids.chapterId), title: entry.title, pageCount: stream.count, dateText: nil,
                 downloaded: local != nil, coverURL: local.flatMap { LibraryFiles.pageURL(id: $0.id, file: $0.coverFileName) }
             )
         }
@@ -427,7 +427,7 @@ private struct KavitaSeriesScreen: View {
     private func openChapter(_ id: String, motion: ChapterMotion) async throws {
         guard let entry = entries.first(where: { entry in
             guard let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return false }
-            return ids.chapterId == id
+            return String(ids.chapterId) == id
         }), let api = location.source.kavita, let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return }
         let session = try await KavitaSession.open(api, source: location.source)
         let start = max(0, min(try await session.startPage(chapter: ids.chapterId), stream.count - 1))
@@ -643,7 +643,7 @@ struct OPDSBookView: View {
                 visit: { page in recordVisit(item, page: page) },
                 title: book.entry.title, series: book.series,
                 modeKey: "opds:\(book.source.id):\(book.feed?.absoluteString ?? book.series)",
-                chapterID: item.ids.chapterId
+                chapterID: String(item.ids.chapterId)
             )
         }
         .alert(

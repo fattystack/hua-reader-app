@@ -412,10 +412,8 @@ struct VerticalChapterEnd: View {
                 .keyframeAnimator(initialValue: 1.0, trigger: popToken) { view, scale in
                     view.scaleEffect(scale)
                 } keyframes: { _ in
-                    if !reduceMotion {
-                        SpringKeyframe(1.1, duration: 0.1, spring: .init(duration: 0.25, bounce: 0.3))
-                        SpringKeyframe(1.0, spring: .init(duration: 0.25, bounce: 0.3))
-                    }
+                    SpringKeyframe(reduceMotion ? 1.0 : 1.1, duration: 0.1, spring: .init(duration: 0.25, bounce: 0.3))
+                    SpringKeyframe(1.0, spring: .init(duration: 0.25, bounce: 0.3))
                 }
             Text("↓")
                 .font(.system(size: 22, weight: .semibold))
