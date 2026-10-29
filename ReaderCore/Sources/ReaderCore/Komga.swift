@@ -169,6 +169,8 @@ public struct KomgaAPI: Hashable, Sendable {
     public func series(library: String, page: Int) -> URL? {
         url("series", ids: [library], ["library_id": library, "page": "\(page)", "size": "50"])
     }
+    /// One series with its metadata, for a Library entry that only stored the id.
+    public func series(id: String) -> URL? { url("series/\(id)", ids: [id]) }
     public func books(series: String, page: Int) -> URL? {
         url("series/\(series)/books", ids: [series], ["page": "\(page)", "size": "100", "sort": "metadata.numberSort,asc"])
     }

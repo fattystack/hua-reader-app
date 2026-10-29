@@ -33,8 +33,12 @@ struct SeriesAboutInfo {
 }
 
 extension Theme {
-    /// Cards are rounder with Liquid Glass.
-    static var cardRadius: CGFloat { if #available(iOS 26, *) { 26 } else { 12 } }
+    /// Cards are rounder with Liquid Glass; classic (pre-26, or `UIDesignRequiresCompatibility`) keeps 12.
+    static var cardRadius: CGFloat {
+        guard #available(iOS 26, *),
+              Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true else { return 12 }
+        return 26
+    }
 }
 
 /// Lays children out left to right and wraps to a new line when a row is full.
@@ -103,17 +107,18 @@ struct SeriesAboutSection: View {
         }
     }
 
-    /// The most genres that fit on one line, then "+N" for the rest.
+    /// The most genres that fit on one line, then "+N" for the rest; opens the About page, which has them all.
     private var genreLine: some View {
         let genres = info.genres
-        return ViewThatFits(in: .horizontal) {
+        return NavigationLink { SeriesAboutView(info: info) } label: { ViewThatFits(in: .horizontal) {
             ForEach(Array((0...genres.count).reversed()), id: \.self) { count in
                 HStack(spacing: 6) {
                     ForEach(genres.prefix(count), id: \.self) { Chip(text: $0) }
                     if count < genres.count { Chip(text: "+\(genres.count - count)") }
                 }
             }
-        }
+        } }
+        .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .accessibilityElement(children: .ignore)
@@ -124,7 +129,7 @@ struct SeriesAboutSection: View {
         let first = Array(shown.prefix(2))
         let more = info.alternativeTitles.count - first.count
         return NavigationLink {
-            AllTitlesView(info: info)
+            SeriesAboutView(info: info)
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -163,21 +168,24 @@ private struct HeightsKey: PreferenceKey {
     }
 }
 
-/// Three lines of the summary, with "More" opening the About page only when the text is cut off.
+/// Three lines of the summary; the text opens the About page, and "More" appears only when the text is cut off.
 private struct SummaryText: View {
     let info: SeriesAboutInfo
     @State private var heights = Heights()
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            Text(info.summary).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
-                // The same text unclamped, only measured.
-                .background(alignment: .top) {
-                    Text(info.summary).fixedSize(horizontal: false, vertical: true).hidden()
-                        .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
-                }
-                .onPreferenceChange(HeightsKey.self) { heights = $0 }
+            NavigationLink { SeriesAboutView(info: info) } label: {
+                Text(info.summary).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
+                    // The same text unclamped, only measured.
+                    .background(alignment: .top) {
+                        Text(info.summary).fixedSize(horizontal: false, vertical: true).hidden()
+                            .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
+                    }
+            }
+            .buttonStyle(.plain)
+            .onPreferenceChange(HeightsKey.self) { heights = $0 }
             if heights.full > heights.clamped + 1 {
                 NavigationLink("More") { SeriesAboutView(info: info) }
                     .font(.subheadline.weight(.semibold))

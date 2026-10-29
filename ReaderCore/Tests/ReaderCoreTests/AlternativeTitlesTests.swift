@@ -34,6 +34,12 @@ import Testing
         #expect(parsed.alternativeTitles == ["Komga One", "B"])
     }
 
+    @Test func storyRightAfterHeadingStaysProse() {
+        let parsed = SeriesDescription.parse("Alternative Titles:\nA, B\nThe hero finds a sword, and every swing makes him stronger.\nMore story.")
+        #expect(parsed.alternativeTitles == ["A", "B"])
+        #expect(parsed.summary == "The hero finds a sword, and every swing makes him stronger.\nMore story.")
+    }
+
     @Test func proseStartingWithAlternativeStays() {
         let text = "Alternative history of a war."
         #expect(SeriesDescription.parse(text).summary == text)
@@ -68,6 +74,9 @@ import Testing
         let result = prefs.split(["템빨", "Overgeared"], sourceLanguage: "ko")
         #expect(result.shown == ["Overgeared"])
         #expect(result.hidden == ["템빨"])
+        // Sources send region codes, and "all" means no original language.
+        #expect(prefs.split(["템빨", "Overgeared"], sourceLanguage: "ko-KR").hidden == ["템빨"])
+        #expect(prefs.split(["템빨", "Overgeared"], sourceLanguage: "all").hidden.isEmpty)
     }
 
     @Test func storedPreferences() {

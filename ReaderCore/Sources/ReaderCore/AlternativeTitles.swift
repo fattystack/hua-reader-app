@@ -28,8 +28,12 @@ public struct SeriesDescription: Equatable, Sendable {
                 found = true
                 inList = true
                 listed.append(String(trimmed[Range(match.range(at: 1), in: trimmed)!]))
+            } else if inList, trimmed.isEmpty || looksLikeProse(trimmed) {
+                // A blank line or a sentence ends the list: a heading can run straight into the story.
+                inList = false
+                kept.append(trimmed)
             } else if inList {
-                if trimmed.isEmpty { inList = false; kept.append("") } else { listed.append(trimmed) }
+                listed.append(trimmed)
             } else {
                 kept.append(trimmed)
             }
@@ -42,6 +46,12 @@ public struct SeriesDescription: Equatable, Sendable {
             .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return SeriesDescription(summary: summary, alternativeTitles: titles)
+    }
+
+    /// A line that ends like a sentence, or runs long with no separator, is story text rather than titles.
+    private static func looksLikeProse(_ line: String) -> Bool {
+        if let last = line.last, ".!?".contains(last) { return true }
+        return line.split(separator: " ").count > 8 && !separators.contains { line.contains($0) }
     }
 
     private static func split(_ line: String) -> [String] {
@@ -100,11 +110,13 @@ public struct TitlePreferences: Equatable, Sendable {
 
     /// `shown` are the titles in the reader's languages, in order; everything else is `hidden`.
     public func split(_ titles: [String], sourceLanguage: String?) -> (shown: [String], hidden: [String]) {
+        // Sources say "pt-BR", "zh-Hans" or "all"; only the language part compares with a tag.
+        let source = sourceLanguage.map { $0.split(separator: "-").first.map { $0.lowercased() } ?? "" }.flatMap { $0 == "all" || $0.isEmpty ? nil : $0 }
         var shown: [String] = []
         var hidden: [String] = []
         for title in titles {
             let tag = TitleLanguage.tag(title)
-            if languages.contains(tag) && !(hideOriginalLanguage && tag == sourceLanguage) { shown.append(title) } else { hidden.append(title) }
+            if languages.contains(tag) && !(hideOriginalLanguage && tag == source) { shown.append(title) } else { hidden.append(title) }
         }
         return (shown, hidden)
     }

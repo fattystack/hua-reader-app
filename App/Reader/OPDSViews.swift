@@ -252,6 +252,8 @@ struct OPDSBookView: View {
     @State private var opening = false
     @State private var reading: KavitaReading?
     @State private var errorMessage: String?
+    /// The summary and titles parsed out of the entry's description, once when the page appears.
+    @State private var parsed: SeriesDescription?
 
     private var acquisition: OPDSAcquisition? { book.entry.downloadAcquisition }
 
@@ -272,11 +274,15 @@ struct OPDSBookView: View {
     }
 
     private var about: SeriesAboutInfo {
-        let parsed = SeriesDescription.parse(book.entry.summary ?? "", title: book.entry.title)
+        let parsed = self.parsed ?? parse()
         return SeriesAboutInfo(
             title: book.entry.title, author: book.entry.author, sourceName: book.series, summary: parsed.summary,
             alternativeTitles: parsed.alternativeTitles,
             cover: AnyView(OPDSThumbnail(url: book.entry.thumbnail, source: book.source)))
+    }
+
+    private func parse() -> SeriesDescription {
+        SeriesDescription.parse(book.entry.summary ?? "", title: book.entry.title)
     }
 
     var body: some View {
@@ -299,6 +305,7 @@ struct OPDSBookView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 SeriesAboutSection(info: about).padding(.horizontal, -16)
+                    .task { parsed = parse() }
                 if case .failed(let message) = queued?.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }

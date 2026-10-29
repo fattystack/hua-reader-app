@@ -71,6 +71,22 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
         "s2": [("v3", "Other Volume 1")],
     ]
 
+    // s3 shares a genre and the author with s1, s4 shares nothing, s2 has no metadata.
+    private static let komgaSeries: [(name: String, books: Int, id: String)] = [
+        ("Fixture Series", 2, "s1"), ("Another Series", 1, "s2"),
+        ("Companion Series", 1, "s3"), ("Sports Series", 1, "s4"),
+    ]
+
+    private static func komgaSeriesJSON(_ series: (name: String, books: Int, id: String)) -> String {
+        let extras = switch series.id {
+        case "s1": #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"],"summary":"A made-up Komga series. Its hero finds a broken sword and every swing makes him stronger. Kings and guilds start to notice the blacksmith who never sleeps. Each volume raises the stakes a little more.","alternateTitles":[{"label":"Korean","title":"템빨"},{"label":"English","title":"Overgeared"},{"label":"Japanese","title":"テムパル"}]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
+        case "s3": #","metadata":{"genres":["Fantasy"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
+        case "s4": #","metadata":{"genres":["Sports"]}"#
+        default: ""
+        }
+        return #"{"id":"\#(series.id)","name":"\#(series.name)","booksCount":\#(series.books)\#(extras)}"#
+    }
+
     private static func komga(_ url: URL, _ request: URLRequest) -> (String, Data?) {
         let json = "application/json"
         let parts = url.path.split(separator: "/").map(String.init).dropFirst(2).map { $0 }
@@ -85,19 +101,9 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
             return (json, Data(#"[{"id":"l1","name":"Fixture Manga"}]"#.utf8))
         } else if kind == "series", parts.count == 1 || last == "latest" {
             let term = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "search" }?.value?.lowercased()
-            return (json, page([
-                ("Fixture Series", 2, "s1"), ("Another Series", 1, "s2"),
-                ("Companion Series", 1, "s3"), ("Sports Series", 1, "s4"),
-            ].filter { term == nil || $0.0.lowercased().contains(term!) }.map {
-                // s3 shares a genre and the author with s1, s4 shares nothing, s2 has no metadata.
-                let extras = switch $0.2 {
-                case "s1": #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"],"summary":"A made-up Komga series. Its hero finds a broken sword and every swing makes him stronger. Kings and guilds start to notice the blacksmith who never sleeps. Each volume raises the stakes a little more.","alternateTitles":[{"label":"Korean","title":"템빨"},{"label":"English","title":"Overgeared"},{"label":"Japanese","title":"テムパル"}]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
-                case "s3": #","metadata":{"genres":["Fantasy"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
-                case "s4": #","metadata":{"genres":["Sports"]}"#
-                default: ""
-                }
-                return #"{"id":"\#($0.2)","name":"\#($0.0)","booksCount":\#($0.1)\#(extras)}"#
-            }))
+            return (json, page(komgaSeries.filter { term == nil || $0.name.lowercased().contains(term!) }.map(komgaSeriesJSON)))
+        } else if kind == "series", parts.count == 2, let series = komgaSeries.first(where: { $0.id == id }) {
+            return (json, Data(komgaSeriesJSON(series).utf8))
         } else if kind == "series", last == "books" {
             komgaLock.lock()
             defer { komgaLock.unlock() }

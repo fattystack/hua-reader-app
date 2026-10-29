@@ -183,6 +183,10 @@ private struct KomgaBooksView: View {
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
     @State private var tracking = false
+    /// The series fetched with metadata when the route (a Library row) came without it.
+    @State private var fetched: KomgaSeries?
+    /// The summary and titles parsed out of the series description, once per load.
+    @State private var parsed: SeriesDescription?
     @Environment(Trackers.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -363,11 +367,11 @@ private struct KomgaBooksView: View {
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(route.series.title).font(.title2.bold())
-                if let author = route.series.authorText {
+                Text(series.title).font(.title2.bold())
+                if let author = series.authorText {
                     Text(author).font(.body).foregroundStyle(.secondary)
                 }
-                Text([route.series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
+                Text([series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -429,13 +433,19 @@ private struct KomgaBooksView: View {
         .contentShape(Rectangle())
     }
 
+    private var series: KomgaSeries { fetched ?? route.series }
+
     private var about: SeriesAboutInfo {
-        let series = route.series
-        let parsed = SeriesDescription.parse(series.metadata?.summary ?? "", title: series.title, extraTitles: series.alternateTitleList)
+        let series = series
+        let parsed = self.parsed ?? Self.parse(series)
         return SeriesAboutInfo(
             title: series.title, author: series.authorText, status: series.statusText, sourceName: route.server.title,
             genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)))
+    }
+
+    private static func parse(_ series: KomgaSeries) -> SeriesDescription {
+        SeriesDescription.parse(series.metadata?.summary ?? "", title: series.title, extraTitles: series.alternateTitleList)
     }
 
     @ViewBuilder
@@ -475,9 +485,16 @@ private struct KomgaBooksView: View {
 
     private func load() async {
         do {
+            if route.series.metadata == nil {
+                fetched = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source)
+            }
+            parsed = Self.parse(series)
             let all = try await komgaBooks(route)
             books = all
-            if let saved, saved.alternativeTitles != about.alternativeTitles { saved.alternativeTitles = about.alternativeTitles }
+            // A Library row carries no metadata; without the server's answer the stored titles stay as they are.
+            if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
+                saved.alternativeTitles = about.alternativeTitles
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

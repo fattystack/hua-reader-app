@@ -49,7 +49,8 @@ final class SeriesAboutTests: ReaderUITestCase {
         snap("01-external-series-about")
 
         app.buttons["summary-more"].tap()
-        XCTAssertTrue(app.staticTexts["Description"].waitForExistence(timeout: 5))
+        // Classic List headers are uppercased, so match either spelling.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Description")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Fixture Author")).firstMatch.exists)
         snap("02-about-page")
 
@@ -93,6 +94,33 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertTrue((strip.value as? String ?? "").contains("Overgeared"))
         XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
         snap("07-komga-series-about")
+    }
+
+    /// A Library row carries no metadata, so the page must fetch it: the strip shows and search by alternative title works.
+    func testSavedKomgaSeriesKeepsTitlesWhenReopenedFromLibrary() {
+        startKomga()
+        let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 10))
+        series.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        app.buttons["Add to Library"].tap()
+        XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
+
+        tab("Library").tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        XCTAssertTrue((strip.value as? String ?? "").contains("Overgeared"))
+        XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
+        snap("09-komga-series-from-library")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("템빨")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
     }
 
     func testSeriesWithoutMetadataShowsNoAbout() {
