@@ -298,6 +298,8 @@ struct ReaderView: View {
                 onCenterTap: { chrome.toggle() },
                 chapterEnd: transitionModel,
                 onNextChapter: {
+                    // The pull reached the chapter end. A top-bar jump does not come through here.
+                    markFinished()
                     if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
                 }
             )
@@ -422,7 +424,6 @@ struct ReaderView: View {
     private func openChapter(_ id: String, motion: ChapterMotion) {
         guard let uuid = UUID(uuidString: id), uuid != current.id else { return }
         guard let next = library.first(where: { $0.id == uuid }) ?? (uuid == comic.id ? comic : nil) else { return }
-        if motion == .forward { markFinished() }
         var reset = Transaction()
         reset.disablesAnimations = true
         withTransaction(reset) {
@@ -441,7 +442,7 @@ struct ReaderView: View {
         }
     }
 
-    /// Last page, or leaving the chapter forward: the chapter is read and tracking gets the same finish it does today.
+    /// Last page, the transition card, or a vertical pull past the end. A chevron keeps the page the reader was on.
     private func markFinished() {
         guard Privacy.recordsProgress, !pages.isEmpty, !notedFinish else { return }
         notedFinish = true

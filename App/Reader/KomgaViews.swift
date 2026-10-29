@@ -642,7 +642,8 @@ struct RemoteReaderView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             // A chapter swap replaces this view before the delayed progress push runs.
-            // Skipping ahead already queued the completed page, so don't also push the page we left.
+            // Reaching the end already saved the last page, so don't overwrite it with an earlier tracked page.
+            // A chevron jump leaves notedFinish false, and the page the reader left is what gets saved.
             syncTask?.cancel()
             syncTask = nil
             if !notedFinish || page >= count - 1 {
@@ -714,7 +715,11 @@ struct RemoteReaderView: View {
                 page: $page, seekToken: seekToken, background: background.color,
                 nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() },
                 chapterEnd: transitionModel,
-                onNextChapter: { if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) } }
+                onNextChapter: {
+                    // The pull reached the chapter end. A top-bar jump does not come through here.
+                    noteFinished()
+                    if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) }
+                }
             )
         } else {
             PagedReader(
@@ -845,7 +850,6 @@ struct RemoteReaderView: View {
 
     private func openNeighbor(_ id: String, motion: ChapterMotion) {
         guard id != chapterID else { return }
-        if motion == .forward { noteFinished() }
         let open = onOpenChapter
         Task {
             do {
@@ -863,7 +867,7 @@ struct RemoteReaderView: View {
         }
     }
 
-    /// Same finish as landing on the last page: server progress, the series' chapter, and tracker sync.
+    /// Last page, the transition card, or a vertical pull past the end. A chevron keeps the page the reader was on.
     private func noteFinished() {
         guard recordsRead, Privacy.recordsProgress, count > 0, !notedFinish else { return }
         notedFinish = true

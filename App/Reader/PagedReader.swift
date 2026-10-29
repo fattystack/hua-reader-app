@@ -57,7 +57,9 @@ struct PagedReader: UIViewRepresentable {
             if view.edge(at: view.currentContent) != edge {
                 view.scrollTo(edge: edge, animated: false)
             }
-        } else if view.currentSlot != view.slot(of: page) {
+        } else if view.currentSlot != view.slot(of: page) || view.edge(at: view.currentContent) != nil {
+            // Settling on a transition slot updates currentContent and leaves currentSlot on the page,
+            // so clearing `edge` has to scroll off the card explicitly.
             view.scrollTo(page: page, animated: false)
         }
     }
