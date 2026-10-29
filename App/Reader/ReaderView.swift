@@ -44,11 +44,52 @@ struct ReaderView: View {
     @State private var showDisplay = false
     @State private var preloadPixel: CGFloat = 0
     @State private var ready = false
+    @State private var readingID: UUID?
+    @State private var edge: ChapterEdge?
+    @State private var chapterPresented = true
+    @State private var chapterMotion = ChapterMotion.forward
+    @State private var notedFinish = false
+    @State private var chapterCache = ChapterLinkCache()
+    @Query private var library: [ComicRecord]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
 
     init(comic: ComicRecord) {
         _comic = Bindable(wrappedValue: comic)
         _settings = State(initialValue: ReaderSessionSettings.load(from: .standard, scope: comic.id.uuidString))
+    }
+
+    private var current: ComicRecord {
+        let id = readingID ?? comic.id
+        return library.first { $0.id == id } ?? comic
+    }
+
+    private var chapterLinks: [ReaderChapterLink] {
+        let series = current.seriesName
+        let siblings: [ComicRecord]
+        if let series, !series.isEmpty {
+            let group = library.filter { $0.seriesName == series }
+            siblings = group.isEmpty ? [current] : group
+        } else {
+            siblings = [current]
+        }
+        let sorted = naturalSort(siblings) { $0.title }
+        return sorted.map { item in
+            ReaderChapterLink(
+                id: item.id.uuidString,
+                title: item.title,
+                pageCount: item.pageCount,
+                dateText: nil,
+                downloaded: true,
+                coverURL: LibraryFiles.pageURL(id: item.id, file: item.coverFileName)
+            )
+        }
+    }
+
+    private var sequence: ChapterLinkSequence { chapterCache.sequence(for: chapterLinks) }
+
+    private var transitionModel: ChapterTransitionModel {
+        ChapterCatalog.model(currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, tracked: true)
     }
 
     var body: some View {
@@ -65,6 +106,7 @@ struct ReaderView: View {
                         .accessibilityLabel("Opening comic")
                 } else {
                     reader(maxPixel: maxPixel, size: geo.size)
+                        .chapterArrival(presented: chapterPresented, motion: chapterMotion, vertical: current.mode == .vertical, rtl: current.mode == .rtl)
                         .onAppear { preloadPixel = maxPixel; preload() }
                         .ignoresSafeArea()
                     Color.black.opacity(1 - display.brightness)
@@ -78,7 +120,7 @@ struct ReaderView: View {
                         pagePill
                     }
                     if !tapHintSeen {
-                        ReaderTapZoneHint(mode: comic.mode) { tapHintSeen = true }
+                        ReaderTapZoneHint(mode: current.mode) { tapHintSeen = true }
                             .transition(.opacity)
                     }
                 }
@@ -92,34 +134,38 @@ struct ReaderView: View {
         .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
-                mode: Binding(get: { comic.mode }, set: { comic.mode = $0; try? modelContext.save() }),
+                mode: Binding(get: { current.mode }, set: { current.mode = $0; try? modelContext.save() }),
                 modeScope: "this comic",
-                backgroundRaw: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.background, fallback: backgroundRaw),
-                brightness: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.brightness, fallback: brightness),
-                keepAwake: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.keepAwake, fallback: keepAwake),
-                spreads: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.spreads, fallback: spreads),
-                nightLight: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.nightLight, fallback: nightLight),
-                warmth: readerOverrideBinding($settings, scope: comic.id.uuidString, keyPath: \.warmth, fallback: warmth),
-                bookmarks: comic.bookmarks,
+                backgroundRaw: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.background, fallback: backgroundRaw),
+                brightness: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.brightness, fallback: brightness),
+                keepAwake: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.keepAwake, fallback: keepAwake),
+                spreads: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.spreads, fallback: spreads),
+                nightLight: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.nightLight, fallback: nightLight),
+                warmth: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.warmth, fallback: warmth),
+                bookmarks: current.bookmarks,
                 jump: { goTo($0); showDisplay = false }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sensoryFeedback(.selection, trigger: comic.mode) { _, _ in hapticsEnabled }
+        .sensoryFeedback(.selection, trigger: current.mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && ready, page: page))
         .onChange(of: page) { _, newValue in
-            guard ready, !pages.isEmpty else { return }
+            guard ready, !pages.isEmpty, edge == nil else { return }
             let clamped = min(max(0, newValue), pages.count - 1)
             if Privacy.recordsProgress {
-                comic.lastPage = clamped
-                comic.lastReadAt = .now
+                current.lastPage = clamped
+                current.lastReadAt = .now
                 try? modelContext.save()
                 if clamped == pages.count - 1 {
-                    Task { await tracking.recordFinished(title: comic.title, series: comic.seriesName ?? comic.title) }
+                    notedFinish = true
+                    recordChapterFinished()
                 }
             }
             preload()
+        }
+        .onChange(of: edge) { _, newValue in
+            if newValue == .next { markFinished() }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -153,13 +199,24 @@ struct ReaderView: View {
         .padding(32)
     }
 
-    private var pagePill: some View { ReaderPagePill(page: page, count: pages.count, incognito: incognito) }
+    private var pagePill: some View {
+        ReaderPagePill(page: page, count: pages.count, incognito: incognito, title: edge == nil ? nil : "Chapter end")
+    }
+
+    private var previousChapter: ReaderChapterLink? { sequence.previous(of: current.id.uuidString) }
+    private var nextChapter: ReaderChapterLink? { sequence.next(of: current.id.uuidString) }
 
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 ChromeIconButton(symbol: "chevron.backward", label: "Back to library") { dismiss() }
-                let heading = ChapterSubtitle.make(title: comic.title, seriesName: comic.seriesName)
+                ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
+                    if let previousChapter { openChapter(previousChapter.id, motion: .backward) }
+                }
+                let heading = ChapterSubtitle.make(title: current.title, seriesName: current.seriesName)
+                let subtitle = ChapterCatalog.subtitle(
+                    currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
+                ) ?? heading.subtitle
                 VStack(spacing: 1) {
                     Label {
                         Text(heading.title)
@@ -168,7 +225,7 @@ struct ReaderView: View {
                     }
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    if let subtitle = heading.subtitle {
+                    if let subtitle {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -179,19 +236,26 @@ struct ReaderView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .chromeGlass(Capsule())
                 .accessibilityElement(children: .combine)
-                let marked = comic.bookmarks.contains(page)
+                ChapterChevronButton(forward: true, enabled: nextChapter != nil) {
+                    if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
+                }
+                let marked = current.bookmarks.contains(page)
                 ChromeIconButton(
                     symbol: marked ? "bookmark.fill" : "bookmark", label: marked ? "Remove bookmark" : "Add bookmark",
                     tint: marked ? Color.accentColor : .primary
                 ) {
-                    comic.bookmarks = Bookmarks.toggled(comic.bookmarks, page: page)
+                    current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
                     try? modelContext.save()
                 }
                 .sensoryFeedback(.selection, trigger: marked) { _, _ in hapticsEnabled }
             }
             Spacer()
             ReaderBottomBar(
-                page: page, count: pages.count, perSlot: perSlot, rtl: comic.mode == .rtl, goTo: goTo
+                page: page, count: pages.count, perSlot: perSlot, rtl: current.mode == .rtl, goTo: goTo,
+                previousEnabled: current.mode == .vertical ? nil : pagedPreviousEnabled,
+                nextEnabled: current.mode == .vertical ? nil : pagedNextEnabled,
+                onPrevious: current.mode == .vertical ? nil : { stepPaged(forward: false, perSlot: perSlot) },
+                onNext: current.mode == .vertical ? nil : { stepPaged(forward: true, perSlot: perSlot) }
             ) { showDisplay = true }
         }
         .padding(.horizontal, 16)
@@ -200,17 +264,29 @@ struct ReaderView: View {
         .tint(.accentColor)
     }
 
+    private var pagedPreviousEnabled: Bool {
+        if edge == .previous || edge == .next { return true }
+        if page > 0 { return true }
+        return previousChapter != nil
+    }
+
+    private var pagedNextEnabled: Bool {
+        if edge == .next { return nextChapter != nil }
+        return true
+    }
+
     private func goTo(_ newPage: Int) {
+        edge = nil
         page = newPage
         seekToken += 1
     }
 
     @ViewBuilder
     private func reader(maxPixel: CGFloat, size: CGSize) -> some View {
-        let urls = pages.compactMap { LibraryFiles.pageURL(id: comic.id, file: $0.file) }
+        let urls = pages.compactMap { LibraryFiles.pageURL(id: current.id, file: $0.file) }
         if urls.count != pages.count {
             missing
-        } else if comic.mode == .vertical {
+        } else if current.mode == .vertical {
             VerticalReader(
                 pages: pages,
                 urls: urls,
@@ -219,32 +295,38 @@ struct ReaderView: View {
                 background: background.color,
                 nightLight: display.nightLight,
                 warmth: display.warmth,
-                onCenterTap: { chrome.toggle() }
+                onCenterTap: { chrome.toggle() },
+                chapterEnd: transitionModel,
+                onNextChapter: {
+                    // The pull reached the chapter end. A top-bar jump does not come through here.
+                    markFinished()
+                    if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
+                }
             )
         } else {
             PagedReader(
                 urls: urls,
-                rtl: comic.mode == .rtl,
+                rtl: current.mode == .rtl,
                 perSlot: perSlot(size),
                 maxPixel: maxPixel,
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
                 page: $page,
-                onCenterTap: { chrome.toggle() }
+                onCenterTap: { chrome.toggle() },
+                showsPrevious: previousChapter != nil,
+                showsNext: true,
+                transition: transitionModel,
+                edge: $edge,
+                onCommit: commit
             )
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Page \(page + 1) of \(pages.count)")
+                .accessibilityLabel(edge == nil ? "Page \(page + 1) of \(pages.count)" : "Chapter end")
                 .accessibilityAdjustableAction { direction in
-                    let slots = PageSlots(count: pages.count, perSlot: perSlot(size))
-                    let slot = slots.slot(of: page)
                     switch direction {
-                    case .increment:
-                        page = slots.settledPage(slot: min(slot + 1, slots.slotCount - 1))
-                    case .decrement:
-                        page = slots.settledPage(slot: max(slot - 1, 0))
-                    default:
-                        break
+                    case .increment: stepPaged(forward: true, perSlot: perSlot(size))
+                    case .decrement: stepPaged(forward: false, perSlot: perSlot(size))
+                    default: break
                     }
                 }
                 .accessibilityAction(named: Text("Show controls")) { chrome = true }
@@ -263,23 +345,64 @@ struct ReaderView: View {
     private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: display.spreads, size: size) }
 
     private func turn(visualDelta: Int, perSlot: Int) {
-        let slots = PageSlots(count: pages.count, perSlot: perSlot)
-        let n = slots.slotCount
-        guard n > 0 else { return }
-        let slot = slots.slot(of: page)
-        let visual = comic.mode == .rtl ? (n - 1 - slot) : slot
-        let nextVisual = visual + visualDelta
-        guard nextVisual >= 0, nextVisual < n else { return }
-        page = slots.settledPage(slot: comic.mode == .rtl ? (n - 1 - nextVisual) : nextVisual)
+        let forward = (current.mode == .rtl) == (visualDelta < 0)
+        stepPaged(forward: forward, perSlot: perSlot)
     }
 
-    private func load() {
+    private func stepPaged(forward: Bool, perSlot: Int) {
+        if forward {
+            if edge == .next {
+                if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
+                return
+            }
+            if edge == .previous {
+                edge = nil
+                return
+            }
+            let slots = PageSlots(count: pages.count, perSlot: perSlot)
+            let slot = slots.slot(of: page)
+            if slot + 1 < slots.slotCount {
+                goTo(slots.settledPage(slot: slot + 1))
+            } else {
+                edge = .next
+            }
+        } else {
+            if edge == .previous {
+                if let previousChapter { openChapter(previousChapter.id, motion: .backward) }
+                return
+            }
+            if edge == .next {
+                edge = nil
+                return
+            }
+            let slots = PageSlots(count: pages.count, perSlot: perSlot)
+            let slot = slots.slot(of: page)
+            if slot > 0 {
+                goTo(slots.settledPage(slot: slot - 1))
+            } else if previousChapter != nil {
+                edge = .previous
+            }
+        }
+    }
+
+    private func commit(_ side: ChapterEdge) {
+        switch side {
+        case .next: if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
+        case .previous: if let previousChapter { openChapter(previousChapter.id, motion: .backward) }
+        }
+    }
+
+    /// The existing manifest load, aimed at whichever chapter is current.
+    private func load(_ comic: ComicRecord? = nil) {
+        let comic = comic ?? current
         do {
             let manifest = try LibraryFiles.readManifest(id: comic.id)
             guard !manifest.pages.isEmpty else {
                 failed = true
                 return
             }
+            failed = false
+            notedFinish = false
             pages = manifest.pages
             let clamped = min(max(0, comic.lastPage), manifest.pages.count - 1)
             page = clamped
@@ -298,10 +421,48 @@ struct ReaderView: View {
         }
     }
 
+    private func openChapter(_ id: String, motion: ChapterMotion) {
+        guard let uuid = UUID(uuidString: id), uuid != current.id else { return }
+        guard let next = library.first(where: { $0.id == uuid }) ?? (uuid == comic.id ? comic : nil) else { return }
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            chapterMotion = motion
+            chapterPresented = false
+            edge = nil
+            readingID = uuid
+            settings = ReaderSessionSettings.load(from: .standard, scope: next.id.uuidString)
+            load(next)
+            seekToken += 1
+        }
+        DispatchQueue.main.async {
+            withAnimation(ChapterMotionStyle.animation(reduceMotion: reduceMotion)) {
+                chapterPresented = true
+            }
+        }
+    }
+
+    /// Last page, the transition card, or a vertical pull past the end. A chevron keeps the page the reader was on.
+    private func markFinished() {
+        guard Privacy.recordsProgress, !pages.isEmpty, !notedFinish else { return }
+        notedFinish = true
+        let comic = current
+        let last = pages.count - 1
+        comic.lastPage = last
+        comic.lastReadAt = .now
+        try? modelContext.save()
+        recordChapterFinished()
+    }
+
+    private func recordChapterFinished() {
+        let comic = current
+        Task { await tracking.recordFinished(title: comic.title, series: comic.seriesName ?? comic.title) }
+    }
+
     private func preload() {
-        guard preloadPixel > 0, comic.mode != .vertical else { return }
+        guard preloadPixel > 0, current.mode != .vertical else { return }
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
-        let urls = neighbors.compactMap { LibraryFiles.pageURL(id: comic.id, file: pages[$0].file) }
+        let urls = neighbors.compactMap { LibraryFiles.pageURL(id: current.id, file: pages[$0].file) }
         PageImageCache.shared.preload(urls, maxPixel: preloadPixel)
     }
 }

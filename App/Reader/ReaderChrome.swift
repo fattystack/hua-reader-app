@@ -57,6 +57,11 @@ struct ReaderBottomBar: View {
     let perSlot: Int
     let rtl: Bool
     let goTo: (Int) -> Void
+    /// Nil keeps the page-only enablement. Set when the chapter transition can be stepped onto.
+    var previousEnabled: Bool? = nil
+    var nextEnabled: Bool? = nil
+    var onPrevious: (() -> Void)? = nil
+    var onNext: (() -> Void)? = nil
     let onSettings: () -> Void
 
     var body: some View {
@@ -92,8 +97,9 @@ struct ReaderBottomBar: View {
     private var pageControls: some View {
         let slots = PageSlots(count: count, perSlot: perSlot)
         return HStack(spacing: 4) {
-            stepButton("backward.end.fill", "Previous page", disabled: page == 0) {
-                goTo(slots.settledPage(slot: max(slots.slot(of: page) - 1, 0)))
+            stepButton("backward.end.fill", "Previous page", disabled: previousEnabled.map { !$0 } ?? (page == 0)) {
+                if let onPrevious { onPrevious() }
+                else { goTo(slots.settledPage(slot: max(slots.slot(of: page) - 1, 0))) }
             }
             HStack(spacing: 8) {
                 Text("\(page + 1)")
@@ -113,8 +119,9 @@ struct ReaderBottomBar: View {
                     .fixedSize()
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            stepButton("forward.end.fill", "Next page", disabled: page >= count - 1) {
-                goTo(slots.settledPage(slot: min(slots.slot(of: page) + 1, max(slots.slotCount - 1, 0))))
+            stepButton("forward.end.fill", "Next page", disabled: nextEnabled.map { !$0 } ?? (page >= count - 1)) {
+                if let onNext { onNext() }
+                else { goTo(slots.settledPage(slot: min(slots.slot(of: page) + 1, max(slots.slotCount - 1, 0)))) }
             }
         }
     }
@@ -138,13 +145,15 @@ struct ReaderPagePill: View {
     let page: Int
     let count: Int
     var incognito = false
+    /// Replaces the fraction, for example "Chapter end".
+    var title: String? = nil
 
     var body: some View {
         VStack {
             Spacer()
             HStack(spacing: 4) {
                 if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
-                Text("\(page + 1) / \(max(count, 1))")
+                Text(title ?? "\(page + 1) / \(max(count, 1))")
             }
                 .font(.caption.monospacedDigit())
                 .padding(.horizontal, 10)

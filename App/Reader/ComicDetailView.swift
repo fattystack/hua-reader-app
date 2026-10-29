@@ -8,6 +8,7 @@ struct ComicDetailView: View {
     @Environment(Trackers.self) private var trackingController
     @State private var reading = false
     @State private var tracking = false
+    @Namespace private var zoom
 
     private var series: String { comic.seriesName ?? comic.title }
 
@@ -48,12 +49,13 @@ struct ComicDetailView: View {
                 ? SeriesTrackingControl(linked: trackingController.isLinked(series: series)) { tracking = true } : nil,
             isLoading: false,
             isEmpty: false,
-            cover: AnyView(FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720))
+            cover: AnyView(FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720)),
+            zoom: zoom
         )
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
-        .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic) }
+        .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic).readerZoom(in: zoom) }
     }
 }
 
