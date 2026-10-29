@@ -17,7 +17,7 @@ final class ReaderTests: ReaderUITestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
     }
 
-    private var settingsSheet: XCUIElement { app.buttons["Display settings"] }
+    private var settingsButton: XCUIElement { app.buttons["Reader settings"] }
 
     func testRTLTapZones() {
         let first = open("Sample Manga", pages: 8)
@@ -29,7 +29,7 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
 
         tapZone(page(1, of: 8), x: 0.5)
-        XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
     }
 
     func testLTRTapZones() {
@@ -46,7 +46,7 @@ final class ReaderTests: ReaderUITestCase {
         // While zoomed, a side tap opens the overlay instead of turning the page.
         sleep(1)
         tapZone(first, x: 0.9)
-        XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
         XCTAssertTrue(page(1, of: 4).exists)
         snap("21-reader-zoomed-overlay")
     }
@@ -60,17 +60,28 @@ final class ReaderTests: ReaderUITestCase {
     func testOverlayControlsAndPersistedMode() {
         let first = open("Sample Webtoon", pages: 5)
         first.tap()
-        XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
-        app.buttons["Left to Right, Comics"].tap()
-        XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
+        settingsButton.tap()
+        let ltr = app.buttons["Left to Right, Comics"]
+        XCTAssertTrue(ltr.waitForExistence(timeout: 5))
+        ltr.tap()
+        XCTAssertTrue(ltr.isSelected)
         snap("23-reader-overlay-controls")
 
-        settingsSheet.tap()
+        app.buttons["General"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.sliders["Brightness"].exists)
         app.buttons["White"].tap()
         snap("25-reader-display-sheet")
         app.buttons["Black"].tap() // reset the pref so other tests stay black
+
+        app.buttons["Filter"].tap()
+        XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
+        let night = app.switches["Night light"]
+        XCTAssertTrue(night.waitForExistence(timeout: 5))
+        XCTAssertEqual(night.value as? String, "0")
+        night.tap()
+        XCTAssertTrue(app.sliders["Warmth"].waitForExistence(timeout: 5))
+
         app.buttons["Done"].tap()
         app.buttons["Back to library"].tap()
         XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
@@ -78,8 +89,13 @@ final class ReaderTests: ReaderUITestCase {
         let reopened = page(1, of: 5)
         XCTAssertTrue(reopened.waitForExistence(timeout: 10))
         tapZone(reopened, x: 0.5)
-        XCTAssertTrue(settingsSheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
+        settingsButton.tap()
+        XCTAssertTrue(ltr.waitForExistence(timeout: 5))
         snap("24-reader-mode-reopened")
-        XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
+        XCTAssertTrue(ltr.isSelected)
+        app.buttons["Filter"].tap()
+        XCTAssertEqual(app.switches["Night light"].value as? String, "1")
+        app.switches["Night light"].tap() // leave the default off for later tests
     }
 }

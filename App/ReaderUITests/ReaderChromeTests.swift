@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ReaderChromeTests: ReaderUITestCase {
-    func testChromeStepButtonsAndModeBar() {
+    func testChromeStepButtonsAndSettings() {
         launch(.seeded)
         let card = comicCard("Sample Manga")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
@@ -19,9 +19,20 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(page(2, of: 8).waitForExistence(timeout: 5))
         app.buttons["Previous page"].tap()
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Reader settings"].exists)
         for label in ["Left to Right, Comics", "Right to Left, Manga", "Vertical, Webtoon", "Display settings"] {
-            XCTAssertTrue(app.buttons[label].exists, label)
+            XCTAssertFalse(app.buttons[label].exists, label)
         }
+        app.buttons["Reader settings"].tap()
+        for label in ["Reading mode", "General", "Filter", "Left to Right, Comics", "Right to Left, Manga", "Vertical, Webtoon"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
+        }
+        app.buttons["General"].tap()
+        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
+        app.buttons["Filter"].tap()
+        XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["Night light"].exists)
+        XCTAssertFalse(app.sliders["Warmth"].exists)
         snap("26-reader-chrome")
     }
 }

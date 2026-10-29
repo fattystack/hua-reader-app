@@ -34,6 +34,7 @@ final class KavitaTests: ReaderUITestCase {
         snap("43-kavita-reader")
         page(2, of: 3).swipeLeft()
         XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 5))
+        revealReaderChrome()
         app.buttons["Close"].tap()
 
         // Reopening starts on the progress the fixture recorded.
@@ -41,6 +42,7 @@ final class KavitaTests: ReaderUITestCase {
         XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 15))
 
         // Opening and closing without turning a page must not post progress (the fixture resets on a repeat save).
+        revealReaderChrome()
         app.buttons["Close"].tap()
         app.buttons["Read"].tap()
         XCTAssertTrue(page(3, of: 3).waitForExistence(timeout: 15))

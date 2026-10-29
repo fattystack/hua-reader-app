@@ -18,6 +18,9 @@ struct VerticalReader: View {
     /// Where the current page sat before pages above it changed height; cleared once the scroll view is put back.
     @State private var hold: Hold?
     @State private var holdToken = 0
+    /// Accessibility next and previous. The tap catcher scrolls when the token changes.
+    @State private var nudgeToken = 0
+    @State private var nudgeForward = true
 
     private struct Hold {
         var index: Int
@@ -44,11 +47,14 @@ struct VerticalReader: View {
                                 .background(alignmentReader(index: index))
                                 .overlay(alignment: .top) { marker(index: index) }
                                 .id(index)
-                                .onTapGesture(perform: onCenterTap)
                                 .accessibilityLabel("Page \(index + 1) of \(pages.count)")
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityHint("Shows reader settings")
                         }
+                    }
+                    .background(alignment: .topLeading) {
+                        VerticalPageTapCatcher(nudgeToken: nudgeToken, nudgeForward: nudgeForward, onMenu: onCenterTap)
+                            .frame(width: 1, height: 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
                 .scrollIndicators(.hidden)
@@ -74,6 +80,14 @@ struct VerticalReader: View {
         }
         .background(background)
         .accessibilityAction(named: Text("Reader settings")) { onCenterTap() }
+        .accessibilityAction(named: Text("Next")) {
+            nudgeForward = true
+            nudgeToken += 1
+        }
+        .accessibilityAction(named: Text("Previous")) {
+            nudgeForward = false
+            nudgeToken += 1
+        }
     }
 
     /// Takes new sizes into the layout. When a page above the current one changed, remembers where the current

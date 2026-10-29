@@ -37,6 +37,7 @@ final class SavedSeriesTests: ReaderUITestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         first.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        revealReaderChrome()
         app.buttons["Close"].tap()
 
         tab("History").tap()

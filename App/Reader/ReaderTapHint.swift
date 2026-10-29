@@ -1,0 +1,195 @@
+import ReaderCore
+import SwiftUI
+import UIKit
+
+/// The zone map shown the first time the reader opens. A tap anywhere dismisses it.
+struct ReaderTapZoneHint: View {
+    let mode: ReadingMode
+    let onDismiss: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                ForEach(Array(ReaderTapZones.zones(for: mode).enumerated()), id: \.offset) { _, zone in
+                    let width = geo.size.width * (zone.maxX - zone.minX)
+                    zoneColor(zone.action)
+                        .overlay {
+                            Text(zone.label)
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                        }
+                        .frame(width: width, height: geo.size.height)
+                        .position(
+                            x: geo.size.width * (zone.minX + zone.maxX) / 2,
+                            y: geo.size.height / 2
+                        )
+                }
+                VStack {
+                    Spacer()
+                    Text("Tap anywhere to close")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(.bottom, 12)
+                }
+                .safeAreaPadding(.bottom, 8)
+                .allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onDismiss)
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("reader-tap-hint")
+        .accessibilityLabel(ReaderTapZones.hintSummary(mode: mode))
+        .accessibilityHint("Closes the hint")
+        .accessibilityAddTraits([.isButton, .isModal])
+    }
+
+    private func zoneColor(_ action: ReaderTapAction) -> Color {
+        switch action {
+        case .previous: Color(red: 0.10, green: 0.46, blue: 0.82).opacity(0.72)
+        case .menu: Color(white: 0.12).opacity(0.72)
+        case .next: Color(red: 0.18, green: 0.62, blue: 0.28).opacity(0.72)
+        }
+    }
+}
+
+/// Installs the shared tap zones on the vertical reader's scroll view.
+/// The recognizer waits for the pan to fail, so a drag still scrolls, and it
+/// yields to a pinch or a long-press so zoom and long-press keep the touch.
+struct VerticalPageTapCatcher: UIViewRepresentable {
+    var nudgeToken: Int
+    var nudgeForward: Bool
+    var onMenu: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        view.backgroundColor = .clear
+        view.onMove = { [weak coordinator = context.coordinator] anchor in
+            coordinator?.attach(from: anchor)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onMenu = onMenu
+        coordinator.nudgeToken = nudgeToken
+        coordinator.nudgeForward = nudgeForward
+        coordinator.attach(from: uiView)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onMenu: () -> Void = {}
+        var nudgeToken = 0
+        var nudgeForward = true
+        private weak var scrollView: UIScrollView?
+        private var tap: UITapGestureRecognizer?
+        private var appliedNudge = 0
+
+        func attach(from anchor: UIView) {
+            guard let scroll = anchor.enclosingScrollView() else { return }
+            let installed = tap.map { recognizer in
+                scroll.gestureRecognizers?.contains { $0 === recognizer } ?? false
+            } ?? false
+            if scroll !== scrollView || !installed {
+                if let tap, let scrollView { scrollView.removeGestureRecognizer(tap) }
+                let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+                tap.delegate = self
+                tap.cancelsTouchesInView = false
+                tap.delaysTouchesBegan = false
+                tap.delaysTouchesEnded = false
+                tap.require(toFail: scroll.panGestureRecognizer)
+                for recognizer in scroll.gestureRecognizers ?? [] where Self.yields(to: recognizer) {
+                    tap.require(toFail: recognizer)
+                }
+                scroll.addGestureRecognizer(tap)
+                self.tap = tap
+                scrollView = scroll
+            }
+            applyNudgeIfNeeded()
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // Only gestures on this scroll view. A long-press elsewhere must not swallow the tap.
+            guard otherGestureRecognizer.view === gestureRecognizer.view else { return false }
+            return Self.yields(to: otherGestureRecognizer)
+        }
+
+        private static func yields(to recognizer: UIGestureRecognizer) -> Bool {
+            recognizer is UILongPressGestureRecognizer || recognizer is UIPinchGestureRecognizer
+        }
+
+        @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let scroll = gesture.view as? UIScrollView else { return }
+            let width = scroll.bounds.width
+            guard width > 1 else { return }
+            let x = gesture.location(in: scroll).x - scroll.contentOffset.x
+            switch ReaderTapZones.action(xFraction: x / width, mode: .vertical) {
+            case .menu:
+                onMenu()
+            case .next:
+                scrollBy(scroll, forward: true)
+            case .previous:
+                scrollBy(scroll, forward: false)
+            }
+        }
+
+        private func applyNudgeIfNeeded() {
+            guard nudgeToken != appliedNudge, nudgeToken > 0, let scroll = scrollView else { return }
+            appliedNudge = nudgeToken
+            scrollBy(scroll, forward: nudgeForward)
+        }
+
+        private func scrollBy(_ scroll: UIScrollView, forward: Bool) {
+            let y = ReaderTapZones.scrolledOffset(
+                current: scroll.contentOffset.y,
+                viewport: scroll.bounds.height,
+                content: scroll.contentSize.height,
+                forward: forward
+            )
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+}
+
+@MainActor
+final class AnchorView: UIView {
+    var onMove: ((UIView) -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { onMove?(self) }
+    }
+}
+
+private extension UIView {
+    /// The scroll view this anchor lives in, or the one beside it when SwiftUI parks a background outside the scroller.
+    func enclosingScrollView() -> UIScrollView? {
+        var view = superview
+        while let current = view {
+            if let scroll = current as? UIScrollView { return scroll }
+            if let scroll = current.subviews.first(where: { $0 is UIScrollView }) as? UIScrollView {
+                return scroll
+            }
+            view = current.superview
+        }
+        return nil
+    }
+}

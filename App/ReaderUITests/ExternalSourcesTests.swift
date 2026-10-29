@@ -167,27 +167,37 @@ final class ExternalSourcesTests: ReaderUITestCase {
         chapter.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
         snap("101-external-reader")
+        revealReaderChrome()
         app.buttons["Close"].tap()
 
         // The reading mode is picked in the reader and remembered for the series.
         chapter.tap()
         let first = page(1, of: 3)
         XCTAssertTrue(first.waitForExistence(timeout: 15))
+        let settings = app.buttons["Reader settings"]
+        XCTAssertFalse(settings.exists, "controls start hidden")
+        revealReaderChrome()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
         let webtoon = app.buttons["Vertical, Webtoon"]
-        XCTAssertTrue(webtoon.waitForExistence(timeout: 5), "controls show when the reader opens")
+        XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
         webtoon.tap()
         XCTAssertTrue(webtoon.isSelected)
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 5))
         snap("103-external-reader-webtoon")
-        app.buttons["Display settings"].tap()
+        app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         app.buttons["Close"].tap()
         chapter.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        revealReaderChrome()
+        XCTAssertTrue(app.buttons["Reader settings"].waitForExistence(timeout: 5))
+        app.buttons["Reader settings"].tap()
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         XCTAssertTrue(webtoon.isSelected, "the series reopens in webtoon mode")
+        app.buttons["Done"].tap()
         app.buttons["Close"].tap()
 
         let download = app.buttons["Download Chapter 1"]
@@ -224,12 +234,15 @@ final class ExternalSourcesTests: ReaderUITestCase {
         openFixtureChapter(["-UITestSlowPages"])
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 15))
         snap("104-external-reader-downloading")
+        // Bars start hidden. Mode and brightness live in the settings sheet, not on the old bar.
+        revealReaderChrome()
+        let settings = app.buttons["Reader settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
         let webtoon = app.buttons["Vertical, Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         webtoon.tap()
-        let settings = app.buttons["Display settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
-        settings.tap()
+        app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertFalse(downloadBanner.waitForExistence(timeout: 6), "a cancelled or replaced load is not a failure")
