@@ -21,6 +21,20 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Appearance", selection: $appearanceRaw) {
+                    ForEach(AppearancePreference.allCases) { preference in
+                        Text(preference.title).tag(preference.rawValue)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("System follows your device setting.")
+            }
+
+            Section {
                 Button {
                     showPaywall = true
                 } label: {
@@ -31,17 +45,6 @@ struct SettingsView: View {
                     }
                 }
                 .foregroundStyle(.primary)
-            }
-
-            Section {
-                Picker("Appearance", selection: $appearanceRaw) {
-                    ForEach(AppearancePreference.allCases) { preference in
-                        Text(preference.title).tag(preference.rawValue)
-                    }
-                }
-                .accessibilityLabel("Appearance")
-            } footer: {
-                Text("Follows the system setting unless you choose Light or Dark.")
             }
 
             Section("Reader") {
