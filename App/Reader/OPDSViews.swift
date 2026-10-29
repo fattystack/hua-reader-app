@@ -234,6 +234,7 @@ private struct KavitaSeriesScreen: View {
     @State private var shownReading: KavitaReading?
     @State private var chapterShift: ChapterMotion?
     @State private var readingEntry: OPDSEntry?
+    @Namespace private var zoom
     @State private var errorMessage: String?
     @State private var openComic: UUID?
 
@@ -300,7 +301,8 @@ private struct KavitaSeriesScreen: View {
             isLoading: false,
             isEmpty: false,
             cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
-            footer: AnyView(loadMore)
+            footer: AnyView(loadMore),
+            zoom: zoom
         )
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }
         .modifier(ReaderCover(comicID: $openComic))
@@ -324,6 +326,7 @@ private struct KavitaSeriesScreen: View {
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
             .id(item.ids.chapterId)
+            .readerZoom(in: zoom)
         }
         .alert(
             "Something went wrong",

@@ -160,7 +160,7 @@ struct ExternalSourceView: View {
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.coverPress)
                     .externalLibraryActions(library, pkg: route.pkg, source: selected, series: series, saved: entry)
                     .onAppear { if series == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
@@ -289,6 +289,7 @@ struct ExternalSeriesView: View {
     /// The chapter inside the open reader. Separate from `reading` so the cover stays presented.
     @State private var shownReading: ExternalReading?
     @State private var chapterShift: ChapterMotion?
+    @Namespace private var zoom
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -395,7 +396,8 @@ struct ExternalSeriesView: View {
             isLoading: false,
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)),
-            banner: AnyView(failureBanner)
+            banner: AnyView(failureBanner),
+            zoom: zoom
         )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {
@@ -440,6 +442,7 @@ struct ExternalSeriesView: View {
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
             .id(item.chapter.url)
+            .readerZoom(in: zoom)
         }
         .inAppBrowser($browser) {
             let chapter = failedChapter

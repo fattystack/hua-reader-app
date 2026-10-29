@@ -186,6 +186,7 @@ private struct KomgaBooksView: View {
     /// The 0-based page the reader last saved per book. `books` keeps the series screen's progress until the next
     /// reload, so a chapter reopened with ‹ › reads this first. Dropped once `load` brings fresh progress.
     @State private var lastPage: [String: Int] = [:]
+    @Namespace private var zoom
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
@@ -269,7 +270,8 @@ private struct KomgaBooksView: View {
             isLoading: !loaded,
             isEmpty: loaded && books.isEmpty && errorMessage == nil,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
-            footer: AnyView(moreLikeThis)
+            footer: AnyView(moreLikeThis),
+            zoom: zoom
         )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -319,6 +321,7 @@ private struct KomgaBooksView: View {
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
             .id(book.id)
+            .readerZoom(in: zoom)
         }
     }
 
