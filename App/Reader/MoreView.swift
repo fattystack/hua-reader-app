@@ -17,22 +17,26 @@ struct MoreView: View {
                     } label: {
                         MoreRow(title: "Library")
                     }
+                    .moreRowInsets()
                     .accessibilityIdentifier("more-library")
                     NavigationLink {
                         ReaderDefaultsView()
                     } label: {
                         MoreRow(title: "Reader", value: readerValue)
                     }
+                    .moreRowInsets()
                     NavigationLink {
                         DownloadsView()
                     } label: {
                         MoreRow(title: "Downloads", value: queuedValue)
                     }
+                    .moreRowInsets()
                     NavigationLink {
                         TrackingView()
                     } label: {
                         MoreRow(title: "Tracking", value: trackingValue)
                     }
+                    .moreRowInsets()
                 } header: {
                     ListHeader("Reading")
                 }
@@ -42,27 +46,32 @@ struct MoreView: View {
                     } label: {
                         MoreRow(title: "Browse")
                     }
+                    .moreRowInsets()
                     .accessibilityIdentifier("more-browse")
                     NavigationLink {
                         BackupRestoreView()
                     } label: {
                         MoreRow(title: "Backup and restore")
                     }
+                    .moreRowInsets()
                     NavigationLink {
                         SecuritySettingsView()
                     } label: {
                         MoreRow(title: "Security", value: incognito ? "Incognito" : "")
                     }
+                    .moreRowInsets()
                     NavigationLink {
                         AppearanceSettingsView()
                     } label: {
                         MoreRow(title: "Appearance", value: appearanceValue)
                     }
+                    .moreRowInsets()
                     NavigationLink {
                         AboutView()
                     } label: {
                         MoreRow(title: "About")
                     }
+                    .moreRowInsets()
                 } header: {
                     ListHeader("App")
                 }
@@ -70,6 +79,7 @@ struct MoreView: View {
                 if WebCheckFixture.enabled { WebCheckFixtureRow() }
                 #endif
             }
+            .environment(\.defaultMinListRowHeight, 46) // v3 rows
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
         }
@@ -103,6 +113,17 @@ struct MoreView: View {
     }
 }
 
+private extension View {
+    /// v3 rows: 8pt above and below so the 46pt minimum sets the height; rows still grow with Dynamic Type.
+    @ViewBuilder func moreRowInsets() -> some View {
+        if #available(iOS 26, *) {
+            listRowInsets(.vertical, 8) // keeps the system side insets, which the glass group corner follows
+        } else {
+            listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        }
+    }
+}
+
 /// A More row: sentence-case title, optional value in the secondary color, and the system chevron from the link.
 private struct MoreRow: View {
     let title: String
@@ -118,6 +139,7 @@ private struct MoreRow: View {
                     .lineLimit(1)
             }
         }
+        .font(.callout)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value)
