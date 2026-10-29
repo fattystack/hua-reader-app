@@ -628,7 +628,8 @@ struct LibraryView: View {
         } else if let unread = series.badge?.unread {
             progress = "\(unread) unread of \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         } else {
-            progress = "\(series.total) \(series.total == 1 ? "chapter" : "chapters")"
+            // No unread chapters left: say so, since the cover badge only shows the total.
+            progress = "Finished, \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         }
         return joined(series.title, progress, series.onHold ? "On Hold" : nil, blocked)
     }
