@@ -186,6 +186,16 @@ pub unsafe extern "C" fn dex_popular_json(e: *mut DexEngine, s: i32, page: i32) 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn dex_latest_json(e: *mut DexEngine, s: i32, page: i32) -> *mut c_char {
+    let e = &mut *e;
+    guard(|| {
+        let s = src(e, s)?;
+        let p = e.ext.latest_coro(&s, page).map_err(|x| e.ext.describe_error(&x))?;
+        Ok(json!({"has_next":p.has_next,"mangas":p.mangas.iter().map(manga_v).collect::<Vec<_>>()}))
+    })
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn dex_search_json(e: *mut DexEngine, s: i32, page: i32, query: *const c_char) -> *mut c_char {
     let e = &mut *e;
     let q = cstr(query);

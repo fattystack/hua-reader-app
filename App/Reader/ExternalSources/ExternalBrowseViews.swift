@@ -123,7 +123,11 @@ struct ExternalSourceView: View {
     @State private var failure: ExternalSourceError?
     @State private var text = ""
     @State private var term = ""
+    @State private var feed = Feed.popular
     @State private var generation = 0
+    @Environment(\.openURL) private var openURL
+
+    private enum Feed: String, CaseIterable, Hashable { case popular = "Popular", latest = "Latest" }
     @State private var library = ExternalLibraryController()
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
@@ -172,6 +176,13 @@ struct ExternalSourceView: View {
             if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Picker("List", selection: $feed) {
+                    ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("external-feed")
+            }
             if sources.count > 1 {
                 ToolbarItem(placement: .primaryAction) {
                     Picker("Source", selection: $selected) {
@@ -182,6 +193,7 @@ struct ExternalSourceView: View {
             }
         }
         .onChange(of: selected) { Task { await load(reset: true) } }
+        .onChange(of: feed) { _, _ in Task { await load(reset: true) } }
         .task {
             let adapter = await ExternalSources.adapter(route.pkg)
             sources = (try? await adapter.sources()) ?? []
@@ -195,9 +207,12 @@ struct ExternalSourceView: View {
             ContentUnavailableView {
                 Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(failure.message)
+                Text(failure.message).lineLimit(3)
             } actions: {
                 Button("Try Again") { Task { await load(reset: true) } }.buttonStyle(.borderedProminent)
+                if failure.message.hasPrefix("This site is blocking"), let url = browseURL {
+                    Button("Open in Browser") { openURL(url) }
+                }
                 ExternalErrorDetailsButton(error: failure)
             }
         } else if !loading && items.isEmpty && generation > 0 {
@@ -218,9 +233,14 @@ struct ExternalSourceView: View {
         defer { if mine == generation { loading = false } }
         do {
             let adapter = await ExternalSources.adapter(route.pkg)
-            let result = term.isEmpty
-                ? try await adapter.popular(source: selected, page: page)
-                : try await adapter.search(source: selected, page: page, query: term)
+            let result: ExternalSeriesPage
+            if !term.isEmpty {
+                result = try await adapter.search(source: selected, page: page, query: term)
+            } else if feed == .latest {
+                result = try await adapter.latest(source: selected, page: page)
+            } else {
+                result = try await adapter.popular(source: selected, page: page)
+            }
             guard mine == generation else { return } // a newer request owns the screen
             let known = Set(items.map(\.id))
             items += result.mangas.filter { !known.contains($0.id) }
@@ -230,6 +250,12 @@ struct ExternalSourceView: View {
             guard mine == generation else { return }
             failure = .of(error)
         }
+    }
+
+    private var browseURL: URL? {
+        let raw = sources.first { $0.index == selected }?.baseURL ?? sources.first?.baseURL ?? ""
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        return url
     }
 }
 
