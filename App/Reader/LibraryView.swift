@@ -54,7 +54,7 @@ struct LibraryView: View {
     private var visibleSaved: [SavedSeries] {
         guard filter == .all, status == nil, !unreadOnly, sourceRaw.isEmpty else { return [] }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? savedSeries : savedSeries.filter { $0.title.localizedCaseInsensitiveContains(term) }
+        return term.isEmpty ? savedSeries : savedSeries.filter { TitlePreferences.matches(term, title: $0.title, alternativeTitles: $0.alternativeTitles) }
     }
 
     private var resolvedFilter: CategoryFilter {

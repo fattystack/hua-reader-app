@@ -183,6 +183,10 @@ private struct KomgaBooksView: View {
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
     @State private var tracking = false
+    /// The series fetched with metadata when the route (a Library row) came without it.
+    @State private var fetched: KomgaSeries?
+    /// The summary and titles parsed out of the series description, once per load.
+    @State private var parsed: SeriesDescription?
     @Environment(Trackers.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -209,7 +213,7 @@ private struct KomgaBooksView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 hero
                 actionRow
-                genreChips
+                SeriesAboutSection(info: about)
                 HStack {
                     Text("\(books.count) \(books.count == 1 ? "Chapter" : "Chapters")")
                         .font(.title3.bold())
@@ -321,6 +325,7 @@ private struct KomgaBooksView: View {
             )
             new.inLibrary = true
             new.chapterCount = books.count
+            new.alternativeTitles = about.alternativeTitles
             modelContext.insert(new)
         }
         try? modelContext.save()
@@ -362,11 +367,11 @@ private struct KomgaBooksView: View {
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(route.series.title).font(.title2.bold())
-                if let author = route.series.authorText {
+                Text(series.title).font(.title2.bold())
+                if let author = series.authorText {
                     Text(author).font(.body).foregroundStyle(.secondary)
                 }
-                Text([route.series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
+                Text([series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -428,22 +433,19 @@ private struct KomgaBooksView: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder
-    private var genreChips: some View {
-        let chips = route.series.genreChips
-        if !chips.isEmpty {
-            ChipFlow(spacing: 8) {
-                ForEach(chips, id: \.self) { chip in
-                    Text(chip).font(.footnote)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color(.secondarySystemFill), in: Capsule())
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Genres: " + chips.joined(separator: ", "))
-        }
+    private var series: KomgaSeries { fetched ?? route.series }
+
+    private var about: SeriesAboutInfo {
+        let series = series
+        let parsed = self.parsed ?? Self.parse(series)
+        return SeriesAboutInfo(
+            title: series.title, author: series.authorText, status: series.statusText, sourceName: route.server.title,
+            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)))
+    }
+
+    private static func parse(_ series: KomgaSeries) -> SeriesDescription {
+        SeriesDescription.parse(series.metadata?.summary ?? "", title: series.title, extraTitles: series.alternateTitleList)
     }
 
     @ViewBuilder
@@ -483,8 +485,16 @@ private struct KomgaBooksView: View {
 
     private func load() async {
         do {
+            if route.series.metadata == nil {
+                fetched = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source)
+            }
+            parsed = Self.parse(series)
             let all = try await komgaBooks(route)
             books = all
+            // A Library row carries no metadata; without the server's answer the stored titles stay as they are.
+            if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
+                saved.alternativeTitles = about.alternativeTitles
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -794,43 +804,6 @@ private extension View {
             Button("OK") { message.wrappedValue = nil; onDismiss() }
         } message: {
             Text(message.wrappedValue ?? "")
-        }
-    }
-}
-
-/// Lays children out left to right and wraps to a new line when a row is full.
-private struct ChipFlow: Layout {
-    var spacing: CGFloat
-
-    private func rows(_ subviews: Subviews, width: CGFloat) -> [[Subviews.Element]] {
-        var rows: [[Subviews.Element]] = [[]]
-        var x: CGFloat = 0
-        for view in subviews {
-            let w = view.sizeThatFits(.unspecified).width
-            if x > 0, x + w > width { rows.append([]); x = 0 }
-            rows[rows.count - 1].append(view)
-            x += w + spacing
-        }
-        return rows
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let heights = rows.map { $0.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0 }
-        return CGSize(width: proposal.width ?? 0, height: heights.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(subviews, width: bounds.width) {
-            var x = bounds.minX
-            let height = row.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-            for view in row {
-                let size = view.sizeThatFits(.unspecified)
-                view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += height + spacing
         }
     }
 }

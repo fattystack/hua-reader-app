@@ -62,6 +62,10 @@ struct SettingsView: View {
                 ))
             }
 
+            Section("Browse") {
+                NavigationLink("Title Languages") { TitleLanguagesView() }
+            }
+
             Section {
                 Toggle("iCloud Sync (Pro)", isOn: Binding(
                     get: { iCloudSync && CloudSync.isAvailable },
@@ -128,6 +132,56 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPaywall) { PaywallView() }
+    }
+}
+
+/// Which languages the series page shows alternative titles in.
+struct TitleLanguagesView: View {
+    @AppStorage(TitleLanguages.languagesKey) private var stored = ""
+    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+
+    private static let device = Locale.current.language.languageCode?.identifier ?? "en"
+    private static let languages = [device] + ["en", "ja", "ko", "zh", "es", "pt", "fr", "de", "it", "ru", "id", "vi", "th", "ar"]
+        .filter { $0 != device }
+
+    // shortcut: unchecking the last language falls back to the defaults, so at least one is always on.
+    private var selected: Set<String> { TitlePreferences(stored: stored).languages }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Self.languages, id: \.self) { code in
+                    Button {
+                        var next = selected
+                        if !next.insert(code).inserted { next.remove(code) }
+                        stored = Self.languages.filter(next.contains).joined(separator: ",")
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(TitleLanguages.name(code))
+                                if code == Self.device {
+                                    Text("Device language").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if selected.contains(code) { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(selected.contains(code) ? .isSelected : [])
+                }
+            } header: {
+                Text("Alternative titles are shown in these languages.").textCase(nil)
+            } footer: {
+                Text("Titles in other languages stay behind Show All. Search always matches every title.")
+            }
+            Section {
+                Toggle("Hide original-language title", isOn: $hideOriginal)
+            }
+        }
+        .navigationTitle("Title Languages")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
