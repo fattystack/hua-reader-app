@@ -1,0 +1,299 @@
+import ReaderCore
+import SwiftUI
+import UIKit
+
+/// Settings keys and names for "Title Languages" (Settings > Browse).
+enum TitleLanguages {
+    /// Comma-joined language codes; empty means English plus the device language.
+    static let languagesKey = "titleLanguages"
+    static let hideOriginalKey = "titleLanguagesHideOriginal"
+
+    static func name(_ tag: String) -> String {
+        tag == "und" ? "Other" : Locale.current.localizedString(forLanguageCode: tag) ?? tag
+    }
+}
+
+/// What the About section of a series page shows, whatever the source.
+struct SeriesAboutInfo {
+    var title: String
+    var author: String?
+    var artist: String?
+    var status: String?
+    var sourceName: String?
+    var sourceLanguage: String?
+    var genres: [String] = []
+    var summary = ""
+    var alternativeTitles: [String] = []
+    /// The series cover, drawn small on the About page.
+    var cover: AnyView?
+
+    func titles(languages: String, hideOriginal: Bool) -> (shown: [String], hidden: [String]) {
+        TitlePreferences(stored: languages, hideOriginalLanguage: hideOriginal).split(alternativeTitles, sourceLanguage: sourceLanguage)
+    }
+}
+
+extension Theme {
+    /// Cards are rounder with Liquid Glass.
+    static var cardRadius: CGFloat { if #available(iOS 26, *) { 26 } else { 12 } }
+}
+
+/// Lays children out left to right and wraps to a new line when a row is full.
+struct ChipFlow: Layout {
+    var spacing: CGFloat
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [[Subviews.Element]] {
+        var rows: [[Subviews.Element]] = [[]]
+        var x: CGFloat = 0
+        for view in subviews {
+            let w = view.sizeThatFits(.unspecified).width
+            if x > 0, x + w > width { rows.append([]); x = 0 }
+            rows[rows.count - 1].append(view)
+            x += w + spacing
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(subviews, width: proposal.width ?? .infinity)
+        let heights = rows.map { $0.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0 }
+        return CGSize(width: proposal.width ?? 0, height: heights.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            var x = bounds.minX
+            let height = row.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+            for view in row {
+                let size = view.sizeThatFits(.unspecified)
+                view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += height + spacing
+        }
+    }
+}
+
+private struct Chip: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.system(size: 12, design: .rounded)).lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color(.secondarySystemFill), in: Capsule())
+    }
+}
+
+/// Summary, one line of genres and the "Also known as" strip; shows nothing for a series without metadata.
+struct SeriesAboutSection: View {
+    let info: SeriesAboutInfo
+    @AppStorage(TitleLanguages.languagesKey) private var languages = ""
+    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+
+    var body: some View {
+        let split = info.titles(languages: languages, hideOriginal: hideOriginal)
+        if !(info.summary.isEmpty && info.genres.isEmpty && info.alternativeTitles.isEmpty) {
+            VStack(alignment: .leading, spacing: 12) {
+                if !info.summary.isEmpty { SummaryText(info: info) }
+                if !info.genres.isEmpty { genreLine }
+                if !info.alternativeTitles.isEmpty { alsoKnownAs(split.shown) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+        }
+    }
+
+    /// The most genres that fit on one line, then "+N" for the rest.
+    private var genreLine: some View {
+        let genres = info.genres
+        return ViewThatFits(in: .horizontal) {
+            ForEach(Array((0...genres.count).reversed()), id: \.self) { count in
+                HStack(spacing: 6) {
+                    ForEach(genres.prefix(count), id: \.self) { Chip(text: $0) }
+                    if count < genres.count { Chip(text: "+\(genres.count - count)") }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Genres: " + genres.joined(separator: ", "))
+    }
+
+    private func alsoKnownAs(_ shown: [String]) -> some View {
+        let first = Array(shown.prefix(2))
+        let more = info.alternativeTitles.count - first.count
+        return NavigationLink {
+            AllTitlesView(info: info)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ALSO KNOWN AS").font(.caption.smallCaps()).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        if !first.isEmpty { Text(first.joined(separator: " · ")).lineLimit(1) }
+                        if more > 0 {
+                            Text(first.isEmpty ? "\(more) in other languages" : "+\(more)")
+                                .foregroundStyle(Color.accentColor).layoutPriority(1)
+                        }
+                    }
+                    .font(.subheadline)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Also known as")
+        .accessibilityValue(first.joined(separator: ", ") + (more > 0 ? ", and \(more) more" : ""))
+    }
+}
+
+private struct Heights: Equatable {
+    var clamped: CGFloat = 0
+    var full: CGFloat = 0
+}
+
+private struct HeightsKey: PreferenceKey {
+    static let defaultValue = Heights()
+    static func reduce(value: inout Heights, nextValue: () -> Heights) {
+        let next = nextValue()
+        value = Heights(clamped: max(value.clamped, next.clamped), full: max(value.full, next.full))
+    }
+}
+
+/// Three lines of the summary, with "More" opening the About page only when the text is cut off.
+private struct SummaryText: View {
+    let info: SeriesAboutInfo
+    @State private var heights = Heights()
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(info.summary).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
+                // The same text unclamped, only measured.
+                .background(alignment: .top) {
+                    Text(info.summary).fixedSize(horizontal: false, vertical: true).hidden()
+                        .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
+                }
+                .onPreferenceChange(HeightsKey.self) { heights = $0 }
+            if heights.full > heights.clamped + 1 {
+                NavigationLink("More") { SeriesAboutView(info: info) }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("summary-more")
+            }
+        }
+    }
+}
+
+/// The pushed "About" page.
+struct SeriesAboutView: View {
+    let info: SeriesAboutInfo
+    @AppStorage(TitleLanguages.languagesKey) private var languages = ""
+    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+
+    var body: some View {
+        let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
+        let details = [("Author", info.author), ("Artist", info.artist), ("Status", info.status), ("Source", info.sourceName)]
+            .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } }
+        List {
+            Section {
+                HStack(spacing: 16) {
+                    if let cover = info.cover {
+                        cover.frame(width: 64, height: 96)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(info.title).font(.headline)
+                        let line = [info.author, info.status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !line.isEmpty { Text(line).font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                }
+                .listRowBackground(Color.clear)
+            }
+            if !info.summary.isEmpty {
+                Section("Description") { Text(info.summary).textSelection(.enabled) }
+            }
+            if !details.isEmpty {
+                Section("Details") {
+                    ForEach(details, id: \.0) { label, value in
+                        LabeledContent(label, value: value)
+                    }
+                }
+            }
+            if !info.genres.isEmpty {
+                Section("Genres") {
+                    ChipFlow(spacing: 8) { ForEach(info.genres, id: \.self) { Chip(text: $0) } }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Genres: " + info.genres.joined(separator: ", "))
+                }
+            }
+            if !info.alternativeTitles.isEmpty {
+                Section("Also Known As") {
+                    ForEach(shown, id: \.self) { TitleRow(title: $0, showLanguage: true) }
+                    NavigationLink("Show All \(info.alternativeTitles.count) Titles") { AllTitlesView(info: info) }
+                }
+            }
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A title with its language and a button that copies it.
+private struct TitleRow: View {
+    let title: String
+    let showLanguage: Bool
+
+    var body: some View {
+        HStack {
+            Text(title).textSelection(.enabled)
+            Spacer(minLength: 8)
+            if showLanguage {
+                Text(TitleLanguages.name(TitleLanguage.tag(title))).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Button {
+                UIPasteboard.general.string = title
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } label: {
+                Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Copy \(title)")
+        }
+    }
+}
+
+/// Every alternative title by language, or only the reader's languages.
+struct AllTitlesView: View {
+    let info: SeriesAboutInfo
+    @AppStorage(TitleLanguages.languagesKey) private var languages = ""
+    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+    @State private var all = false
+
+    var body: some View {
+        let titles = all ? info.alternativeTitles : info.titles(languages: languages, hideOriginal: hideOriginal).shown
+        let groups = Dictionary(grouping: titles, by: TitleLanguage.tag)
+        let order = titles.map(TitleLanguage.tag).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        List {
+            Section {
+                Picker("Show", selection: $all) {
+                    Text("My Languages").tag(false)
+                    Text("All \(info.alternativeTitles.count)").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            ForEach(order, id: \.self) { tag in
+                Section(TitleLanguages.name(tag)) {
+                    ForEach(groups[tag] ?? [], id: \.self) { TitleRow(title: $0, showLanguage: false) }
+                }
+            }
+        }
+        .navigationTitle("All Titles")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

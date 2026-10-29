@@ -91,7 +91,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
             ].filter { term == nil || $0.0.lowercased().contains(term!) }.map {
                 // s3 shares a genre and the author with s1, s4 shares nothing, s2 has no metadata.
                 let extras = switch $0.2 {
-                case "s1": #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
+                case "s1": #","metadata":{"status":"ONGOING","genres":["Fantasy","Mystery","Drama","Seinen"],"summary":"A made-up Komga series. Its hero finds a broken sword and every swing makes him stronger. Kings and guilds start to notice the blacksmith who never sleeps. Each volume raises the stakes a little more.","alternateTitles":[{"label":"Korean","title":"템빨"},{"label":"English","title":"Overgeared"},{"label":"Japanese","title":"テムパル"}]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
                 case "s3": #","metadata":{"genres":["Fantasy"]},"booksMetadata":{"authors":[{"name":"Mika Sato","role":"writer"}]}"#
                 case "s4": #","metadata":{"genres":["Sports"]}"#
                 default: ""

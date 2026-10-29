@@ -271,6 +271,14 @@ struct OPDSBookView: View {
         return "This entry has no download."
     }
 
+    private var about: SeriesAboutInfo {
+        let parsed = SeriesDescription.parse(book.entry.summary ?? "", title: book.entry.title)
+        return SeriesAboutInfo(
+            title: book.entry.title, author: book.entry.author, sourceName: book.series, summary: parsed.summary,
+            alternativeTitles: parsed.alternativeTitles,
+            cover: AnyView(OPDSThumbnail(url: book.entry.thumbnail, source: book.source)))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -290,9 +298,7 @@ struct OPDSBookView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                if let summary = book.entry.summary {
-                    Text(summary).font(.body)
-                }
+                SeriesAboutSection(info: about).padding(.horizontal, -16)
                 if case .failed(let message) = queued?.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }

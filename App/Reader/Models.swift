@@ -149,6 +149,8 @@ final class SavedSeries {
     var lastPage: Int = 0
     var lastReadAt: Date?
     var hiddenFromHistoryAt: Date?
+    /// Kept so the Library search finds the series by a title that is hidden on its page.
+    var alternativeTitles: [String] = []
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID

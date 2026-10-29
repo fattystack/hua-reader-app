@@ -42,7 +42,7 @@ enum UITestSeed {
         try? context.delete(model: UpdateRecord.self)
         try? context.delete(model: SavedSeries.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(RemoteReaderView.modeDefaultsKey("")) {

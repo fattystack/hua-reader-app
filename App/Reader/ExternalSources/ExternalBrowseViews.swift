@@ -249,6 +249,7 @@ struct ExternalSeriesView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
 
     init(route: ExternalSeriesRoute) {
         self.route = route
@@ -258,6 +259,18 @@ struct ExternalSeriesView: View {
     /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
     private var seriesComics: [String: ComicRecord] {
         Dictionary(comics.filter { $0.seriesName == series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private var about: SeriesAboutInfo {
+        let parsed = SeriesDescription.parse(series.description, title: series.title)
+        let package = extensions.first { $0.pkg == route.pkg }
+        let status = [1: "Ongoing", 2: "Completed", 3: "Licensed", 4: "Publishing Finished", 5: "Cancelled", 6: "On Hiatus"][series.status]
+        return SeriesAboutInfo(
+            title: series.title, author: series.author.isEmpty ? nil : series.author, artist: series.artist.isEmpty ? nil : series.artist,
+            status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
+            genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url)))
     }
 
     private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
@@ -278,7 +291,7 @@ struct ExternalSeriesView: View {
                         ExternalErrorDetailsButton(error: failure)
                     }
                 }
-                if !series.description.isEmpty { Text(series.description) }
+                SeriesAboutSection(info: about).padding(.horizontal, -16)
                 if !chapters.isEmpty { chapterList }
             }
             .padding()

@@ -19,6 +19,12 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
         public var status: String?
         public var genres: [String]?
         public var tags: [String]?
+        public var summary: String?
+        public var alternateTitles: [AlternateTitle]?
+    }
+    public struct AlternateTitle: Codable, Hashable, Sendable {
+        public var label: String?
+        public var title: String
     }
     public struct BooksMetadata: Codable, Hashable, Sendable {
         public struct Author: Codable, Hashable, Sendable {
@@ -45,6 +51,9 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
         let names = authors.map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
         return names.isEmpty ? nil : names.joined(separator: ", ")
     }
+
+    /// The server's own alternate titles, as plain strings.
+    public var alternateTitleList: [String] { (metadata?.alternateTitles ?? []).map(\.title) }
 
     /// Genres, else tags, for the chips under the summary.
     public var genreChips: [String] { metadata?.genres?.isEmpty == false ? metadata!.genres! : (metadata?.tags ?? []) }

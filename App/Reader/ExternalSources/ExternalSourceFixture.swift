@@ -12,8 +12,19 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
 
     static let titles = ["Fixture Popular One", "Fixture Popular Two", "Fixture Popular Three", "Fixture Popular Four", "Fixture Popular Five"]
 
+    static let longDescription = """
+        A made-up series for tests. Its hero finds a broken sword and a glitching forge, and every swing makes him stronger. \
+        Kings and guilds start to notice the blacksmith who never sleeps. Each volume raises the stakes a little more. \
+        Along the way he collects friends, rivals and an unreasonable amount of armour. The truth behind the forge waits at the end.
+
+        Alternative Titles:
+        템빨 • Overgeared • Grid's Item Peak • テムパル • 装备之神 • Во всеоружии
+        """
+
     private func series(_ title: String) -> ExternalSeries {
-        ExternalSeries(title: title, author: "Fixture Author", description: "A made-up series for tests.", status: 1,
+        ExternalSeries(title: title, author: "Fixture Author",
+                       description: title == Self.titles[0] ? Self.longDescription : "A made-up series for tests.",
+                       genre: title == Self.titles[0] ? "Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality" : "", status: 1,
                        thumbnail_url: "https://external.test/cover/\(title.count)", url: "/series/\(title.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
 
