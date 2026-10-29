@@ -91,8 +91,8 @@ struct SourceInitialTile: View {
         Text(letter)
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 30, height: 30)
+            .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 }
