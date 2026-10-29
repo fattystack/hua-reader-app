@@ -80,6 +80,14 @@ struct ChipFlow: Layout {
     }
 }
 
+private extension View {
+    /// The rounded grey row the About section's links sit in; at least 44 pt tall.
+    func card() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+    }
+}
+
 private struct Chip: View {
     let text: String
 
@@ -98,21 +106,35 @@ struct SeriesAboutSection: View {
 
     var body: some View {
         let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
-        if !(info.summary.isEmpty && info.genres.isEmpty && info.alternativeTitles.isEmpty) {
+        if !(info.summary.isEmpty && info.genres.isEmpty && info.alternativeTitles.isEmpty && info.stats.isEmpty) {
             VStack(alignment: .leading, spacing: 12) {
                 if !info.summary.isEmpty { SummaryText(text: info.summary) }
                 if !info.genres.isEmpty { genreLine }
                 if !shown.isEmpty {
                     alsoKnownAs(shown)
-                } else if info.genres.isEmpty && !info.alternativeTitles.isEmpty {
-                    // No strip and no genre line to open the About page from, so keep a way to its title list.
-                    NavigationLink("Show All \(info.alternativeTitles.count) Titles") { SeriesAboutView(info: info) }
-                        .font(.subheadline.weight(.semibold))
+                } else if info.genres.isEmpty {
+                    // No strip and no genre line to open the About page from, so keep a row that does.
+                    aboutLink
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
         }
+    }
+
+    /// "Show All N Titles" when there are titles to list, else "Details" (author, status, rank and the like).
+    private var aboutLink: some View {
+        let count = info.alternativeTitles.count
+        return NavigationLink { SeriesAboutView(info: info) } label: {
+            HStack(spacing: 8) {
+                Text(count > 0 ? "Show All \(count) Titles" : "Details").font(.subheadline)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("about-link")
     }
 
     /// The most genres that fit on one line, then "+N" for the rest; opens the About page, which has them all.
@@ -152,8 +174,7 @@ struct SeriesAboutSection: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .card()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Also known as")

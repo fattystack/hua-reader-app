@@ -14,7 +14,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         app.buttons["Fixture Manga"].tap()
     }
 
-    private func openExternalSeries(_ name: String = "Fixture Popular One", titleLanguages: String? = nil) {
+    private func openExternalSeries(_ name: String = "Fixture Popular One", titleLanguages: String? = nil, ready: String = "summary-more") {
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             + (titleLanguages.map { ["-titleLanguages", $0] } ?? [])
         XCUIDevice.shared.orientation = .portrait
@@ -37,7 +37,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         tab("Browse").tap()
         app.buttons["external-source-fixture.a"].tap()
         app.buttons[name].tap()
-        XCTAssertTrue(app.buttons["summary-more"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons[ready].waitForExistence(timeout: 10))
     }
 
     private var summary: XCUIElement {
@@ -200,5 +200,45 @@ final class SeriesAboutTests: ReaderUITestCase {
         snap("15-estate-about-no-strip")
         app.swipeUp()
         XCTAssertTrue(app.buttons["Show All 30 Titles"].waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    private func assertDetails(_ details: [String]) {
+        for detail in details {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", detail)).firstMatch.exists, detail)
+        }
+    }
+
+    /// No genres, no titles and no summary, only a stats line: the section must still open the About page.
+    func testSeriesWithOnlyStatsStillOpensAbout() {
+        openExternalSeries("Fixture Popular Four", ready: "about-link")
+        XCTAssertFalse(app.buttons["summary-more"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Rank'")).firstMatch.exists)
+        XCTAssertEqual(app.buttons["about-link"].label, "Details")
+        snap("16-stats-only-series")
+        app.buttons["about-link"].tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        assertDetails(["Rank, #3", "Rating, 9.91"])
+        snap("17-stats-only-about")
+    }
+
+    /// An OPDS book never has genres: with a summary and a stats line the Details row opens the About page.
+    func testOPDSBookWithoutGenresOpensAbout() {
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        tab("Browse").tap()
+        app.buttons["Fixture Library, opds.test"].tap()
+        app.buttons["All Comics"].tap()
+        let book = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fixture Chapter Two'")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        book.tap()
+        XCTAssertTrue(app.staticTexts["A hero rises."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Rank'")).firstMatch.exists)
+        XCTAssertEqual(app.buttons["about-link"].label, "Details")
+        snap("18-opds-book-details-link")
+        app.buttons["about-link"].tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        assertDetails(["Rank, #12", "Rating, 8.5"])
+        snap("19-opds-book-about")
     }
 }

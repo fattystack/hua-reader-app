@@ -27,6 +27,8 @@ public struct SeriesDescription: Equatable, Sendable {
     /// `extraTitles` (a source's own field) go first; `title` is dropped from the list.
     /// shortcut: a heading needs a colon or its own line, so "Alternative history..." stays prose.
     /// shortcut: a closing run of 2+ bullets under 80 characters counts as titles, so a bulleted list of notes would too.
+    /// shortcut: a bullet shaped "Label: value" never joins that run, so a title with a subtitle ("Solo Leveling: Ragnarok") at
+    /// the end of a heading-less list keeps the whole list in the description; under a heading it is still a title.
     public static func parse(_ raw: String, title: String? = nil, extraTitles: [String] = []) -> SeriesDescription {
         let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var kept: [String] = []
@@ -56,7 +58,11 @@ public struct SeriesDescription: Equatable, Sendable {
         var closing: [String] = []
         while end > 0 {
             let line = kept[end - 1]
-            if !line.isEmpty { guard bulletTitle(line) != nil else { break }; closing.insert(line, at: 0) }
+            if !line.isEmpty {
+                // "- Translator: Kim" is a credit, not a title.
+                guard let item = bulletTitle(line), labelled(item) == nil else { break }
+                closing.insert(line, at: 0)
+            }
             end -= 1
         }
         if closing.count >= 2 { kept.removeSubrange(end...); listed += closing }
@@ -84,11 +90,14 @@ public struct SeriesDescription: Equatable, Sendable {
     /// "Rank: #3 • Rating: 9.91" as label and value pairs. Needs two or more, so a sentence with one colon is not a stats line.
     private static func statLine(_ line: String) -> [Stat]? {
         let parts = line.components(separatedBy: "•").map { $0.trimmingCharacters(in: .whitespaces) }
-        let stats = parts.compactMap { part -> Stat? in
-            guard let match = statPattern.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)) else { return nil }
-            return Stat(label: String(part[Range(match.range(at: 1), in: part)!]), value: String(part[Range(match.range(at: 2), in: part)!]))
-        }
+        let stats = parts.compactMap(labelled)
         return stats.count >= 2 && stats.count == parts.count ? stats : nil
+    }
+
+    /// "Rank: #3" as a label and a value, or nil when `part` is not shaped like that.
+    private static func labelled(_ part: String) -> Stat? {
+        guard let match = statPattern.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)) else { return nil }
+        return Stat(label: String(part[Range(match.range(at: 1), in: part)!]), value: String(part[Range(match.range(at: 2), in: part)!]))
     }
 
     /// A line that ends like a sentence, or runs long with no separator, is story text rather than titles.

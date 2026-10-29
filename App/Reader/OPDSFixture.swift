@@ -200,7 +200,7 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static func entry(_ key: String) -> String {
         """
         <entry><title>\(books[key] ?? key)</title><id>\(key)</id><author><name>Fixture Author</name></author>
-        <summary>A generated test comic with three pages.</summary>
+        <summary>\(key == "Two" ? "Rank: #12 • Rating: 8.5\n\nA hero rises." : "A generated test comic with three pages.")</summary>
         <link rel="http://opds-spec.org/image/thumbnail" href="/t/\(key).jpg" type="image/jpeg"/>
         <link rel="http://opds-spec.org/acquisition" href="/dl/\(key).cbz" type="application/vnd.comicbook+zip"/></entry>
         """

@@ -137,6 +137,19 @@ import Testing
         #expect(SeriesDescription.parse("Story.\n\n--\n---").summary == "Story.\n\n--\n---")
     }
 
+    @Test func creditBulletsStayInTheDescription() {
+        let credits = "Story.\n\n- Translator: Kim\n- Raws: Naver"
+        let parsed = SeriesDescription.parse(credits)
+        #expect(parsed.summary == credits)
+        #expect(parsed.alternativeTitles.isEmpty)
+        // A credit at the end of the run keeps it out; titles above it are not lifted either.
+        let mixed = "Story.\n\n- One\n- Two\n- Translator: Kim"
+        #expect(SeriesDescription.parse(mixed).alternativeTitles.isEmpty)
+        // Under a heading the list is explicit, so a title with a subtitle still counts.
+        let headed = SeriesDescription.parse("Story.\n\nAlternative Titles:\n- Solo Leveling: Ragnarok\n- Only I Level Up")
+        #expect(headed.alternativeTitles == ["Solo Leveling: Ragnarok", "Only I Level Up"])
+    }
+
     @Test func statsLineLeavesTheSummary() {
         let parsed = SeriesDescription.parse("Rank: #12 • Rating: 8.5\n\nA hero rises.")
         #expect(parsed.summary == "A hero rises.")
