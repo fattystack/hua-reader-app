@@ -403,6 +403,9 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     private let imageViews: [UIImageView]
     private var loading: Set<Int> = []
     private var generation = 0
+    private var maxPixel: CGFloat = 0
+    /// Showing (or decoding) the zoom-sized images.
+    private var sharp = false
 
     var isZoomed: Bool { zoomScale > 1.01 }
 
@@ -454,10 +457,12 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         let zoomed = isZoomed
         isScrollEnabled = zoomed
         panGestureRecognizer.isEnabled = zoomed
+        if zoomed { loadSharp() } else { dropSharp() }
         onZoomed?(zoomed)
     }
 
     func loadIfNeeded(maxPixel: CGFloat) {
+        self.maxPixel = maxPixel
         for (index, url) in urls.enumerated() where imageViews[index].image == nil && !loading.contains(index) {
             if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel) {
                 imageViews[index].image = cached
@@ -473,13 +478,43 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
                 loading.remove(index)
                 guard let image = loaded?.image else { return }
                 PageImageCache.shared.store(image, for: url, maxPixel: maxPixel)
+                // A zoom decode that landed first is sharper; keep it.
+                if imageViews[index].image == nil { imageViews[index].image = image }
+            }
+        }
+    }
+
+    /// Zoomed past 1x: decode again at full resolution (up to 8192 px, as the other readers cap it), so text stays crisp.
+    private func loadSharp() {
+        let pixel = min(8192, maxPixel * maximumZoomScale)
+        guard !sharp, pixel > maxPixel else { return }
+        sharp = true
+        let token = generation
+        for (index, url) in urls.enumerated() {
+            Task {
+                let loaded = await Task.detached(priority: .userInitiated) {
+                    PageDecoder.load(url: url, maxPixel: pixel)
+                }.value
+                guard token == generation, sharp, let image = loaded?.image else { return }
                 imageViews[index].image = image
+            }
+        }
+    }
+
+    /// Back at 1x: return to the cached screen-sized images so slots don't hold full-size bitmaps.
+    private func dropSharp() {
+        guard sharp else { return }
+        sharp = false
+        for (index, url) in urls.enumerated() {
+            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel) {
+                imageViews[index].image = cached
             }
         }
     }
 
     func unload() {
         generation += 1
+        sharp = false
         loading.removeAll()
         imageViews.forEach { $0.image = nil }
         resetZoom()

@@ -57,7 +57,7 @@ enum ImportFailure: LocalizedError {
 enum ComicImporter {
     // shortcut: one flat 2 GB cap per file or folder (same as the archive limit), raise it if real libraries need more.
     nonisolated static let maxImportBytes: Int64 = 2 * 1024 * 1024 * 1024
-    /// Longest side of a rendered PDF page, in pixels.
+    /// Smallest long side of a rendered PDF page, in pixels; larger screens render at their own size.
     nonisolated static let pdfPageLongSide: CGFloat = 2000
 
     nonisolated static func stage(_ urls: [URL], inbox: URL) throws -> [StagedFile] {
@@ -94,6 +94,7 @@ enum ComicImporter {
         staged: [StagedFile],
         libraryRoot: URL,
         fallbackDate: String,
+        pdfLongSide: CGFloat,
         progress: @escaping @Sendable (ImportEvent) -> Void
     ) -> ImportBatch {
         var comics: [BuiltComic] = []
@@ -125,7 +126,7 @@ enum ComicImporter {
                 if file.isFolder {
                     comic = try importFolder(file, title: title, libraryRoot: libraryRoot, progress: report)
                 } else if PageList.kind(forFileName: file.originalName) == .pdf {
-                    comic = try importPDF(file, title: title, libraryRoot: libraryRoot, progress: report)
+                    comic = try importPDF(file, title: title, longSide: pdfLongSide, libraryRoot: libraryRoot, progress: report)
                 } else {
                     comic = try importArchive(file, title: title, libraryRoot: libraryRoot, progress: report)
                 }
@@ -185,6 +186,7 @@ enum ComicImporter {
     private nonisolated static func importPDF(
         _ file: StagedFile,
         title: String,
+        longSide: CGFloat,
         libraryRoot: URL,
         progress: (Int, Int) -> Void
     ) throws -> BuiltComic {
@@ -198,8 +200,8 @@ enum ComicImporter {
             var stored: [StoredPage] = []
             for index in 0..<document.pageCount {
                 try autoreleasepool {
-                    guard let page = document.page(at: index), let image = render(page),
-                        let data = image.jpegData(compressionQuality: 0.8)
+                    guard let page = document.page(at: index), let image = render(page, longSide: longSide),
+                        let data = image.jpegData(compressionQuality: 0.95)
                     else { throw ImportFailure.corruptPDF }
                     let name = PageList.storedPageFileName(index: index, originalName: "page.jpg")
                     try data.write(to: directory.appendingPathComponent(name))
@@ -216,14 +218,14 @@ enum ComicImporter {
         }
     }
 
-    /// White page, scaled so the longest side is `pdfPageLongSide` pixels.
-    private nonisolated static func render(_ page: PDFPage) -> UIImage? {
+    /// White page, scaled so the longest side is `longSide` pixels.
+    private nonisolated static func render(_ page: PDFPage, longSide: CGFloat) -> UIImage? {
         let box = page.bounds(for: .cropBox)
         let rotated = page.rotation % 180 != 0
         let width = rotated ? box.height : box.width
         let height = rotated ? box.width : box.height
         guard width > 1, height > 1 else { return nil }
-        let scale = pdfPageLongSide / max(width, height)
+        let scale = longSide / max(width, height)
         let size = CGSize(width: (width * scale).rounded(), height: (height * scale).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
