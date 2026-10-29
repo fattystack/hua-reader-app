@@ -144,10 +144,10 @@ struct OPDSFeedView: View {
             next = feed.next
             if !showingSearch { search = feed.search }
         } catch {
-            guard mine == generation else { return }
+            guard mine == generation, let reason = LoadFailure.reason(error) else { return }
             if !append { entries = [] }
             next = nil
-            errorMessage = error.localizedDescription
+            errorMessage = reason
         }
     }
 
@@ -157,7 +157,7 @@ struct OPDSFeedView: View {
             let feed = try await ServerClient.feed(url, source: location.source)
             return (feed.entries, feed.next)
         }
-        if let error = rest.error { errorMessage = error.localizedDescription }
+        if let error = rest.error, let reason = LoadFailure.reason(error) { errorMessage = reason }
         return (entries + rest.items).filter { $0.downloadAcquisition != nil }
     }
 
@@ -193,7 +193,7 @@ struct OPDSFeedView: View {
             showingSearch = true
             await load(url, append: false)
         } catch {
-            errorMessage = error.localizedDescription
+            if let reason = LoadFailure.reason(error) { errorMessage = reason }
         }
     }
 }
@@ -395,7 +395,7 @@ struct OPDSBookView: View {
             let start = max(0, min(try await session.startPage(chapter: ids.chapterId), stream.count - 1))
             reading = KavitaReading(session: session, ids: ids, stream: stream, start: start)
         } catch {
-            errorMessage = error.localizedDescription
+            if let reason = LoadFailure.reason(error) { errorMessage = reason }
         }
     }
 

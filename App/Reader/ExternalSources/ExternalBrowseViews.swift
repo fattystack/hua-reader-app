@@ -247,7 +247,7 @@ struct ExternalSourceView: View {
             hasNext = result.has_next
             page += 1
         } catch {
-            guard mine == generation else { return }
+            guard mine == generation, LoadFailure.reason(error) != nil else { return }
             failure = .of(error)
         }
     }
@@ -437,7 +437,7 @@ struct ExternalSeriesView: View {
                 let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
                 failure = nil
                 reading = ExternalReading(chapter: chapter, pages: pages)
-            } catch { failure = .of(error) }
+            } catch { if LoadFailure.reason(error) != nil { failure = .of(error) } }
             opening = nil
         }
     }
@@ -480,7 +480,7 @@ struct ExternalSeriesView: View {
             chapters = result.chapters
             saved?.refreshExternal(result.manga, chapterCount: result.chapters.count)
             failure = nil
-        } catch { failure = .of(error) }
+        } catch { if LoadFailure.reason(error) != nil { failure = .of(error) } }
     }
 }
 
@@ -559,7 +559,7 @@ enum ExternalBrowseSearch {
             let adapter = await ExternalSources.adapter(package.pkg)
             group.source = try await adapter.sources().first?.index ?? 0
             group.items = try await adapter.search(source: group.source, page: 1, query: term).mangas
-        } catch { group.error = error.localizedDescription }
+        } catch { group.error = LoadFailure.reason(error) }
         return group
     }
 }

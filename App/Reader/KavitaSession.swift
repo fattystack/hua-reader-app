@@ -45,6 +45,8 @@ struct KavitaSession: Sendable {
             return data
         } catch let error as ServerError {
             throw error
+        } catch where LoadFailure.isCancellation(error) {
+            throw error // not a network failure: callers tell it from one
         } catch {
             throw ServerError.network(error.localizedDescription)
         }

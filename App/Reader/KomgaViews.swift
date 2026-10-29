@@ -107,7 +107,7 @@ private struct KomgaLibrariesView: View {
             do {
                 libraries = try await komgaGet(server.api.libraries, source: server.source)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = LoadFailure.reason(error)
             }
             loaded = true
         }
@@ -166,8 +166,9 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
             items = all
             last = done
         } catch {
+            guard let reason = LoadFailure.reason(error) else { return } // a replaced load: the next one carries on
             last = true
-            errorMessage = error.localizedDescription
+            errorMessage = reason
         }
     }
 }
@@ -496,7 +497,7 @@ private struct KomgaBooksView: View {
                 saved.alternativeTitles = about.alternativeTitles
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = LoadFailure.reason(error)
         }
         loaded = true
     }
@@ -756,7 +757,8 @@ struct RemoteReaderView: View {
                     if let size = ImageHeader.pixelSize(of: data) { sizes[index] = size }
                     have.insert(index)
                 }
-                if step == min(2, count - 1) {
+                // Once: a Retry runs this again and must not send the reader back to the first page.
+                if step == min(2, count - 1), urls.isEmpty {
                     mode = initialMode()
                     page = first
                     sent = first
@@ -765,7 +767,8 @@ struct RemoteReaderView: View {
                 }
             }
         } catch {
-            if urls.isEmpty { errorMessage = error.localizedDescription } else { downloadError = "Couldn't download more pages. \(error.localizedDescription)" }
+            guard let reason = LoadFailure.reason(error) else { return } // a replaced or dismissed load is not a failure
+            if urls.isEmpty { errorMessage = reason } else { downloadError = "Couldn't download more pages. \(reason)" }
         }
     }
 

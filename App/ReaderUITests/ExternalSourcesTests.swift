@@ -58,8 +58,8 @@ final class ExternalSourcesTests: ReaderUITestCase {
     }
 
     /// Adds the fixture repository and opens it.
-    private func openFixtureRepo() {
-        app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    private func openFixtureRepo(_ extra: [String] = []) {
+        app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture"] + extra + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         tab("More").tap()
@@ -198,5 +198,50 @@ final class ExternalSourcesTests: ReaderUITestCase {
 
         done.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+    }
+
+    private func openFixtureChapter(_ extra: [String]) {
+        openFixtureRepo(extra)
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        tab("Browse").tap()
+        app.buttons["external-source-fixture.a"].tap()
+        app.buttons["Fixture Popular One"].tap()
+        let chapter = app.buttons["Chapter 1"]
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+        chapter.tap()
+    }
+
+    private var downloadBanner: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't download more pages")).firstMatch
+    }
+
+    /// The reader opens while the rest of the chapter is still downloading. That must not cancel the download,
+    /// and changing the mode or the display settings meanwhile must not either.
+    func testChapterOpensWithoutDownloadError() {
+        openFixtureChapter(["-UITestSlowPages"])
+        XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 15))
+        snap("104-external-reader-downloading")
+        let webtoon = app.buttons["Vertical, Webtoon"]
+        XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
+        webtoon.tap()
+        let settings = app.buttons["Display settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+        settings.tap()
+        XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertFalse(downloadBanner.waitForExistence(timeout: 6), "a cancelled or replaced load is not a failure")
+        snap("105-external-reader-downloaded")
+    }
+
+    /// A real failure mid-chapter shows its reason, and Retry downloads the rest.
+    func testDownloadFailureShowsReasonAndRetryRecovers() {
+        openFixtureChapter(["-UITestSlowPages", "-UITestFlakyPage"])
+        XCTAssertTrue(downloadBanner.waitForExistence(timeout: 15), String(app.debugDescription.prefix(3000)))
+        XCTAssertTrue(downloadBanner.label.contains("The network connection was lost."), downloadBanner.label)
+        snap("106-external-reader-failed")
+        app.buttons["Retry"].tap()
+        XCTAssertFalse(downloadBanner.waitForExistence(timeout: 6), "the retry fetched the missing page")
+        XCTAssertTrue(page(1, of: 8).exists)
     }
 }

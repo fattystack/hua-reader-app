@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import os
 import UIKit
 
 /// `-UITestExternalRepoFixture` or `-UITestExternalSourceFixture`: every installed package answers from this fake source,
@@ -9,6 +10,12 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         let args = ProcessInfo.processInfo.arguments
         return args.contains("-UITestExternalSourceFixture") || args.contains("-UITestExternalRepoFixture")
     }
+
+    /// `-UITestSlowPages`: chapters have 8 pages and each takes a moment, so the reader opens while the rest is still downloading.
+    static var slowPages: Bool { ProcessInfo.processInfo.arguments.contains("-UITestSlowPages") }
+    /// `-UITestFlakyPage`: the 7th page of a chapter fails the first time it is asked for (a network drop), then works.
+    static var flakyPage: Bool { ProcessInfo.processInfo.arguments.contains("-UITestFlakyPage") }
+    private static let dropped = OSAllocatedUnfairLock(initialState: false)
 
     static let titles = ["Fixture Popular One", "Fixture Popular Two", "Fixture Popular Three", "Fixture Popular Four", "Fixture Popular Five"]
 
@@ -45,12 +52,16 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         })
     }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] {
-        (0..<3).map { ExternalPage(index: $0, name: "", url: chapter.url + "/\($0)", image_url: "https://external.test/page/\($0)") }
+        (0..<(Self.slowPages ? 8 : 3)).map { ExternalPage(index: $0, name: "", url: chapter.url + "/\($0)", image_url: "https://external.test/page/\($0)") }
     }
     /// A solid block: indigo for covers, a shade per page so turning pages is visible.
     func image(source: Int, page: ExternalPage) async throws -> Data {
-        UIGraphicsImageRenderer(size: CGSize(width: 120, height: 180)).pngData { ctx in
-            UIColor.systemIndigo.withAlphaComponent(1 - CGFloat(page.index) * 0.25).setFill()
+        if Self.slowPages { try await Task.sleep(for: .milliseconds(400)) }
+        if Self.flakyPage, page.index == 6, !Self.dropped.withLock({ let was = $0; $0 = true; return was }) {
+            throw ExternalSourceError(message: "The network connection was lost.")
+        }
+        return UIGraphicsImageRenderer(size: CGSize(width: 120, height: 180)).pngData { ctx in
+            UIColor.systemIndigo.withAlphaComponent(max(0.2, 1 - CGFloat(page.index) * 0.25)).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 180))
         }
     }
