@@ -409,7 +409,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     init(urls: [URL], rtl: Bool) {
         self.urls = urls
         self.rtl = rtl
-        imageViews = urls.map { _ in FitImageView() }
+        imageViews = urls.map { _ in FitImageView(frame: .zero) }
         super.init(frame: .zero)
         minimumZoomScale = 1
         maximumZoomScale = 2.5

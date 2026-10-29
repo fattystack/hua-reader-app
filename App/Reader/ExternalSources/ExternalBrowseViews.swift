@@ -357,6 +357,7 @@ struct ExternalSeriesView: View {
             storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst,
             readAgain: SeriesDetailCapabilities.external.readAgainWhenFinished
         ).flatMap { target in chapters.first { $0.url == target.id } }
+        let longPress: (() -> Void)? = SeriesDetailCapabilities.external.libraryLongPress ? { changeLibrary() } : nil
         SeriesDetailView(
             title: series.title,
             author: series.author.isEmpty ? nil : series.author,
@@ -387,7 +388,7 @@ struct ExternalSeriesView: View {
                 hint: SeriesDetailCopy.libraryHint(inLibrary: saved != nil),
                 haptics: true,
                 action: changeLibrary,
-                longPress: SeriesDetailCapabilities.external.libraryLongPress ? changeLibrary : nil
+                longPress: longPress
             ),
             share: nil,
             tracking: nil,

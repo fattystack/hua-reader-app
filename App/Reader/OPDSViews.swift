@@ -343,12 +343,13 @@ private struct KavitaSeriesScreen: View {
     private var libraryControl: SeriesLibraryControl? {
         guard SeriesDetailCapabilities.kavita.library, server != nil else { return nil }
         let inLibrary = saved?.inLibrary == true
+        let longPress: (() -> Void)? = SeriesDetailCapabilities.kavita.libraryLongPress ? { toggleSaved() } : nil
         return SeriesLibraryControl(
             inLibrary: inLibrary,
             hint: SeriesDetailCopy.libraryHint(inLibrary: inLibrary),
             haptics: false,
             action: toggleSaved,
-            longPress: SeriesDetailCapabilities.kavita.libraryLongPress ? toggleSaved : nil
+            longPress: longPress
         )
     }
 
