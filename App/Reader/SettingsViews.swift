@@ -15,6 +15,8 @@ struct SettingsView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @State private var pickingFolder = false
+    @State private var confirmClearCookies = false
+    @State private var cookiesCleared = false
 
     private static let automatic = "auto"
 
@@ -94,6 +96,24 @@ struct SettingsView: View {
             }
 
             BackupSection()
+
+            Section {
+                Button("Clear cookies", role: .destructive) { confirmClearCookies = true }
+            } header: {
+                Text("Advanced")
+            } footer: {
+                Text(cookiesCleared
+                    ? "Cleared. A site may ask you to check again the next time it loads."
+                    : "Forgets the checks and sign-ins External Sources saved in the in-app browser.")
+            }
+            .confirmationDialog("Clear cookies?", isPresented: $confirmClearCookies, titleVisibility: .visible) {
+                Button("Clear cookies", role: .destructive) {
+                    WebCheck.clearCookies()
+                    cookiesCleared = true
+                }
+            } message: {
+                Text("External Sources will forget site checks and sign-ins from the in-app browser.")
+            }
 
             Section {
                 if let name = watched.folderName {

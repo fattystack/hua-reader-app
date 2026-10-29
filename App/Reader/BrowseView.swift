@@ -19,6 +19,7 @@ struct BrowseView: View {
     @State private var searching = false
     @State private var migrating = false
     @State private var library = ExternalLibraryController()
+    @State private var browser: BrowserRequest?
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     var body: some View {
@@ -49,6 +50,7 @@ struct BrowseView: View {
             #endif
             .sheet(isPresented: $showAddServer) { AddServerView() }
             .sheet(isPresented: $showPaywall) { PaywallView() }
+            .inAppBrowser($browser) { Task { await search() } }
             .externalLibraryDialogs(library)
         }
     }
@@ -133,13 +135,19 @@ struct BrowseView: View {
 
     private func externalSearchSection(_ group: ExternalSearchGroup) -> some View {
         Section(group.package.name) {
-            if let error = group.error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            if let failure = group.failure {
+                if failure.checkURL != nil {
+                    SourceLoadFailure(error: failure, prominent: false) {
+                        Task { await search() }
+                    } browse: { browser = BrowserRequest(url: $0) }
+                } else {
+                    Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                }
             }
             let saved = savedSeries.externalByKey
             ForEach(group.items) { series in
                 let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
-                Button { path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series)) } label: {
+                Button { path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL)) } label: {
                     HStack(spacing: 12) {
                         ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url)
                             .libraryBadge(entry != nil).frame(width: 44)

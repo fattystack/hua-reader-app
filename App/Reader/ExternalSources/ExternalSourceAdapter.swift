@@ -31,6 +31,7 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
     let index: Int
     let name: String
     let lang: String
+    /// The source's own site, when the engine reported one.
     var baseURL: String = ""
     var id: Int { index }
 
@@ -95,6 +96,8 @@ struct ExternalSourceError: LocalizedError, Sendable {
     let message: String
     /// The engine's technical message, shown behind a Details button.
     var detail: String?
+    /// The page to open when the source is behind a bot check. Nil for every other failure.
+    var checkURL: URL?
     var errorDescription: String? { message }
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
@@ -138,6 +141,9 @@ struct ExternalSourceError: LocalizedError, Sendable {
             return false
         }
         return lower.contains("graphql") || lower.contains("unexpected json") || lower.contains("serializationexception")
+    }
+    static func botCheck(url: URL) -> ExternalSourceError {
+        ExternalSourceError(message: "This site wants to check you're human", detail: url.absoluteString, checkURL: url)
     }
     static func of(_ error: Error) -> ExternalSourceError {
         error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)

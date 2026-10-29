@@ -127,6 +127,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let one = app.buttons["Fixture Popular One"]
         XCTAssertTrue(one.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Fixture Popular Five"].exists)
+        XCTAssertTrue(app.buttons["Open in Browser"].waitForExistence(timeout: 5))
         snap("98-external-source")
 
         let search = app.searchFields.firstMatch

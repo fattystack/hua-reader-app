@@ -1,5 +1,6 @@
 import DexVM
 import Foundation
+import ReaderCore
 import os
 
 /// The job queue the dexvm thread owns, so the thread never touches a freed engine.
@@ -85,28 +86,41 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
 
     private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let job = Once<String>()
-        let raw = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { cont in
-                job.wait(cont)
-                worker.add(background: background) {
-                    // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
-                    guard !job.isFinished else { return }
-                    Task {
-                        try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
-                        job.finish(.failure(ExternalSourceError.timeout))
+        let raw: String
+        do {
+            raw = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { cont in
+                    job.wait(cont)
+                    worker.add(background: background) {
+                        // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
+                        guard !job.isFinished else { return }
+                        EngineHTTPTrace.begin()
+                        Task {
+                            try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
+                            job.finish(.failure(ExternalSourceError.timeout))
+                        }
+                        var answer = self.ask(f)
+                        // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
+                        if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
+                        if let blocked = EngineHTTPTrace.peek() { answer = .failure(.botCheck(url: blocked)) }
+                        // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
+                        let abandoned = job.isFinished
+                        job.finish(answer.mapError { $0 as Error })
+                        if abandoned && !background { self.reset() }
                     }
-                    var answer = self.ask(f)
-                    // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
-                    if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
-                    // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
-                    let abandoned = job.isFinished
-                    job.finish(answer.mapError { $0 as Error })
-                    if abandoned && !background { self.reset() }
                 }
+            } onCancel: {
+                job.finish(.failure(CancellationError()))
             }
-        } onCancel: {
-            job.finish(.failure(CancellationError()))
+        } catch {
+            // The time limit often wins while a challenge page is still being read. Prefer the check we already saw.
+            if let url = EngineHTTPTrace.peek(), (error as? ExternalSourceError)?.checkURL == nil,
+               (error as? ExternalSourceError)?.message == ExternalSourceError.timeout.message {
+                throw ExternalSourceError.botCheck(url: url)
+            }
+            throw error
         }
+        if let url = EngineHTTPTrace.peek() { throw ExternalSourceError.botCheck(url: url) }
         let data = Data(raw.utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = obj["error"] as? String {
             throw ExternalSourceError.failed(e)
@@ -162,7 +176,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
 // shortcut: checked after the download finishes; stream with a delegate if large responses ever hurt memory.
 private let maxBody = 32 << 20
 
-/// Engine HTTP: the web check's cookies and user agent, so a passed check clears the retry. A source's own User-Agent wins.
+/// Engine HTTP: the browser's cookies, and the same user agent. A host the browser has checked keeps that agent; otherwise the source's own header is kept.
 let engineSession: URLSession = {
     let c = URLSessionConfiguration.ephemeral
     c.timeoutIntervalForRequest = 30
@@ -181,18 +195,32 @@ private let httpCallback: DexHttpCallback = { _, reqJSON in
     if let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) {
         var r = URLRequest(url: url)
         r.httpMethod = req["method"] as? String ?? "GET"
-        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+        var suggestedUA: String?
+        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 {
+            // One User-Agent only: the browser's, once a check has bound this host, otherwise the source's own.
+            if h[0].caseInsensitiveCompare("User-Agent") == .orderedSame { suggestedUA = h[1] }
+            else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+        }
+        r.setValue(WebCheck.userAgent(forHost: url.host ?? "", suggested: suggestedUA), forHTTPHeaderField: "User-Agent")
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)
         engineSession.dataTask(with: r) { data, resp, error in
             if let data, data.count > maxBody {
                 out["message"] = "response too large"
             } else if let http = resp as? HTTPURLResponse {
+                let pairs: [(String, String)] = http.allHeaderFields.compactMap { k, v in
+                    guard let name = k as? String, let value = v as? String else { return nil }
+                    return (name, value)
+                }
+                let body = data ?? Data()
+                if CloudflareChallenge.isChallenge(status: http.statusCode, headers: Dictionary(pairs, uniquingKeysWith: { a, _ in a }), body: body) {
+                    EngineHTTPTrace.note(url)
+                }
                 out = [
                     "code": http.statusCode,
                     "message": HTTPURLResponse.localizedString(forStatusCode: http.statusCode),
-                    "headers": http.allHeaderFields.compactMap { k, v in (k as? String).flatMap { k in (v as? String).map { [k, $0] } } },
-                    "body_b64": (data ?? Data()).base64EncodedString(),
+                    "headers": pairs.map { [$0.0, $0.1] },
+                    "body_b64": body.base64EncodedString(),
                 ]
             } else {
                 out["message"] = error?.localizedDescription ?? "no response"
@@ -203,4 +231,28 @@ private let httpCallback: DexHttpCallback = { _, reqJSON in
     }
     let data = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8)
     return strdup(String(decoding: data, as: UTF8.self))
+}
+
+/// The challenge URL seen by the one request the engine bridge is making. Cleared when that call starts.
+private enum EngineHTTPTrace {
+    private static let lock = NSLock()
+    private static var challenge: URL?
+
+    static func begin() {
+        lock.lock()
+        challenge = nil
+        lock.unlock()
+    }
+
+    static func note(_ url: URL) {
+        lock.lock()
+        if challenge == nil { challenge = url }
+        lock.unlock()
+    }
+
+    static func peek() -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        return challenge
+    }
 }

@@ -566,6 +566,8 @@ struct RemoteReaderView: View {
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var downloadError: String?
+    @State private var botCheckURL: URL?
+    @State private var browser: BrowserRequest?
 
     init(
         cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
@@ -627,6 +629,21 @@ struct RemoteReaderView: View {
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
+                if let url = botCheckURL {
+                    SourceLoadFailure(error: .botCheck(url: url), prominent: urls.isEmpty, retry: {
+                        botCheckURL = nil
+                        Task { await open() }
+                    }, browse: { browser = BrowserRequest(url: $0) })
+                    .padding(urls.isEmpty ? 0 : 16)
+                    .background {
+                        if !urls.isEmpty {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial)
+                        }
+                    }
+                    .padding(urls.isEmpty ? 0 : 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: urls.isEmpty ? .center : .bottom)
+                    .environment(\.colorScheme, .dark)
+                }
                 if urls.isEmpty {
                     ChromeIconButton(symbol: "xmark", label: "Close") { close() }
                         .padding()
@@ -654,6 +671,10 @@ struct RemoteReaderView: View {
             if new == urls.count - 1 { finished() }
         }
         .komgaAlert($errorMessage, title: errorTitle, onDismiss: { dismiss() })
+        .inAppBrowser($browser) {
+            botCheckURL = nil
+            Task { await open() }
+        }
     }
 
     private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
@@ -768,6 +789,10 @@ struct RemoteReaderView: View {
             }
         } catch {
             guard let reason = LoadFailure.reason(error) else { return } // a replaced or dismissed load is not a failure
+            if let url = (error as? ExternalSourceError)?.checkURL {
+                botCheckURL = url
+                return
+            }
             if urls.isEmpty { errorMessage = reason } else { downloadError = "Couldn't download more pages. \(reason)" }
         }
     }
