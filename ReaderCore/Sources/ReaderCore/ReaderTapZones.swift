@@ -15,18 +15,42 @@ public enum ReaderTapAction: String, Equatable, Sendable {
     }
 }
 
-/// One vertical band of the Mihon right-and-left layout, in screen fractions (0...1).
+/// How the screen splits into tap zones. Picked in Reader settings.
+public enum ReaderTapLayout: String, CaseIterable, Sendable {
+    /// Mihon's right-and-left bands. The default, and the only layout before the setting existed.
+    case sides
+    /// Mihon's L: the top band goes back, the bottom band goes forward, the middle row is the side bands.
+    case lShape
+    /// Every tap opens the menu. Pages turn by swiping.
+    case off
+
+    public static let key = "readerTapLayout"
+
+    public var label: String {
+        switch self {
+        case .sides: "Left and right"
+        case .lShape: "L-shape"
+        case .off: "Off"
+        }
+    }
+}
+
+/// One rectangle of a tap layout, in screen fractions (0...1).
 public struct ReaderTapZone: Equatable, Sendable {
     public var action: ReaderTapAction
     /// Inclusive start, as a fraction of the width.
     public var minX: Double
     /// Exclusive end, except the last band which runs to the right edge.
     public var maxX: Double
+    public var minY: Double
+    public var maxY: Double
 
-    public init(action: ReaderTapAction, minX: Double, maxX: Double) {
+    public init(action: ReaderTapAction, minX: Double, maxX: Double, minY: Double = 0, maxY: Double = 1) {
         self.action = action
         self.minX = minX
         self.maxX = maxX
+        self.minY = minY
+        self.maxY = maxY
     }
 
     public var label: String { action.label }
@@ -47,29 +71,53 @@ public enum ReaderTapZones {
     /// Webtoon taps advance by three quarters of the viewport, the same step Mihon scrolls.
     public static let verticalAdvanceFraction = 0.75
 
-    public static func action(xFraction: Double, mode: ReadingMode, zoomed: Bool = false) -> ReaderTapAction {
-        if zoomed { return .menu }
+    public static func action(
+        xFraction: Double,
+        yFraction: Double = 0.5,
+        mode: ReadingMode,
+        layout: ReaderTapLayout = .sides,
+        zoomed: Bool = false
+    ) -> ReaderTapAction {
+        if zoomed || layout == .off { return .menu }
         let x = min(1, max(0, xFraction.isFinite ? xFraction : 0.5))
+        let y = min(1, max(0, yFraction.isFinite ? yFraction : 0.5))
+        if layout == .lShape, y < menuStart { return .previous }
+        if layout == .lShape, y > menuEnd { return .next }
         let nextOnLeft = mode == .rtl
         if x < menuStart { return nextOnLeft ? .next : .previous }
         if x > menuEnd { return nextOnLeft ? .previous : .next }
         return .menu
     }
 
-    /// Left, menu, right. The side actions follow `mode`.
-    public static func zones(for mode: ReadingMode) -> [ReaderTapZone] {
-        [
-            ReaderTapZone(action: action(xFraction: 0, mode: mode), minX: 0, maxX: menuStart),
-            ReaderTapZone(action: .menu, minX: menuStart, maxX: menuEnd),
-            ReaderTapZone(action: action(xFraction: 1, mode: mode), minX: menuEnd, maxX: 1),
-        ]
+    /// Left, menu, right. The side actions follow `mode`. L-shape adds full-width top and bottom bands.
+    public static func zones(for mode: ReadingMode, layout: ReaderTapLayout = .sides) -> [ReaderTapZone] {
+        switch layout {
+        case .off:
+            return [ReaderTapZone(action: .menu, minX: 0, maxX: 1)]
+        case .sides:
+            return [
+                ReaderTapZone(action: action(xFraction: 0, mode: mode), minX: 0, maxX: menuStart),
+                ReaderTapZone(action: .menu, minX: menuStart, maxX: menuEnd),
+                ReaderTapZone(action: action(xFraction: 1, mode: mode), minX: menuEnd, maxX: 1),
+            ]
+        case .lShape:
+            return [
+                ReaderTapZone(action: .previous, minX: 0, maxX: 1, minY: 0, maxY: menuStart),
+                ReaderTapZone(action: action(xFraction: 0, mode: mode), minX: 0, maxX: menuStart, minY: menuStart, maxY: menuEnd),
+                ReaderTapZone(action: .menu, minX: menuStart, maxX: menuEnd, minY: menuStart, maxY: menuEnd),
+                ReaderTapZone(action: action(xFraction: 1, mode: mode), minX: menuEnd, maxX: 1, minY: menuStart, maxY: menuEnd),
+                ReaderTapZone(action: .next, minX: 0, maxX: 1, minY: menuEnd, maxY: 1),
+            ]
+        }
     }
 
     /// Spoken once with the first-open hint. Names the physical sides, not leading and trailing.
-    public static func hintSummary(mode: ReadingMode) -> String {
-        zones(for: mode).map { zone in
+    public static func hintSummary(mode: ReadingMode, layout: ReaderTapLayout = .sides) -> String {
+        zones(for: mode, layout: layout).map { zone in
             let side: String
-            if zone.minX == 0 {
+            if zone.minX == 0, zone.maxX == 1 {
+                side = zone.maxY <= menuStart ? "Top" : zone.minY >= menuEnd ? "Bottom" : "Anywhere"
+            } else if zone.minX == 0 {
                 side = "Left"
             } else if zone.maxX == 1 {
                 side = "Right"

@@ -70,18 +70,18 @@ final class ReaderTests: ReaderUITestCase {
 
         app.buttons["All reader settings"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        app.buttons["White"].tap()
+        pick("White", in: "Background")
         snap("25-reader-display-sheet")
-        app.buttons["Black"].tap() // this comic only; other comics keep the default background
+        pick("Black", in: "Background")
 
-        XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
         let night = app.switches["Night light"]
         XCTAssertTrue(night.waitForExistence(timeout: 5))
         XCTAssertEqual(night.value as? String, "0")
-        night.tap()
+        night.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() // the switch, not the label
         XCTAssertTrue(app.sliders["Warmth"].waitForExistence(timeout: 5))
 
-        app.buttons["Done"].tap()
+        dismissReaderSheet()
+        XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
         app.buttons["Back to library"].tap()
         XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
         tapRead() // back on the detail screen
@@ -94,7 +94,18 @@ final class ReaderTests: ReaderUITestCase {
         snap("24-reader-mode-reopened")
         XCTAssertTrue(ltr.isSelected)
         app.buttons["All reader settings"].tap()
+        XCTAssertTrue(app.switches["Night light"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
-        app.switches["Night light"].tap() // this comic only; the Settings default stays off
+        app.switches["Night light"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+
+    /// Chooses `option` from a settings row's menu.
+    private func pick(_ option: String, in row: String) {
+        app.buttons[row].tap()
+        let item = app.buttons[option]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), option)
+        item.tap()
+        XCTAssertTrue(app.buttons[row].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons[row].value as? String, option)
     }
 }

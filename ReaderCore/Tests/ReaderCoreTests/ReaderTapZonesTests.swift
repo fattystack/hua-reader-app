@@ -68,6 +68,58 @@ import Testing
         #expect(ReaderTapZones.scrolledOffset(current: -30, viewport: 800, content: 5000, forward: true) == 570)
     }
 
+    @Test(arguments: [ReadingMode.ltr, .rtl, .vertical])
+    func lShapeTurnsOnTheTopAndBottomBandsAndKeepsTheSidesInTheMiddle(mode: ReadingMode) {
+        let zones = ReaderTapZones.zones(for: mode, layout: .lShape)
+        #expect(zones.count == 5)
+        for zone in zones {
+            let x = (zone.minX + zone.maxX) / 2
+            let y = (zone.minY + zone.maxY) / 2
+            #expect(ReaderTapZones.action(xFraction: x, yFraction: y, mode: mode, layout: .lShape) == zone.action)
+        }
+        #expect(ReaderTapZones.action(xFraction: 0.9, yFraction: 0.1, mode: mode, layout: .lShape) == .previous)
+        #expect(ReaderTapZones.action(xFraction: 0.1, yFraction: 0.9, mode: mode, layout: .lShape) == .next)
+        #expect(ReaderTapZones.action(xFraction: 0.5, yFraction: 0.5, mode: mode, layout: .lShape) == .menu)
+        let middleLeft = ReaderTapZones.action(xFraction: 0.1, yFraction: 0.5, mode: mode, layout: .lShape)
+        #expect(middleLeft == ReaderTapZones.action(xFraction: 0.1, mode: mode))
+    }
+
+    @Test func lShapeAndOffHints() {
+        #expect(
+            ReaderTapZones.hintSummary(mode: .rtl, layout: .lShape)
+                == "Top, Previous. Left, Next. Center, Menu. Right, Previous. Bottom, Next."
+        )
+        #expect(ReaderTapZones.hintSummary(mode: .ltr, layout: .off) == "Anywhere, Menu.")
+    }
+
+    @Test func offOpensTheMenuEverywhere() {
+        for x in [0.05, 0.5, 0.95] {
+            for y in [0.05, 0.5, 0.95] {
+                #expect(ReaderTapZones.action(xFraction: x, yFraction: y, mode: .rtl, layout: .off) == .menu)
+            }
+        }
+    }
+
+    @Test func pageBordersFindPlainMarginsAndSkipFlatPages() {
+        let width = 200, height = 30
+        // White page, 3 rows top, 2 bottom, 4 columns left, 1 right; the rest is dark ink.
+        var pixels = [UInt8](repeating: 250, count: width * height)
+        for y in 3..<(height - 2) {
+            for x in 4..<(width - 1) { pixels[y * width + x] = 20 }
+        }
+        #expect(PageBorders.insets(luminance: pixels, width: width, height: height)
+            == PageBorders.Insets(top: 3, left: 4, bottom: 2, right: 1))
+
+        // A few specks in the margin are scan noise, not ink.
+        var speckled = pixels
+        speckled[1 * width + 10] = 0
+        #expect(PageBorders.insets(luminance: speckled, width: width, height: height)?.top == 3)
+
+        #expect(PageBorders.insets(luminance: [UInt8](repeating: 250, count: width * height), width: width, height: height) == nil)
+        let full = [UInt8](repeating: 20, count: width * height).enumerated().map { $0.offset == 0 ? UInt8(250) : $0.element }
+        #expect(PageBorders.insets(luminance: full, width: width, height: height) == nil)
+    }
+
     @Test func hintShowsUntilItIsMarkedSeen() {
         let name = "ReaderTapHint.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

@@ -11,12 +11,18 @@ final class SettingsTests: ReaderUITestCase {
         XCTAssertTrue(app.switches["Page-turn haptics"].waitForExistence(timeout: 5))
         snap("20-settings")
 
-        let automatic = app.buttons["Automatic"]
-        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
-        XCTAssertTrue(automatic.isSelected)
-        XCTAssertTrue(app.buttons["Right to left"].exists)
+        let mode = app.buttons["Mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        XCTAssertEqual(mode.value as? String, "Automatic")
+        XCTAssertEqual(app.buttons["Direction"].value as? String, "Right to left")
         XCTAssertTrue(app.switches["Keep screen on"].exists)
         XCTAssertTrue(app.switches["Night light"].exists)
+        app.buttons["Scale"].tap()
+        app.buttons["Fit width"].tap()
+        XCTAssertTrue(app.buttons["Scale"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Reader"].tap()
+        XCTAssertEqual(app.buttons["Scale"].value as? String, "Fit width") // saved, not just shown
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.buttons["more-library"].tap()
