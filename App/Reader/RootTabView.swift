@@ -17,8 +17,6 @@ struct RootTabView: View {
         TabView {
             LibraryView()
                 .tabItem { Label("Library", systemImage: "books.vertical") }
-            UpdatesView()
-                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
             HistoryView()
                 .tabItem { Label("History", systemImage: "clock") }
             BrowseView()

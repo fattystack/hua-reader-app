@@ -34,7 +34,7 @@ struct MoreView: View {
                         MoreRow(title: "Tracking", value: trackingValue)
                     }
                 } header: {
-                    Text("Reading").textCase(nil)
+                    Text("Reading")
                 }
                 Section {
                     NavigationLink {
@@ -64,7 +64,7 @@ struct MoreView: View {
                         MoreRow(title: "About")
                     }
                 } header: {
-                    Text("App").textCase(nil)
+                    Text("App")
                 }
                 #if DEBUG
                 if WebCheckFixture.enabled { WebCheckFixtureRow() }

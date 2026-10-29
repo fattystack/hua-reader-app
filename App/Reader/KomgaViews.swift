@@ -783,7 +783,7 @@ struct RemoteReaderView: View {
         let edgeNote = title.flatMap {
             ChapterCatalog.subtitle(currentTitle: $0, sequence: sequence, currentID: chapterID, edge: edge)
         }
-        let seriesName = series.flatMap { name in
+        let seriesName = series.flatMap { name -> String? in
             guard !name.isEmpty, name != title else { return nil }
             return name
         }

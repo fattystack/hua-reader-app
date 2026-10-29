@@ -17,6 +17,8 @@ struct LibraryView: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query(sort: \UpdateRecord.foundAt, order: .reverse) private var updates: [UpdateRecord]
+    @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
@@ -397,6 +399,28 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
+        let hasUnreadUpdates = (updates.first?.foundAt.timeIntervalSince1970 ?? 0) > updatesSeenAt
+        ToolbarItem(placement: .topBarLeading) {
+            NavigationLink {
+                UpdatesView()
+            } label: {
+                Image(systemName: "bell")
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 7, height: 7)
+                            .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
+                            .opacity(hasUnreadUpdates ? 1 : 0)
+                            .offset(x: -8, y: 10)
+                            .accessibilityHidden(true)
+                    }
+            }
+            .buttonStyle(.borderless)
+            .modifier(LibraryToolGlass(circle: true))
+            .accessibilityLabel("Updates")
+            .accessibilityValue(hasUnreadUpdates ? "New chapters" : "")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 0) {
                 Button { searching.toggle() } label: {
@@ -716,9 +740,11 @@ private enum LibraryCover {
 }
 
 private struct LibraryToolGlass: ViewModifier {
+    var circle = false
+
     func body(content: Content) -> some View {
         if #available(iOS 26, *), Theme.usesGlass {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular, in: circle ? AnyShape(Circle()) : AnyShape(Capsule()))
         } else {
             content.foregroundStyle(Color.accentColor)
         }

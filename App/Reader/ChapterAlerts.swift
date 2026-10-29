@@ -12,6 +12,7 @@ enum ChapterAlerts {
     static let enabledKey = "chapterAlertsEnabled"
     private static let watchKey = "chapterWatch"
     static let checkedAtKey = "updatesCheckedAt"
+    static let seenAtKey = "updatesSeenAt"
 
     private struct Target: Sendable {
         var id: UUID

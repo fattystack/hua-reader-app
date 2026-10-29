@@ -47,6 +47,18 @@ class ReaderUITestCase: XCTestCase {
         app.tabBars.buttons[name]
     }
 
+    /// Updates is pushed from the bell in Library's navigation bar.
+    func openUpdates() {
+        tab("Library").tap()
+        let bell = app.buttons["Updates"].firstMatch
+        XCTAssertTrue(bell.waitForExistence(timeout: 5))
+        bell.tap()
+    }
+
+    func closeUpdates() {
+        app.navigationBars.buttons.firstMatch.tap()
+    }
+
     /// Browse's ⋯ menu. Switches to the Browse tab when the menu isn't on screen.
     func openBrowseActions() {
         let menu = app.buttons["Browse actions"]
@@ -74,7 +86,7 @@ class ReaderUITestCase: XCTestCase {
             done.tap()
             return
         }
-        let sheet = app.descendants(matching: .any)["reader-quick-sheet"]
+        let sheet = app.descendants(matching: .any)["reader-quick-sheet"].firstMatch
         if sheet.exists {
             sheet.swipeDown()
         } else {

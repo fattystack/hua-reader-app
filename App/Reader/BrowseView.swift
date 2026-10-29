@@ -95,10 +95,10 @@ struct BrowseView: View {
                     }
                     if !downloadedOnly, searchTerm.isEmpty { addServerRow }
                 } header: {
-                    Text("Your sources").textCase(nil)
+                    Text("Your sources")
                 } footer: {
                     if searchTerm.isEmpty {
-                        Text("Extensions and Migrate are in the menu. Reader only contacts the OPDS, Komga and Kavita servers you add.")
+                        Text("Extensions and Migrate are in ⋯")
                     }
                 }
             }
