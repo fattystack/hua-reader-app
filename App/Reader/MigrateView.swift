@@ -2,28 +2,10 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// The Sources / Migrate switch shown at the top of Browse.
-struct BrowseModePicker: View {
-    @Binding var migrating: Bool
-
-    var body: some View {
-        Section {
-            Picker("Browse", selection: $migrating) {
-                Text("Sources").tag(false)
-                Text("Migrate").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-        }
-    }
-}
-
 private struct MigrateSeries: Hashable { let name: String }
 
 /// Library series that came from a server (they carry a series name), ready to move to another source.
 struct MigrateView: View {
-    @Binding var migrating: Bool
     @Query private var comics: [ComicRecord]
 
     private var series: [(name: String, count: Int, read: Int)] {
@@ -34,7 +16,6 @@ struct MigrateView: View {
 
     var body: some View {
         List {
-            BrowseModePicker(migrating: $migrating)
             if series.isEmpty {
                 ContentUnavailableView(
                     "No Server Series", systemImage: "arrow.triangle.swap",
@@ -45,15 +26,11 @@ struct MigrateView: View {
                 Section {
                     ForEach(series, id: \.name) { item in
                         NavigationLink(value: MigrateSeries(name: item.name)) {
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                    Text("\(item.count) \(item.count == 1 ? "chapter" : "chapters") · \(item.read) started")
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                IconTile(systemName: "server.rack", color: .green)
-                            }
+                            SourceLine(
+                                name: item.name,
+                                detail: "\(item.count) \(item.count == 1 ? "chapter" : "chapters") · \(item.read) started",
+                                showsChevron: false
+                            )
                         }
                     }
                 } header: {
@@ -63,6 +40,8 @@ struct MigrateView: View {
                 }
             }
         }
+        .navigationTitle("Migrate")
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: MigrateSeries.self) { MigrateTargetView(seriesName: $0.name) }
     }
 }

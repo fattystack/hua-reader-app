@@ -11,8 +11,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        tab("More").tap()
-        app.buttons["External Sources"].tap()
+        openExtensions()
         XCTAssertTrue(app.staticTexts["No Repositories Added"].waitForExistence(timeout: 5))
         snap("90-external-empty")
 
@@ -62,8 +61,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture"] + extra + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        tab("More").tap()
-        app.buttons["External Sources"].tap()
+        openExtensions()
         app.buttons["Add Repository"].tap()
         app.alerts.firstMatch.buttons["I Understand"].tap()
         let field = app.textFields["repoLinkField"]
@@ -112,7 +110,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["External"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snap("97-external-browse")
@@ -179,16 +177,15 @@ final class ExternalSourcesTests: ReaderUITestCase {
         revealReaderChrome()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        let webtoon = app.buttons["Vertical, Webtoon"]
+        let webtoon = app.buttons["Strip"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Left to Right, Comics"].isSelected)
+        XCTAssertTrue(app.buttons["Left to right"].isSelected)
         webtoon.tap()
         XCTAssertTrue(webtoon.isSelected)
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 5))
         snap("103-external-reader-webtoon")
-        app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
+        dismissReaderSheet()
         app.buttons["Close"].tap()
         chapter.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
@@ -197,7 +194,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Reader settings"].tap()
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         XCTAssertTrue(webtoon.isSelected, "the series reopens in webtoon mode")
-        app.buttons["Done"].tap()
+        dismissReaderSheet()
         app.buttons["Close"].tap()
 
         let download = app.buttons["Download Chapter 1"]
@@ -239,12 +236,11 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         settings.tap()
-        let webtoon = app.buttons["Vertical, Webtoon"]
+        let webtoon = app.buttons["Strip"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         webtoon.tap()
-        app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
+        dismissReaderSheet()
         XCTAssertFalse(downloadBanner.waitForExistence(timeout: 6), "a cancelled or replaced load is not a failure")
         snap("105-external-reader-downloaded")
     }

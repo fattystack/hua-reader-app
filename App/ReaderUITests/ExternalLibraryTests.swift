@@ -8,8 +8,7 @@ final class ExternalLibraryTests: ReaderUITestCase {
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        tab("More").tap()
-        app.buttons["External Sources"].tap()
+        openExtensions()
         app.buttons["Add Repository"].tap()
         app.alerts.firstMatch.buttons["I Understand"].tap()
         let field = app.textFields["repoLinkField"]

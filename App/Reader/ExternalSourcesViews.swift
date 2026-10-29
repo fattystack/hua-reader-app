@@ -97,7 +97,7 @@ struct ExternalSourcesView: View {
                 }
             }
         }
-        .navigationTitle("External Sources")
+        .navigationTitle("Extensions")
         .task { ExternalSources.pruneMissing(installed, in: context) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

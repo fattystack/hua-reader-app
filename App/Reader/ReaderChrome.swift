@@ -1,17 +1,6 @@
 import ReaderCore
 import SwiftUI
 
-/// Controls shared by the library reader and the streamed reader, so both read the same way.
-extension ReadingMode {
-    var symbol: String {
-        switch self {
-        case .ltr: "text.justify.left"
-        case .rtl: "text.justify.right"
-        case .vertical: "iphone"
-        }
-    }
-}
-
 /// Which look the reader draws. Classic is iOS below 26, or `UIDesignRequiresCompatibility` on 26.
 enum ReaderGlass {
     static var isOn: Bool {
@@ -45,16 +34,6 @@ extension View {
         }
     }
 
-    /// Top bar title: 14 on glass, 16 classic.
-    func barTitleFont() -> some View {
-        font(.system(size: ReaderGlass.isOn ? 14 : 16, weight: .semibold))
-    }
-
-    /// Top bar subtitle: 11 at 60% on glass, 12 at 55% classic.
-    func barSubtitleFont() -> some View {
-        font(.system(size: ReaderGlass.isOn ? 11 : 12))
-            .foregroundStyle(.white.opacity(ReaderGlass.isOn ? 0.6 : 0.55))
-    }
 }
 
 /// A round 44pt glass button for the reader chrome.
@@ -91,62 +70,70 @@ private struct CircleChrome: ViewModifier {
     }
 }
 
-/// Previous page, the page slider and next page, plus the one settings button.
-/// Right-to-left flips only the page controls. The gear stays on the trailing edge, and the whole row is one
-/// bar so it cannot clip the way the old full-width mode capsule did.
-struct ReaderBottomBar: View {
-    let page: Int
-    let count: Int
-    let perSlot: Int
-    let rtl: Bool
-    let goTo: (Int) -> Void
-    /// Nil keeps the page-only enablement. Set when the chapter transition can be stepped onto.
-    var previousEnabled: Bool? = nil
-    var nextEnabled: Bool? = nil
-    var onPrevious: (() -> Void)? = nil
-    var onNext: (() -> Void)? = nil
+/// Back, the chapter title with the series name under it, and the Aa button that opens reader settings.
+struct ReaderTopBar: View {
+    let title: String
+    var subtitle: String?
+    var incognito = false
+    let backSymbol: String
+    let backLabel: String
+    let onBack: () -> Void
     let onSettings: () -> Void
 
     var body: some View {
-        if count > 1 {
-            HStack(spacing: 4) {
-                pageControls
-                    .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-                settingsButton
+        ZStack {
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    if incognito {
+                        Image(systemName: "eye.slash")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityLabel("Incognito")
+                    }
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                }
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .chromeGlass(Capsule())
-        } else {
-            HStack {
-                Spacer(minLength: 0)
-                ChromeIconButton(symbol: "gearshape", label: "Reader settings", action: onSettings)
-            }
-        }
-    }
+            .padding(.horizontal, 60)
+            .frame(maxWidth: .infinity)
 
-    private var settingsButton: some View {
-        Button(action: onSettings) {
-            Image(systemName: "gearshape")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Reader settings")
-    }
-
-    private var pageControls: some View {
-        let slots = PageSlots(count: count, perSlot: perSlot)
-        return HStack(spacing: 4) {
-            stepButton("backward.end.fill", "Previous page", disabled: previousEnabled.map { !$0 } ?? (page == 0)) {
-                if let onPrevious { onPrevious() }
-                else { goTo(slots.settledPage(slot: max(slots.slot(of: page) - 1, 0))) }
-            }
             HStack(spacing: 8) {
+                ChromeIconButton(symbol: backSymbol, label: backLabel, bar: true, action: onBack)
+                Spacer(minLength: 0)
+                Button(action: onSettings) {
+                    Text("Aa")
+                        .font(.system(size: 17, weight: .semibold, design: .serif))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .modifier(CircleChrome(bar: true))
+                .accessibilityLabel("Reader settings")
+            }
+        }
+    }
+}
+
+/// Current page, the track, and the total. Right-to-left flips the track so it follows the reading order.
+/// Glass draws a material capsule; classic draws the flat #161618 bar.
+struct ReaderBottomBar: View {
+    let page: Int
+    let count: Int
+    let rtl: Bool
+    let goTo: (Int) -> Void
+
+    var body: some View {
+        if count > 1 {
+            HStack(spacing: 10) {
                 Text("\(page + 1)")
                     .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
                     .fixedSize()
                 Slider(
                     value: Binding(
@@ -159,27 +146,47 @@ struct ReaderBottomBar: View {
                 .accessibilityValue("Page \(page + 1) of \(count)")
                 Text("\(count)")
                     .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
                     .fixedSize()
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            stepButton("forward.end.fill", "Next page", disabled: nextEnabled.map { !$0 } ?? (page >= count - 1)) {
-                if let onNext { onNext() }
-                else { goTo(slots.settledPage(slot: min(slots.slot(of: page) + 1, max(slots.slotCount - 1, 0)))) }
-            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .modifier(ScrubberChrome())
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
         }
     }
+}
 
-    private func stepButton(_ symbol: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .fixedSize()
+/// VoiceOver chapter jumps. Passed only when that neighbor exists, so the action is absent at either end.
+struct ChapterJumpActions: ViewModifier {
+    var previous: (() -> Void)?
+    var next: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let previous, let next {
+            content
+                .accessibilityAction(named: Text("Previous chapter")) { previous() }
+                .accessibilityAction(named: Text("Next chapter")) { next() }
+        } else if let previous {
+            content.accessibilityAction(named: Text("Previous chapter")) { previous() }
+        } else if let next {
+            content.accessibilityAction(named: Text("Next chapter")) { next() }
+        } else {
+            content
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .accessibilityLabel(label)
+    }
+}
+
+private struct ScrubberChrome: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if ReaderGlass.isOn {
+            content.chromeGlass(Capsule())
+        } else {
+            content.background(ReaderGlass.classicFill, in: Capsule())
+        }
     }
 }
 
@@ -226,14 +233,6 @@ func readerPerSlot(spreads: Bool, size: CGSize) -> Int {
     spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1
 }
 
-enum ReaderSettingsTab: String, CaseIterable, Identifiable {
-    case reading = "Reading mode"
-    case general = "General"
-    case filter = "Filter"
-
-    var id: String { rawValue }
-}
-
 /// Amber wash sized by whoever places it. Put it on the page image, not the screen, so the letterbox stays untinted.
 /// It does not take taps.
 struct NightLightOverlay: View {
@@ -253,8 +252,8 @@ struct NightLightOverlay: View {
     }
 }
 
-/// Mihon-style reader settings for the open comic or series. The controls are `ReaderSettingsControls`;
-/// Settings > Reader uses that same view for the app defaults. Bindings are what the reader is showing,
+/// The mid-chapter sheet: mode, direction, and brightness. Everything else is one step deeper.
+/// Settings > Reader uses `ReaderSettingsControls` for the app defaults. Bindings are what the reader is showing,
 /// so the pages update behind the sheet.
 struct ReaderSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -269,39 +268,209 @@ struct ReaderSettingsSheet: View {
     @Binding var warmth: Double
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
+    /// The page currently on screen, so the full settings can add or remove its bookmark.
+    var pageBookmarked = false
+    var toggleBookmark: (() -> Void)? = nil
+    var onPreviousChapter: (() -> Void)? = nil
+    var onNextChapter: (() -> Void)? = nil
+    var previousChapterEnabled = false
+    var nextChapterEnabled = false
+    @State private var showAll = false
+    @State private var detent: PresentationDetent = .height(420)
 
     private var modeFooter: String {
         if let modeScope {
-            "Saved for \(modeScope). Vertical is the webtoon layout."
+            "Saved for \(modeScope). Strip is the webtoon layout."
         } else {
-            "Vertical is the webtoon layout."
+            "Strip is the webtoon layout."
         }
     }
 
     var body: some View {
         NavigationStack {
-            ReaderSettingsControls(
-                mode: Binding(get: { mode }, set: { if let picked = $0 { mode = picked } }),
-                modeFooter: modeFooter,
-                backgroundRaw: $backgroundRaw,
-                keepAwake: $keepAwake,
-                spreads: $spreads,
-                brightness: $brightness,
-                nightLight: $nightLight,
-                warmth: $warmth,
-                bookmarks: bookmarks,
-                jump: jump
-            )
-            .navigationTitle("Reader settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            ReaderQuickSettings(mode: $mode, brightness: $brightness) { showAll = true }
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(isPresented: $showAll) { fullSettings }
         }
+        .presentationDetents([.height(420), .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .onChange(of: showAll) { _, on in
+            if on { detent = .large }
+        }
+    }
+
+    private var fullSettings: some View {
+        ReaderSettingsControls(
+            mode: Binding(get: { mode }, set: { if let picked = $0 { mode = picked } }),
+            modeFooter: modeFooter,
+            backgroundRaw: $backgroundRaw,
+            keepAwake: $keepAwake,
+            spreads: $spreads,
+            brightness: $brightness,
+            nightLight: $nightLight,
+            warmth: $warmth,
+            bookmarks: bookmarks,
+            jump: { index in
+                dismiss()
+                jump(index)
+            },
+            pageBookmarked: pageBookmarked,
+            toggleBookmark: toggleBookmark.map { toggle in { toggle() } },
+            onPreviousChapter: onPreviousChapter.map { action in
+                {
+                    dismiss()
+                    action()
+                }
+            },
+            onNextChapter: onNextChapter.map { action in
+                {
+                    dismiss()
+                    action()
+                }
+            },
+            previousChapterEnabled: previousChapterEnabled,
+            nextChapterEnabled: nextChapterEnabled
+        )
+        .navigationTitle("Reader")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar { Button("Done") { dismiss() } }
     }
 }
 
-/// Reading mode, General, and Filter. The in-reader sheet and Settings > Reader both use this.
+/// Mode, direction, and brightness. The three controls people change without leaving the chapter.
+struct ReaderQuickSettings: View {
+    @Binding var mode: ReadingMode
+    @Binding var brightness: Double
+    let showAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ReaderLayoutPicker(
+                mode: Binding(get: { mode }, set: { if let picked = $0 { mode = picked } }),
+                allowsAutomatic: false
+            )
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            HStack(spacing: 12) {
+                Image(systemName: "sun.max.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 18)
+            Button(action: showAll) {
+                HStack(spacing: 6) {
+                    Text("All reader settings")
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 22)
+            .accessibilityLabel("All reader settings")
+            Spacer(minLength: 0)
+        }
+        .accessibilityIdentifier("reader-quick-sheet")
+    }
+}
+
+/// Paged / Strip and Right to left / Left to right, written through the single `ReadingMode` value.
+/// Strip keeps the last paged direction for this visit so switching back does not invent a new one.
+struct ReaderLayoutPicker: View {
+    @Binding var mode: ReadingMode?
+    var allowsAutomatic: Bool
+    /// Direction last used for paged reading during this visit. Nil until the reader leaves paged mode.
+    @State private var rememberedLTR: Bool?
+
+    private enum Layout: Hashable { case automatic, paged, strip }
+
+    private var layout: Layout {
+        switch mode {
+        case .vertical: .strip
+        case .ltr, .rtl: .paged
+        case nil: allowsAutomatic ? .automatic : .paged
+        }
+    }
+
+    private var directionLTR: Bool {
+        switch mode {
+        case .ltr: true
+        case .rtl: false
+        case .vertical, nil: rememberedLTR ?? false
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Mode")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Picker("Mode", selection: layoutBinding) {
+                    if allowsAutomatic { Text("Automatic").tag(Layout.automatic) }
+                    Text("Paged").tag(Layout.paged)
+                    Text("Strip").tag(Layout.strip)
+                }
+                .pickerStyle(.segmented)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Direction")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Picker("Direction", selection: directionBinding) {
+                    Text("Right to left").tag(false)
+                    Text("Left to right").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+
+    private var layoutBinding: Binding<Layout> {
+        Binding(
+            get: { layout },
+            set: { choice in
+                switch choice {
+                case .automatic:
+                    mode = nil
+                case .paged:
+                    mode = directionLTR ? .ltr : .rtl
+                case .strip:
+                    if rememberedLTR == nil { rememberedLTR = mode == .ltr }
+                    mode = .vertical
+                }
+            }
+        )
+    }
+
+    private var directionBinding: Binding<Bool> {
+        Binding(
+            get: { directionLTR },
+            set: { ltr in
+                let shown = directionLTR
+                rememberedLTR = ltr
+                // A segmented control can write its current value when it appears. That must not
+                // turn Strip into paged reading. A different value is the reader choosing a direction.
+                if (mode == .vertical || mode == nil), ltr == shown { return }
+                mode = ltr ? .ltr : .rtl
+            }
+        )
+    }
+}
+
+/// Every reader setting, on one page. The in-reader sheet opens this behind "All reader settings".
+/// More > Reader uses it for the app defaults, including Automatic.
 struct ReaderSettingsControls: View {
-    /// Nil is Automatic, and only Settings offers that row.
+    /// Nil is Automatic, and only Settings offers that choice.
     @Binding var mode: ReadingMode?
     var showsAutomatic = false
     var modeFooter: String
@@ -313,107 +482,84 @@ struct ReaderSettingsControls: View {
     @Binding var warmth: Double
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
-    /// Shown under General and Filter. The sheet leaves this nil so those sections stay as they are.
+    /// Shown under the display section. The sheet leaves this nil.
     var sectionFooter: String? = nil
-
-    @State private var tab = ReaderSettingsTab.reading
+    var pageBookmarked = false
+    var toggleBookmark: (() -> Void)? = nil
+    var onPreviousChapter: (() -> Void)? = nil
+    var onNextChapter: (() -> Void)? = nil
+    var previousChapterEnabled = false
+    var nextChapterEnabled = false
+    /// App defaults only. The open-chapter sheet leaves these nil.
+    var hapticsEnabled: Binding<Bool>? = nil
+    var chapterAlerts: Binding<Bool>? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Settings section", selection: $tab) {
-                ForEach(ReaderSettingsTab.allCases) { item in
-                    Text(item.rawValue).tag(item)
-                }
+        List {
+            Section {
+                ReaderLayoutPicker(mode: $mode, allowsAutomatic: showsAutomatic)
+                    .padding(.vertical, 4)
+            } footer: {
+                Text(modeFooter)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-            List {
-                switch tab {
-                case .reading: readingMode
-                case .general: general
-                case .filter: filter
+            if let sectionFooter {
+                Section {
+                    displayRows
+                } footer: {
+                    Text(sectionFooter)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private var readingMode: some View {
-        Section {
-            if showsAutomatic {
-                modeRow(value: nil, symbol: "wand.and.stars", label: "Automatic", hint: "Follows the pages")
-                modeChoices
             } else {
-                modeChoices
-            }
-        } footer: {
-            Text(modeFooter)
-        }
-    }
-
-    private var modeChoices: some View {
-        ForEach(ReadingMode.allCases) { item in
-            modeRow(value: item, symbol: item.symbol, label: item.label, hint: item.hint)
-        }
-    }
-
-    private func modeRow(value: ReadingMode?, symbol: String, label: String, hint: String) -> some View {
-        Button { mode = value } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                    Text(hint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if mode == value {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityHidden(true)
+                Section {
+                    displayRows
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(label), \(hint)")
+            if toggleBookmark != nil || !bookmarks.isEmpty {
+                Section("Bookmarks") {
+                    if let toggleBookmark {
+                        Button(pageBookmarked ? "Remove bookmark" : "Add bookmark", action: toggleBookmark)
+                    }
+                    ForEach(bookmarks, id: \.self) { index in
+                        Button("Page \(index + 1)") { jump(index) }
+                    }
+                }
+            }
+            if onPreviousChapter != nil || onNextChapter != nil {
+                Section {
+                    if let onPreviousChapter {
+                        Button("Previous chapter", action: onPreviousChapter)
+                            .disabled(!previousChapterEnabled)
+                            .accessibilityIdentifier("previous-chapter")
+                    }
+                    if let onNextChapter {
+                        Button("Next chapter", action: onNextChapter)
+                            .disabled(!nextChapterEnabled)
+                            .accessibilityIdentifier("next-chapter")
+                    }
+                }
+            }
+            if hapticsEnabled != nil || chapterAlerts != nil {
+                Section {
+                    if let hapticsEnabled {
+                        Toggle("Page-turn haptics", isOn: hapticsEnabled)
+                    }
+                    if let chapterAlerts {
+                        Toggle("New-chapter alerts (Pro)", isOn: chapterAlerts)
+                    }
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .accessibilityAddTraits(mode == value ? .isSelected : AccessibilityTraits())
     }
 
     @ViewBuilder
-    private var general: some View {
-        if let sectionFooter {
-            Section {
-                backgroundPicker
-                keepAwakeToggle
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    Toggle("Two-page spreads in landscape", isOn: $spreads)
-                }
-            } footer: {
-                Text(sectionFooter)
-            }
-        } else {
-            Section {
-                backgroundPicker
-                keepAwakeToggle
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    Toggle("Two-page spreads in landscape", isOn: $spreads)
-                }
-            }
+    private var displayRows: some View {
+        backgroundPicker
+        keepAwakeToggle
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            Toggle("Two-page spreads in landscape", isOn: $spreads)
         }
-        if !bookmarks.isEmpty {
-            Section("Bookmarks") {
-                ForEach(bookmarks, id: \.self) { index in
-                    Button("Page \(index + 1)") { jump(index) }
-                }
-            }
-        }
+        brightnessRow
+        nightLightToggle
+        if nightLight { warmthSlider }
     }
 
     private var backgroundPicker: some View {
@@ -425,25 +571,6 @@ struct ReaderSettingsControls: View {
 
     private var keepAwakeToggle: some View {
         Toggle("Keep screen on", isOn: $keepAwake)
-    }
-
-    @ViewBuilder
-    private var filter: some View {
-        if let sectionFooter {
-            Section {
-                brightnessRow
-                nightLightToggle
-                if nightLight { warmthSlider }
-            } footer: {
-                Text(sectionFooter)
-            }
-        } else {
-            Section {
-                brightnessRow
-                nightLightToggle
-                if nightLight { warmthSlider }
-            }
-        }
     }
 
     private var brightnessRow: some View {

@@ -63,17 +63,36 @@ struct CoverTitleOverlay: View {
     }
 }
 
-/// Colored rounded-square icon used in the Browse and More rows.
-struct IconTile: View {
-    let systemName: String
-    let color: Color
+/// Small colored initial used on a Browse source row. The color is stable for a name.
+struct SourceInitialTile: View {
+    let name: String
+
+    private static let palette: [Color] = [
+        Color(red: 255 / 255, green: 103 / 255, blue: 64 / 255),
+        Color(red: 46 / 255, green: 107 / 255, blue: 255 / 255),
+        Color(red: 43 / 255, green: 147 / 255, blue: 72 / 255),
+        Color(red: 138 / 255, green: 92 / 255, blue: 246 / 255),
+        Color(red: 224 / 255, green: 161 / 255, blue: 0),
+    ]
+
+    private var letter: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.first ?? "?").uppercased()
+    }
+
+    private var fill: Color {
+        let hash = name.unicodeScalars.reduce(0) { partial, scalar in
+            (partial &* 33 &+ Int(scalar.value)) % 10_000
+        }
+        return Self.palette[abs(hash) % Self.palette.count]
+    }
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.subheadline.weight(.semibold))
+        Text(letter)
+            .font(.system(size: 13, weight: .bold))
             .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: 28, height: 28)
+            .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityHidden(true)
     }
 }

@@ -2,6 +2,11 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+/// Extensions and Migrate live in Browse's menu, not in the source list or onboarding.
+private enum BrowseTool: Hashable {
+    case extensions, migrate
+}
+
 struct BrowseView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
@@ -17,7 +22,6 @@ struct BrowseView: View {
     @State private var results: [SearchGroup<BrowseHit>]?
     @State private var externalResults: [ExternalSearchGroup] = []
     @State private var searching = false
-    @State private var migrating = false
     @State private var library = ExternalLibraryController()
     @State private var browser: BrowserRequest?
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
@@ -25,17 +29,30 @@ struct BrowseView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group { if migrating && !downloadedOnly { MigrateView(migrating: $migrating) } else { sourcesList } }
+            sourcesList
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        DownloadsView()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Extensions") { path.append(BrowseTool.extensions) }
+                            .accessibilityIdentifier("extensions-menu")
+                        if !downloadedOnly {
+                            Button("Migrate") { path.append(BrowseTool.migrate) }
+                                .accessibilityIdentifier("migrate-menu")
+                        }
                     } label: {
-                        Image(systemName: "arrow.down.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Downloads")
+                    .accessibilityLabel("Browse actions")
+                }
+            }
+            .navigationDestination(for: BrowseTool.self) { tool in
+                switch tool {
+                case .extensions: ExternalSourcesView()
+                case .migrate: MigrateView()
                 }
             }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
@@ -64,18 +81,26 @@ struct BrowseView: View {
     private var sourcesList: some View {
         let rows = listRows
         let sections = BrowseCatalog.sections(rows.map(\.entry), matching: searchTerm)
+        let ordered = sections.flatMap(\.entries)
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.entry.id, $0) })
         return List {
-            if !downloadedOnly { BrowseModePicker(migrating: $migrating) } // Migrate needs servers.
             if let results {
                 ForEach(results, id: \.id) { searchSection($0) }
                 ForEach(externalResults) { externalSearchSection($0) }
             } else {
                 if !searchTerm.isEmpty { searchAllRow }
-                ForEach(sections) { section in
-                    sourceSection(section, rows: byID)
+                Section {
+                    ForEach(ordered) { entry in
+                        if let row = byID[entry.id] { listRow(row) }
+                    }
+                    if !downloadedOnly, searchTerm.isEmpty { addServerRow }
+                } header: {
+                    Text("Your sources").textCase(nil)
+                } footer: {
+                    if searchTerm.isEmpty {
+                        Text("Extensions and Migrate are in the menu. Reader only contacts the OPDS, Komga and Kavita servers you add.")
+                    }
                 }
-                if !downloadedOnly, searchTerm.isEmpty { addSection }
             }
         }
         .overlay {
@@ -111,27 +136,17 @@ struct BrowseView: View {
         }
     }
 
-    private func sourceSection(_ section: BrowseCatalogSection, rows: [String: SourceListRow]) -> some View {
-        Section {
-            ForEach(section.entries) { entry in
-                if let row = rows[entry.id] { listRow(row) }
-            }
-        } header: {
-            Text(section.title)
-        }
-    }
-
     @ViewBuilder
     private func listRow(_ row: SourceListRow) -> some View {
         switch row.content {
         case .local:
             filesRow.browsePins(pinned: row.entry.isPinned) { togglePin(row.entry.id) }
         case .server(let source):
-            SourceRow(source: source) { route in
+            SourceRow(source: source, pinned: row.entry.isPinned, onPin: { togglePin(row.entry.id) }) { route in
                 recordOpen(row.entry.id)
                 path.push(route)
             }
-            .browsePins(pinned: row.entry.isPinned, delete: { delete(source) }) { togglePin(row.entry.id) }
+            .browsePins(pinned: row.entry.isPinned, delete: { delete(source) }, menu: false) { togglePin(row.entry.id) }
         case .external(let package):
             ExternalSourceRow(package: package)
                 .browsePins(pinned: row.entry.isPinned) { togglePin(row.entry.id) }
@@ -142,16 +157,10 @@ struct BrowseView: View {
         Button {
             importer.requestPicker()
         } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Files")
-                    Text("Import CBZ, ZIP, or images from Files and iCloud Drive")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } icon: {
-                IconTile(systemName: "folder", color: .blue)
-            }
+            SourceLine(
+                name: "Files",
+                detail: "Import CBZ, ZIP, or images from Files and iCloud Drive"
+            )
         }
         .foregroundStyle(.primary)
         .accessibilityLabel("Import from Files and iCloud Drive")
@@ -218,23 +227,18 @@ struct BrowseView: View {
         }
     }
 
-    private var addSection: some View {
-        Section {
-            Button {
-                if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
-                    showAddServer = true
-                } else {
-                    showPaywall = true
-                }
-            } label: {
-                Label("Add Server", systemImage: "plus")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
+    private var addServerRow: some View {
+        Button {
+            if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
+                showAddServer = true
+            } else {
+                showPaywall = true
             }
-            .tint(Theme.indigo)
-        } footer: {
-            Text("Reader only contacts the OPDS, Komga and Kavita servers you add.")
+        } label: {
+            Text("Add Server")
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .tint(Theme.indigo)
     }
 
     private func searchSection(_ group: SearchGroup<BrowseHit>) -> some View {
@@ -320,26 +324,25 @@ private struct SourceListRow: Identifiable {
 
 private extension View {
     /// Pin from a leading swipe or a long-press. Delete, when there is one, stays on the trailing swipe.
-    func browsePins(pinned: Bool, delete: (() -> Void)? = nil, toggle: @escaping () -> Void) -> some View {
-        modifier(BrowsePinActions(pinned: pinned, delete: delete, toggle: toggle))
+    func browsePins(pinned: Bool, delete: (() -> Void)? = nil, menu: Bool = true, toggle: @escaping () -> Void) -> some View {
+        modifier(BrowsePinActions(pinned: pinned, delete: delete, menu: menu, toggle: toggle))
     }
 }
 
 private struct BrowsePinActions: ViewModifier {
     let pinned: Bool
     let delete: (() -> Void)?
+    var menu: Bool
     let toggle: () -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let row = content
+        let pinnedRow = content
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
                     .tint(Theme.indigo)
             }
-            .contextMenu {
-                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
-            }
+        let row = applyMenu(pinnedRow)
         if let delete {
             row.swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button("Delete", role: .destructive, action: delete)
@@ -348,63 +351,93 @@ private struct BrowsePinActions: ViewModifier {
             row
         }
     }
+
+    @ViewBuilder
+    private func applyMenu<Row: View>(_ row: Row) -> some View {
+        if menu {
+            row.contextMenu {
+                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
+            }
+        } else {
+            row
+        }
+    }
 }
 
-/// A source row (name, host) with a trailing "Latest" shortcut when the source has recent additions.
+/// One source name and its detail, with the colored initial the list uses for every source.
+struct SourceLine: View {
+    let name: String
+    let detail: String
+    /// Navigation links draw their own chevron.
+    var showsChevron = true
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SourceInitialTile(name: name)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A source row (name, host). Latest stays in the long-press menu so the row itself stays a single line.
 private struct SourceRow: View {
     let source: BrowseSource
+    var pinned: Bool
+    var onPin: () -> Void
     let push: (BrowseRoute) -> Void
     @State private var latest: BrowseRoute?
 
-    init(source: BrowseSource, push: @escaping (BrowseRoute) -> Void) {
+    init(source: BrowseSource, pinned: Bool, onPin: @escaping () -> Void, push: @escaping (BrowseRoute) -> Void) {
         self.source = source
+        self.pinned = pinned
+        self.onPin = onPin
         self.push = push
-        // Komga always has Latest, so the button is visible on the first frame.
+        // Komga always has Latest, so the menu item is there on the first frame.
         _latest = State(initialValue: source.komga.map { .komgaLatest($0) })
     }
 
     var body: some View {
-        HStack {
-            if let route = source.route {
-                Button { push(route) } label: { label(detail: source.detail).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-            } else {
-                // Still listed so it can be swiped away (it counts toward the free server limit).
-                label(detail: "Key missing — delete and re-add").accessibilityElement(children: .combine)
+        sourceBody
+            .contextMenu {
+                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: onPin)
+                if let latest { Button("Latest", systemImage: "clock") { push(latest) } }
             }
-            if source.komga != nil || source.catalogRoot != nil { latestSlot }
-        }
-        .task {
-            guard source.komga == nil, source.catalogRoot != nil else { return }
-            latest = await latestRoute()
-        }
+            .task {
+                guard source.komga == nil, source.catalogRoot != nil else { return }
+                latest = await latestRoute()
+            }
     }
 
-    /// The button's width is reserved before the catalog answers, so the title never reflows and the next rows never move down.
-    private var latestSlot: some View {
-        Button("Latest") { if let latest { push(latest) } }
-            .buttonStyle(.borderless)
-            .fontWeight(.semibold)
-            .foregroundStyle(Theme.indigo)
-            .layoutPriority(1)
-            .opacity(latest == nil ? 0 : 1)
-            .allowsHitTesting(latest != nil)
-            .accessibilityHidden(latest == nil)
+    @ViewBuilder
+    private var sourceBody: some View {
+        if let route = source.route {
+            Button { push(route) } label: { label(detail: source.detail).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(source.name), \(source.detail)")
+        } else {
+            // Still listed so it can be swiped away (it counts toward the free server limit).
+            label(detail: "Key missing — delete and re-add")
+                .accessibilityLabel("\(source.name), Key missing — delete and re-add")
+        }
     }
 
     private func label(detail: String) -> some View {
-        HStack {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(source.name)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }
-            } icon: {
-                IconTile(systemName: source.kind == .opds ? "dot.radiowaves.up.forward" : "server.rack",
-                         color: source.kind == .opds ? .orange : source.kind == .komga ? .green : .blue)
-            }
-            Spacer(minLength: 0)
-        }
+        SourceLine(name: source.name, detail: detail)
     }
 
     /// Komga always has one; OPDS and Kavita only when the root feed lists a "New" or "Latest" catalog.

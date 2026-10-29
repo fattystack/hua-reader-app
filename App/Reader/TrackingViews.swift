@@ -13,7 +13,7 @@ struct TrackingView: View {
             ForEach(trackers.all, id: \.service) { tracking in
                 Section {
                     HStack {
-                        Label { Text(tracking.service.name) } icon: { IconTile(systemName: tracking.service.icon, color: tracking.service == .aniList ? .blue : .indigo) }
+                        Text(tracking.service.name)
                         Spacer()
                         if tracking.isSignedIn { Text("Signed in").foregroundStyle(.secondary) }
                     }

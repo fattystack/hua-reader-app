@@ -20,6 +20,7 @@ final class DownloadsTests: ReaderUITestCase {
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        tab("More").tap()
         app.buttons["Downloads"].tap()
         let series = app.descendants(matching: .any)["storage-All Comics"]
         XCTAssertTrue(series.waitForExistence(timeout: 30))
@@ -37,7 +38,6 @@ final class DownloadsTests: ReaderUITestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         // Everything is in the library now, so Download Range has nothing left to offer.
         tab("Browse").tap()
-        // Browse still shows the Downloads screen; go back to the server list.
         if !app.buttons["Fixture Library, opds.test"].waitForExistence(timeout: 3) {
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }

@@ -19,8 +19,7 @@ final class SeriesAboutTests: ReaderUITestCase {
             + (titleLanguages.map { ["-titleLanguages", $0] } ?? [])
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        tab("More").tap()
-        app.buttons["External Sources"].tap()
+        openExtensions()
         app.buttons["Add Repository"].tap()
         app.alerts.firstMatch.buttons["I Understand"].tap()
         let field = app.textFields["repoLinkField"]
@@ -75,9 +74,7 @@ final class SeriesAboutTests: ReaderUITestCase {
 
         // Korean on in Settings, then the strip on the series page shows 템빨.
         tab("More").tap()
-        // More still has External Sources open from setup.
-        for _ in 0..<3 where !app.staticTexts["Settings"].exists { app.navigationBars.buttons.firstMatch.tap() }
-        app.staticTexts["Settings"].tap()
+        app.buttons["more-browse"].tap()
         let row = app.staticTexts["Title Languages"]
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         row.tap()

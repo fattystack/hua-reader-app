@@ -377,7 +377,7 @@ struct ChapterTransitionPage: View {
             ChapterTransitionCards(
                 edge: edge,
                 model: model,
-                hint: edge == .previous ? "Swipe or tap ‹ to continue" : "Swipe or tap › to continue"
+                hint: "Swipe to continue"
             )
             .padding(.horizontal, 22)
         }
@@ -489,26 +489,5 @@ struct VerticalChapterEnd: View {
         }
         parts.append(info.downloaded ? "Downloaded" : "Not downloaded, streams")
         return parts.joined(separator: " · ")
-    }
-}
-
-/// ‹ › beside the reader title. Disabled (and dimmed) when that direction has no chapter.
-struct ChapterChevronButton: View {
-    var forward: Bool
-    var enabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: forward ? "chevron.right" : "chevron.left")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .topBarGlass(Circle())
-        .opacity(enabled ? 1 : 0.3)
-        .disabled(!enabled)
-        .accessibilityLabel(forward ? "Next chapter" : "Previous chapter")
     }
 }

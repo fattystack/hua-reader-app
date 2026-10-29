@@ -2,7 +2,7 @@ import ReaderCore
 import SwiftUI
 import UIKit
 
-/// Settings keys and names for "Title Languages" (Settings > Browse).
+/// Settings keys and names for "Title Languages" (More > Browse).
 enum TitleLanguages {
     /// Comma-joined language codes; empty means English plus the device language.
     static let languagesKey = "titleLanguages"

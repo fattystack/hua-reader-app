@@ -60,13 +60,16 @@ final class SmokeTests: ReaderUITestCase {
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        let manga = app.buttons["Right to Left, Manga"]
+        let manga = app.buttons["Right to left"]
         XCTAssertTrue(manga.waitForExistence(timeout: 5))
         snap("07-reader-settings")
-        manga.tap()
+        // Strip shows a direction, but only Paged stores it. Right to left is the manga order.
+        if !manga.isSelected { manga.tap() }
+        app.buttons["Paged"].tap()
+        XCTAssertTrue(app.buttons["Paged"].isSelected)
         XCTAssertTrue(manga.isSelected)
         snap("08-reader-mode-rtl")
-        app.buttons["Done"].tap()
+        dismissReaderSheet()
 
         let back = app.buttons["Back to library"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
@@ -89,13 +92,15 @@ final class SmokeTests: ReaderUITestCase {
         snap("10-history")
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["On This Device"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Browse actions"].exists)
         snap("11-browse")
 
         tab("More").tap()
-        XCTAssertTrue(app.staticTexts["Credits"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["About"].waitForExistence(timeout: 5))
         snap("12-more")
 
+        app.buttons["About"].tap()
         app.staticTexts["Credits"].tap()
         XCTAssertTrue(app.navigationBars["Credits"].waitForExistence(timeout: 5))
         snap("13-credits")

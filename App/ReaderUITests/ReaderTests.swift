@@ -62,19 +62,18 @@ final class ReaderTests: ReaderUITestCase {
         first.tap()
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
         settingsButton.tap()
-        let ltr = app.buttons["Left to Right, Comics"]
+        let ltr = app.buttons["Left to right"]
         XCTAssertTrue(ltr.waitForExistence(timeout: 5))
         ltr.tap()
         XCTAssertTrue(ltr.isSelected)
         snap("23-reader-overlay-controls")
 
-        app.buttons["General"].tap()
+        app.buttons["All reader settings"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
         app.buttons["White"].tap()
         snap("25-reader-display-sheet")
         app.buttons["Black"].tap() // this comic only; other comics keep the default background
 
-        app.buttons["Filter"].tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
         let night = app.switches["Night light"]
         XCTAssertTrue(night.waitForExistence(timeout: 5))
@@ -94,7 +93,7 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.waitForExistence(timeout: 5))
         snap("24-reader-mode-reopened")
         XCTAssertTrue(ltr.isSelected)
-        app.buttons["Filter"].tap()
+        app.buttons["All reader settings"].tap()
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
         app.switches["Night light"].tap() // this comic only; the Settings default stays off
     }

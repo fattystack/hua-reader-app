@@ -114,7 +114,7 @@ struct ReaderView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     if chrome {
-                        chromeOverlay(perSlot: perSlot(geo.size))
+                        chromeOverlay
                             .transition(.opacity)
                     } else {
                         pagePill
@@ -143,10 +143,17 @@ struct ReaderView: View {
                 nightLight: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.nightLight, fallback: nightLight),
                 warmth: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.warmth, fallback: warmth),
                 bookmarks: current.bookmarks,
-                jump: { goTo($0); showDisplay = false }
+                jump: { goTo($0); showDisplay = false },
+                pageBookmarked: current.bookmarks.contains(page),
+                toggleBookmark: {
+                    current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
+                    try? modelContext.save()
+                },
+                onPreviousChapter: { if let previousChapter { openChapter(previousChapter.id, motion: .backward) } },
+                onNextChapter: { if let nextChapter { openChapter(nextChapter.id, motion: .forward) } },
+                previousChapterEnabled: previousChapter != nil,
+                nextChapterEnabled: nextChapter != nil
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection, trigger: current.mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && ready, page: page))
@@ -206,72 +213,32 @@ struct ReaderView: View {
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: current.id.uuidString) }
     private var nextChapter: ReaderChapterLink? { sequence.next(of: current.id.uuidString) }
 
-    private func chromeOverlay(perSlot: Int) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                ChromeIconButton(symbol: "chevron.backward", label: "Back to library", bar: true) { dismiss() }
-                ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
-                    if let previousChapter { openChapter(previousChapter.id, motion: .backward) }
-                }
-                let heading = ChapterSubtitle.make(title: current.title, seriesName: current.seriesName)
-                let subtitle = ChapterCatalog.subtitle(
-                    currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
-                ) ?? heading.subtitle
-                VStack(spacing: 1) {
-                    Label {
-                        Text(heading.title)
-                    } icon: {
-                        if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
-                    }
-                    .barTitleFont()
-                    .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .barSubtitleFont()
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .topBarGlass(Capsule())
-                .accessibilityElement(children: .combine)
-                ChapterChevronButton(forward: true, enabled: nextChapter != nil) {
-                    if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
-                }
-                let marked = current.bookmarks.contains(page)
-                ChromeIconButton(
-                    symbol: marked ? "bookmark.fill" : "bookmark", label: marked ? "Remove bookmark" : "Add bookmark",
-                    tint: marked ? Color.accentColor : .primary, bar: true
-                ) {
-                    current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
-                    try? modelContext.save()
-                }
-                .sensoryFeedback(.selection, trigger: marked) { _, _ in hapticsEnabled }
-            }
+    private var chromeOverlay: some View {
+        let edgeNote = ChapterCatalog.subtitle(
+            currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
+        )
+        let series = current.seriesName.flatMap { $0.isEmpty || $0 == current.title ? nil : $0 }
+        return VStack(spacing: 10) {
+            ReaderTopBar(
+                title: current.title,
+                subtitle: edgeNote ?? series,
+                incognito: incognito,
+                backSymbol: "chevron.backward",
+                backLabel: "Back to library",
+                onBack: { dismiss() },
+                onSettings: { showDisplay = true }
+            )
+            .modifier(ChapterJumpActions(
+                previous: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
+                next: nextChapter.map { link in { openChapter(link.id, motion: .forward) } }
+            ))
             Spacer()
-            ReaderBottomBar(
-                page: page, count: pages.count, perSlot: perSlot, rtl: current.mode == .rtl, goTo: goTo,
-                previousEnabled: current.mode == .vertical ? nil : pagedPreviousEnabled,
-                nextEnabled: current.mode == .vertical ? nil : pagedNextEnabled,
-                onPrevious: current.mode == .vertical ? nil : { stepPaged(forward: false, perSlot: perSlot) },
-                onNext: current.mode == .vertical ? nil : { stepPaged(forward: true, perSlot: perSlot) }
-            ) { showDisplay = true }
+            ReaderBottomBar(page: page, count: pages.count, rtl: current.mode == .rtl, goTo: goTo)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .environment(\.colorScheme, .dark)
         .tint(.accentColor)
-    }
-
-    private var pagedPreviousEnabled: Bool {
-        if edge == .previous || edge == .next { return true }
-        if page > 0 { return true }
-        return previousChapter != nil
-    }
-
-    private var pagedNextEnabled: Bool {
-        if edge == .next { return nextChapter != nil }
-        return true
     }
 
     private func goTo(_ newPage: Int) {

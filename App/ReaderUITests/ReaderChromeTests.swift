@@ -14,23 +14,27 @@ final class ReaderChromeTests: ReaderUITestCase {
 
         XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.sliders["Page"].exists)
-        XCTAssertFalse(app.buttons["Previous page"].isEnabled)
-        app.buttons["Next page"].tap()
-        XCTAssertTrue(page(2, of: 8).waitForExistence(timeout: 5))
-        app.buttons["Previous page"].tap()
+        XCTAssertFalse(app.buttons["Previous page"].exists)
+        XCTAssertFalse(app.buttons["Next page"].exists)
+        app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+        XCTAssertTrue(page(8, of: 8).waitForExistence(timeout: 5))
+        app.sliders["Page"].adjust(toNormalizedSliderPosition: 0)
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reader settings"].exists)
-        for label in ["Left to Right, Comics", "Right to Left, Manga", "Vertical, Webtoon", "Display settings"] {
+        for label in ["Left to right", "Right to left", "Paged", "Strip"] {
             XCTAssertFalse(app.buttons[label].exists, label)
         }
         app.buttons["Reader settings"].tap()
-        for label in ["Reading mode", "General", "Filter", "Left to Right, Comics", "Right to Left, Manga", "Vertical, Webtoon"] {
+        for label in ["Paged", "Strip", "Right to left", "Left to right", "All reader settings"] {
             XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
         }
-        app.buttons["General"].tap()
+        XCTAssertTrue(app.buttons["Paged"].isSelected)
+        XCTAssertTrue(app.buttons["Right to left"].isSelected)
+        XCTAssertTrue(app.sliders["Brightness"].exists)
+        XCTAssertFalse(app.switches["Night light"].exists)
+        app.buttons["All reader settings"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        app.buttons["Filter"].tap()
-        XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["Brightness"].exists)
         XCTAssertTrue(app.switches["Night light"].exists)
         XCTAssertFalse(app.sliders["Warmth"].exists)
         snap("26-reader-chrome")

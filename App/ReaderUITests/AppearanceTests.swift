@@ -14,7 +14,7 @@ final class AppearanceTests: ReaderUITestCase {
 
     func testPickerSwitchesWholeAppAndSystemFollowsDevice() {
         launch(.seededWithHistory, extraArguments: fixtures)
-        openSettings()
+        openAppearance()
         for mode in ["Light", "Dark", "System"] {
             pick(mode)
             expectDark(mode == "Dark", "\(mode) in Settings")
@@ -31,7 +31,8 @@ final class AppearanceTests: ReaderUITestCase {
 
     func testOpenSheetFollowsAppearance() {
         launch(.seededWithHistory, extraArguments: fixtures)
-        openSettings()
+        openAppearance()
+        openAbout()
         app.buttons["Reader Pro, Free"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         expectDark(false, "Sheet with the device in Light")
@@ -39,16 +40,26 @@ final class AppearanceTests: ReaderUITestCase {
         expectDark(true, "Sheet with the device in Dark")
         app.buttons["Close"].tap()
 
+        tab("More").tap()
+        openAppearance()
         pick("Light") // an explicit pick wins over the device, including inside a sheet
+        tab("More").tap()
+        openAbout()
         app.buttons["Reader Pro, Free"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         expectDark(false, "Sheet pinned to Light on a Dark device")
     }
 
-    private func openSettings() {
+    private func openAppearance() {
         tab("More").tap()
-        app.staticTexts["Settings"].tap()
-        XCTAssertTrue(app.staticTexts["Appearance"].waitForExistence(timeout: 5))
+        app.buttons["Appearance"].tap()
+        XCTAssertTrue(app.buttons["Light"].waitForExistence(timeout: 5))
+    }
+
+    private func openAbout() {
+        tab("More").tap()
+        app.buttons["About"].tap()
+        XCTAssertTrue(app.buttons["Reader Pro, Free"].waitForExistence(timeout: 5))
     }
 
     private func pick(_ mode: String) {

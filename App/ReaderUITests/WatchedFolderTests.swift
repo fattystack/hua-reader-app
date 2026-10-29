@@ -11,8 +11,7 @@ final class WatchedFolderTests: ReaderUITestCase {
         snap("40-watched-library")
 
         tab("More").tap()
-        app.staticTexts["Settings"].tap()
-        app.swipeUp() // the Reader Pro row pushes Watched Folder below the fold
+        app.buttons["more-library"].tap()
         XCTAssertTrue(app.staticTexts["Watched Folder"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Watched Comics"].exists)
         snap("41-watched-settings")

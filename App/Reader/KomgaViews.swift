@@ -605,7 +605,7 @@ struct RemoteReaderView: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         if chrome {
-                            chromeOverlay(perSlot: readerPerSlot(spreads: display.spreads, size: geo.size)).transition(.opacity)
+                            chromeOverlay.transition(.opacity)
                         } else {
                             ReaderPagePill(page: page, count: count, title: edge == nil ? nil : "Chapter end")
                         }
@@ -676,10 +676,12 @@ struct RemoteReaderView: View {
                 keepAwake: readerOverrideBinding($settings, scope: modeKey, keyPath: \.keepAwake, fallback: keepAwake),
                 spreads: readerOverrideBinding($settings, scope: modeKey, keyPath: \.spreads, fallback: spreads),
                 nightLight: readerOverrideBinding($settings, scope: modeKey, keyPath: \.nightLight, fallback: nightLight),
-                warmth: readerOverrideBinding($settings, scope: modeKey, keyPath: \.warmth, fallback: warmth)
+                warmth: readerOverrideBinding($settings, scope: modeKey, keyPath: \.warmth, fallback: warmth),
+                onPreviousChapter: { if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) } },
+                onNextChapter: { if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) } },
+                previousChapterEnabled: previousChapter != nil,
+                nextChapterEnabled: nextChapter != nil
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
@@ -777,58 +779,34 @@ struct RemoteReaderView: View {
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: chapterID) }
     private var nextChapter: ReaderChapterLink? { sequence.next(of: chapterID) }
 
-    private func chromeOverlay(perSlot: Int) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                ChromeIconButton(symbol: "xmark", label: "Close", bar: true) { close() }
-                ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
-                    if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) }
-                }
-                if let title {
-                    let heading = ChapterSubtitle.make(title: title, seriesName: series)
-                    let subtitle = ChapterCatalog.subtitle(currentTitle: title, sequence: sequence, currentID: chapterID, edge: edge)
-                        ?? heading.subtitle
-                    VStack(spacing: 1) {
-                        Text(heading.title).barTitleFont().lineLimit(1)
-                        if let subtitle {
-                            Text(subtitle).barSubtitleFont().lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .topBarGlass(Capsule())
-                    .accessibilityElement(children: .combine)
-                } else {
-                    Spacer()
-                }
-                ChapterChevronButton(forward: true, enabled: nextChapter != nil) {
-                    if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) }
-                }
-            }
+    private var chromeOverlay: some View {
+        let edgeNote = title.flatMap {
+            ChapterCatalog.subtitle(currentTitle: $0, sequence: sequence, currentID: chapterID, edge: edge)
+        }
+        let seriesName = series.flatMap { name in
+            guard !name.isEmpty, name != title else { return nil }
+            return name
+        }
+        return VStack(spacing: 10) {
+            ReaderTopBar(
+                title: title ?? "",
+                subtitle: edgeNote ?? seriesName,
+                backSymbol: "xmark",
+                backLabel: "Close",
+                onBack: { close() },
+                onSettings: { showDisplay = true }
+            )
+            .modifier(ChapterJumpActions(
+                previous: previousChapter.map { link in { openNeighbor(link.id, motion: .backward) } },
+                next: nextChapter.map { link in { openNeighbor(link.id, motion: .forward) } }
+            ))
             Spacer()
-            ReaderBottomBar(
-                page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo,
-                previousEnabled: mode == .vertical ? nil : pagedPreviousEnabled,
-                nextEnabled: mode == .vertical ? nil : pagedNextEnabled,
-                onPrevious: mode == .vertical ? nil : { stepPaged(forward: false, perSlot: perSlot) },
-                onNext: mode == .vertical ? nil : { stepPaged(forward: true, perSlot: perSlot) }
-            ) { showDisplay = true }
+            ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .environment(\.colorScheme, .dark)
         .tint(.accentColor)
-    }
-
-    private var pagedPreviousEnabled: Bool {
-        if edge == .previous || edge == .next { return true }
-        if page > 0 { return true }
-        return previousChapter != nil
-    }
-
-    private var pagedNextEnabled: Bool {
-        if edge == .next { return nextChapter != nil }
-        return true
     }
 
     private func goTo(_ newPage: Int) {

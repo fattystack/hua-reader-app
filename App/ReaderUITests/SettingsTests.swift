@@ -5,23 +5,21 @@ final class SettingsTests: ReaderUITestCase {
     func testSettingsStorageAndCredits() {
         launch(.seeded)
         tab("More").tap()
-        app.staticTexts["Settings"].tap()
-        XCTAssertTrue(app.staticTexts["Reader"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Reader"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Default reading mode"].exists)
-        XCTAssertTrue(app.switches["Page-turn haptics"].exists)
+        app.buttons["Reader"].tap()
+        XCTAssertTrue(app.switches["Page-turn haptics"].waitForExistence(timeout: 5))
         snap("20-settings")
 
-        app.staticTexts["Reader"].tap()
-        let automatic = app.buttons["Automatic, Follows the pages"]
+        let automatic = app.buttons["Automatic"]
         XCTAssertTrue(automatic.waitForExistence(timeout: 5))
         XCTAssertTrue(automatic.isSelected)
-        XCTAssertTrue(app.buttons["Right to Left, Manga"].exists)
-        app.buttons["General"].tap()
-        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        app.buttons["Filter"].tap()
+        XCTAssertTrue(app.buttons["Right to left"].exists)
+        XCTAssertTrue(app.switches["Keep screen on"].exists)
         XCTAssertTrue(app.switches["Night light"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        app.buttons["more-library"].tap()
         app.staticTexts["Storage"].tap()
         XCTAssertTrue(app.buttons["Clear image cache"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Comics"].exists)
@@ -29,6 +27,7 @@ final class SettingsTests: ReaderUITestCase {
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["About"].tap()
         app.staticTexts["Credits"].tap()
         XCTAssertTrue(app.staticTexts["Copyright © 2024 Mihon Open Source Project"].waitForExistence(timeout: 5))
         snap("22-credits")
