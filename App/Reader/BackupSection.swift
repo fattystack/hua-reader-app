@@ -87,7 +87,7 @@ struct BackupSection: View {
                         id: $0.id.uuidString, title: $0.title, pageCount: $0.pageCount, coverFileName: $0.coverFileName,
                         sourceRaw: $0.sourceRaw, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt, lastPage: $0.lastPage,
                         modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString,
-                        bookmarks: $0.bookmarks, seriesStatusRaw: $0.seriesStatusRaw.isEmpty ? nil : $0.seriesStatusRaw
+                        bookmarks: $0.bookmarks, seriesStatusRaw: $0.seriesStatusRaw
                     )
                 },
                 settings: BackupSettings(
@@ -100,7 +100,7 @@ struct BackupSection: View {
                         BackupSavedSeries(
                             serverID: $0.uuidString, seriesID: series.seriesID, title: series.title, thumbnailURL: series.thumbnailURL,
                             addedAt: series.addedAt, inLibrary: true, lastChapter: series.lastChapter, chapterCount: series.chapterCount,
-                            statusRaw: series.statusRaw.isEmpty ? nil : series.statusRaw
+                            statusRaw: series.statusRaw
                         )
                     }
                 },
@@ -163,7 +163,8 @@ struct BackupSection: View {
             case .skip:
                 skipped += 1
             case .keep:
-                break
+                // Progress stays, but On Hold is not progress and should still come back from the backup.
+                if let raw = comic.seriesStatusRaw { found?.seriesStatusRaw = raw }
             case .updateProgress:
                 found?.lastPage = comic.lastPage
                 found?.lastReadAt = comic.lastReadAt
@@ -199,10 +200,14 @@ struct BackupSection: View {
                 try FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
             }
         }
-        // Saved series are metadata only, so restore adds the ones missing here and never changes existing ones.
+        // Saved series are metadata only. A missing one is added. An existing one's reading progress stays;
+        // On Hold is applied when this backup recorded it (older backups omit the field and leave it alone).
         for item in backup.savedSeries ?? [] {
-            guard let server = UUID(uuidString: item.serverID),
-                  SavedSeries.find(context, server: server, series: item.seriesID) == nil else { continue }
+            guard let server = UUID(uuidString: item.serverID) else { continue }
+            if let existing = SavedSeries.find(context, server: server, series: item.seriesID) {
+                if let raw = item.statusRaw { existing.statusRaw = raw }
+                continue
+            }
             let record = SavedSeries(serverID: server, seriesID: item.seriesID, title: item.title, thumbnailURL: item.thumbnailURL)
             record.addedAt = item.addedAt
             record.inLibrary = true

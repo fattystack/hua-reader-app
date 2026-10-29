@@ -255,7 +255,7 @@ import Testing
         #expect(LibrarySourceKind(legacyToken: "kavita") == .kavita)
     }
 
-    @Test func savedSeriesWithTheSameNameClaimsDownloadsOnce() {
+    @Test func sameTitleFromTwoSourcesDoesNotClaimTheDownloads() {
         let file = chapter("1", "Ch 1", series: "Ashen Tide", finished: true, read: 1)
         let series = LibraryCatalog.series(
             chapters: [file],
@@ -264,10 +264,10 @@ import Testing
                 saved("second", "Ashen Tide", .opds, chapters: 10),
             ]
         )
-        #expect(series.map(\.origin) == [.saved("first"), .saved("second")])
-        #expect(series[0].downloaded == 1)
+        #expect(series.map(\.origin) == [.saved("first"), .saved("second"), .local("Ashen Tide")])
+        #expect(series[0].downloaded == 0)
         #expect(series[1].downloaded == 0)
-        #expect(series[0].coverChapterID == "1")
+        #expect(series[2].chapterIDs == ["1"])
     }
 
     @Test func onHoldChapterMarksALocalSeriesAndMixedCategoriesStayUncategorized() {

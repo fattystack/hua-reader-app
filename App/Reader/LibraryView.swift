@@ -4,6 +4,8 @@ import SwiftUI
 
 struct LocalSeriesRoute: Hashable {
     var name: String
+    /// The downloaded files that belong to this card. Empty falls back to every file with `name`.
+    var chapterIDs: [UUID] = []
 }
 
 struct LibraryView: View {
@@ -15,6 +17,7 @@ struct LibraryView: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
@@ -28,6 +31,7 @@ struct LibraryView: View {
     @State private var showOptions = false
     @State private var showCategories = false
     @State private var pendingDeleteID: String?
+    @State private var path = NavigationPath()
 
     /// Legacy keys are read only when the combined state is missing, so a later edit is not overwritten by them.
     private var screen: LibraryScreenState {
@@ -50,41 +54,44 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        let snapshot = snapshot
-        NavigationStack {
+        let state = screen
+        let snapshot = snapshot(state)
+        let pendingEntry = snapshot.entries.first { $0.id == pendingDeleteID }
+        let pending = pendingEntry?.comics ?? []
+        NavigationStack(path: $path) {
             Group {
                 if snapshot.all.isEmpty {
                     emptyLibrary
                 } else {
-                    content(snapshot)
+                    content(snapshot, state: state)
                 }
             }
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
-            .toolbar { toolbar }
+            .toolbar { toolbar(state) }
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
             }
-            .navigationDestination(for: LocalSeriesRoute.self) { LocalSeriesView(name: $0.name) }
+            .navigationDestination(for: LocalSeriesRoute.self) { LocalSeriesView(route: $0) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .komgaDestinations()
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             .confirmationDialog(
-                deleteTitle,
+                deleteTitle(pending),
                 isPresented: Binding(
                     get: { pendingDeleteID != nil },
                     set: { if !$0 { pendingDeleteID = nil } }
                 ),
                 titleVisibility: .visible
             ) {
-                Button(deleteButton, role: .destructive) { deletePending() }
+                Button(deleteButton(pending), role: .destructive) { delete(pending) }
             } message: {
-                Text(deleteMessage)
+                Text(deleteMessage(pending, keepsSeries: pendingEntry?.saved != nil))
             }
             .sheet(isPresented: $showCategories) { CategoryManagerView() }
             .sheet(isPresented: $showOptions) {
-                LibraryOptionsSheet(state: screen) { stateRaw = $0.json() }
+                LibraryOptionsSheet(state: state) { stateRaw = $0.json() }
                     .presentationDetents([.fraction(0.72), .large])
                     .presentationDragIndicator(.visible)
                     .modifier(LibrarySheetChrome())
@@ -99,7 +106,7 @@ struct LibraryView: View {
         }
     }
 
-    private var snapshot: LibrarySnapshot {
+    private func snapshot(_ state: LibraryScreenState) -> LibrarySnapshot {
         let known = Set(categories.map { $0.id.uuidString })
         let chapters = comics.map { comic in
             LibraryChapterInput(
@@ -128,7 +135,6 @@ struct LibraryView: View {
             )
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
-        let state = screen
         let shown = LibraryCatalog.sorted(
             LibraryCatalog.filtered(all, category: resolvedFilter, filters: state.filters, query: query),
             by: state.ordering
@@ -145,10 +151,11 @@ struct LibraryView: View {
         return LibrarySnapshot(all: all, entries: entries, tabs: tabs)
     }
 
-    private func content(_ snapshot: LibrarySnapshot) -> some View {
+    private func content(_ snapshot: LibrarySnapshot, state: LibraryScreenState) -> some View {
+        let display = state.display
         ScrollView {
-            categoryTabs(snapshot.tabs)
-            if let line = screen.filters.summaryLine {
+            categoryTabs(snapshot.tabs, showCounts: display.showTabCounts)
+            if let line = state.filters.summaryLine {
                 HStack(alignment: .firstTextBaseline) {
                     Text(line)
                         .font(.subheadline)
@@ -178,9 +185,9 @@ struct LibraryView: View {
                     ContentUnavailableView.search(text: query)
                         .padding(.top, 32)
                 }
-            } else if screen.display.grid {
+            } else if display.grid {
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry) } }
+                    ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -196,7 +203,7 @@ struct LibraryView: View {
         }
     }
 
-    private func categoryTabs(_ tabs: [LibraryTab]) -> some View {
+    private func categoryTabs(_ tabs: [LibraryTab], showCounts: Bool) -> some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 22) {
@@ -205,7 +212,7 @@ struct LibraryView: View {
                         Button { filterRaw = tab.filter.storageKey } label: {
                             HStack(spacing: 5) {
                                 Text(tab.title).font(.subheadline.weight(.semibold))
-                                if screen.display.showTabCounts {
+                                if showCounts {
                                     Text("\(tab.count)")
                                         .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 6)
@@ -221,7 +228,7 @@ struct LibraryView: View {
                             .foregroundStyle(selected ? Color.primary : Color.secondary)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(screen.display.showTabCounts ? "\(tab.title), \(tab.count)" : tab.title)
+                        .accessibilityLabel(showCounts ? "\(tab.title), \(tab.count)" : tab.title)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
@@ -258,19 +265,19 @@ struct LibraryView: View {
         }
     }
 
-    private func gridCard(_ entry: LibraryEntry) -> some View {
+    private func gridCard(_ entry: LibraryEntry, display: LibraryDisplay) -> some View {
         let series = entry.series
         Color.clear
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .overlay { cover(entry, maxPixel: 720) }
             .overlay(alignment: .bottom) { CoverTitleOverlay(title: series.title) }
             .overlay(alignment: .topLeading) {
-                if screen.display.showUnreadBadge, let badge = series.badge {
+                if display.showUnreadBadge, let badge = series.badge {
                     CoverBadge(highlight: badge.unread, total: badge.total).padding(6)
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if screen.display.showDownloadBadge, series.downloaded > 0 {
+                if display.showDownloadBadge, series.downloaded > 0 {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
@@ -281,7 +288,7 @@ struct LibraryView: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if screen.display.showSourceBadge {
+                if display.showSourceBadge {
                     Text(series.source.label)
                         .font(.system(size: 9, weight: .bold))
                         .textCase(.uppercase)
@@ -363,7 +370,7 @@ struct LibraryView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 0) {
                 Button { searching.toggle() } label: {
@@ -378,13 +385,13 @@ struct LibraryView: View {
                             .fill(Color.accentColor)
                             .frame(width: 8, height: 8)
                             .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
-                            .opacity(screen.filters.activeCount > 0 ? 1 : 0)
+                            .opacity(state.filters.activeCount > 0 ? 1 : 0)
                             .offset(x: -6, y: 8)
                             .accessibilityHidden(true)
                         }
                 }
                 .accessibilityLabel("Filter")
-                .accessibilityValue(screen.filters.activeCount > 0 ? "\(screen.filters.activeCount) filters" : "No filters")
+                .accessibilityValue(state.filters.activeCount > 0 ? "\(state.filters.activeCount) filters" : "No filters")
                 Menu {
                     Button("Edit Categories", systemImage: "folder") { showCategories = true }
                 } label: {
@@ -409,15 +416,29 @@ struct LibraryView: View {
                 Button(category.name) { assign(entry, category: category) }
             }
         }
+        if entry.saved != nil, !entry.comics.isEmpty {
+            Button("Downloaded chapters", systemImage: "arrow.down.circle") {
+                openDownloaded(entry)
+            }
+        }
         if entry.saved != nil {
             Divider()
             Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
                 entry.saved?.removeFromLibrary(modelContext)
             }
         }
-        if !entry.comics.isEmpty, entry.saved == nil {
-            Divider()
+        if !entry.comics.isEmpty {
+            if entry.saved == nil { Divider() }
             Button("Delete", systemImage: "trash", role: .destructive) { pendingDeleteID = entry.id }
+        }
+    }
+
+    /// Opens the files already on this device, including when the card itself opens the server.
+    private func openDownloaded(_ entry: LibraryEntry) {
+        switch filesDestination(name: entry.series.title, files: entry.comics) {
+        case .comic(let id): path.append(id)
+        case .local(let route): path.append(route)
+        default: break
         }
     }
 
@@ -468,33 +489,28 @@ struct LibraryView: View {
         try? modelContext.save()
     }
 
-    private var pendingComics: [ComicRecord] {
-        guard let pendingDeleteID else { return [] }
-        return snapshot.entries.first { $0.id == pendingDeleteID }?.comics ?? []
-    }
-
-    private var deleteTitle: String {
-        let comics = pendingComics
+    private func deleteTitle(_ comics: [ComicRecord]) -> String {
         if comics.count == 1 { return "Delete from library?" }
         return "Delete \(comics.count) chapters?"
     }
 
-    private var deleteButton: String {
-        let comics = pendingComics
+    private func deleteButton(_ comics: [ComicRecord]) -> String {
         if comics.count == 1, let title = comics.first?.title { return "Delete “\(title)”" }
         return "Delete"
     }
 
-    private var deleteMessage: String {
-        let comics = pendingComics
+    private func deleteMessage(_ comics: [ComicRecord], keepsSeries: Bool) -> String {
+        let removed: String
         if comics.count == 1, let title = comics.first?.title {
-            return "“\(title)” will be removed from this device."
+            removed = "“\(title)” will be removed from this device."
+        } else {
+            removed = "These chapters will be removed from this device."
         }
-        return "These chapters will be removed from this device."
+        return keepsSeries ? removed + " The series stays in your library." : removed
     }
 
-    private func deletePending() {
-        for comic in pendingComics {
+    private func delete(_ comics: [ComicRecord]) {
+        for comic in comics {
             LibraryFiles.remove(id: comic.id)
             modelContext.delete(comic)
         }
@@ -528,12 +544,28 @@ struct LibraryView: View {
             guard let uuid = UUID(uuidString: id) else { return .blocked("Missing comic") }
             return .comic(uuid)
         case .local(let name):
-            if files.count == 1, let only = files.first { return .comic(only.id) }
-            return .local(LocalSeriesRoute(name: name))
+            return filesDestination(name: name, files: files)
         case .saved:
-            guard let saved else { return .blocked("Missing series") }
-            return destination(saved)
+            guard let saved else {
+                return files.isEmpty ? .blocked("Missing series") : filesDestination(name: series.title, files: files)
+            }
+            let remote = destination(saved)
+            // Downloaded only, a missing server, or an uninstalled source: the files on this device are the series.
+            if !files.isEmpty, downloadedOnly || isBlocked(remote) {
+                return filesDestination(name: series.title, files: files)
+            }
+            return remote
         }
+    }
+
+    private func filesDestination(name: String, files: [ComicRecord]) -> LibraryDestination {
+        if files.count == 1, let only = files.first { return .comic(only.id) }
+        return .local(LocalSeriesRoute(name: name, chapterIDs: files.map(\.id)))
+    }
+
+    private func isBlocked(_ destination: LibraryDestination) -> Bool {
+        if case .blocked = destination { return true }
+        return false
     }
 
     private func destination(_ saved: SavedSeries) -> LibraryDestination {
@@ -558,11 +590,13 @@ struct LibraryView: View {
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
+        // Downloaded only never asks a server for a cover. A file already on the device is enough.
+        if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
         if let saved {
             if let pkg = saved.externalPkg {
-                return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "")
-            }
-            if let server = servers.first(where: { $0.id == saved.serverID }) {
+                let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
+                if installed { return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "") }
+            } else if let server = servers.first(where: { $0.id == saved.serverID }) {
                 return .remote(server.resolved(saved.thumbnailURL), server.source)
             }
         }
@@ -685,13 +719,15 @@ struct ReaderCover: ViewModifier {
 }
 
 struct LocalSeriesView: View {
-    let name: String
+    let route: LocalSeriesRoute
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
 
     private var chapters: [ComicRecord] {
-        comics
-            .filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == name }
-            .sorted { naturalCompare($0.title, $1.title) < 0 }
+        let ids = Set(route.chapterIDs)
+        let matched = ids.isEmpty
+            ? comics.filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == route.name }
+            : comics.filter { ids.contains($0.id) }
+        return matched.sorted { naturalCompare($0.title, $1.title) < 0 }
     }
 
     var body: some View {
@@ -711,7 +747,7 @@ struct LocalSeriesView: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .navigationTitle(name)
+        .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

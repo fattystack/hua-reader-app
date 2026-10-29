@@ -498,14 +498,25 @@ extension LibraryScreenState: Codable {
 
 public enum LibraryCatalog {
     /// One series per saved entry, plus local files those entries do not already account for.
-    /// Downloaded chapters whose series name matches a saved title fold into that saved series.
+    /// Downloaded chapters fold into a saved series only when exactly one saved series has that title.
+    /// Two sources with the same name would otherwise swallow each other's files.
     public static func series(chapters: [LibraryChapterInput], saved: [LibrarySavedInput]) -> [LibrarySeries] {
         var claimed = Set<String>()
+        var titleCount: [String: Int] = [:]
+        for item in saved {
+            titleCount[item.title.trimmingCharacters(in: .whitespacesAndNewlines), default: 0] += 1
+        }
         var built: [LibrarySeries] = []
         for item in saved {
-            let matched = chapters.filter { chapter in
-                guard !claimed.contains(chapter.id), let name = normalized(chapter.seriesName) else { return false }
-                return name == item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let matched: [LibraryChapterInput]
+            if titleCount[title] == 1 {
+                matched = chapters.filter { chapter in
+                    guard !claimed.contains(chapter.id), let name = normalized(chapter.seriesName) else { return false }
+                    return name == title
+                }
+            } else {
+                matched = []
             }
             matched.forEach { claimed.insert($0.id) }
             built.append(makeSaved(item, downloads: matched))
