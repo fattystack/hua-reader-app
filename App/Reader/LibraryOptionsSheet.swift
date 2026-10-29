@@ -17,6 +17,7 @@ struct LibraryOptionsSheet: View {
     let onChange: (LibraryScreenState) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var chipFont: CGFloat = 14
     @State private var tab = SheetTab.filter
 
     private enum SheetTab: String, CaseIterable, Identifiable {
@@ -32,21 +33,8 @@ struct LibraryOptionsSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Button("Reset", action: reset)
-                    .fontWeight(.regular)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Library")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity)
-                Button("Done", action: close)
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(Color.accentColor)
+        VStack(spacing: 0) {
+            header
             Picker("Library options", selection: $tab) {
                 ForEach(SheetTab.allCases) { item in
                     Text(item.title).tag(item)
@@ -54,25 +42,91 @@ struct LibraryOptionsSheet: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
             ScrollView {
-                Group {
-                    switch tab {
-                    case .filter: filterTab
-                    case .sort: sortTab
-                    case .display: displayTab
+                VStack(alignment: .leading, spacing: 0) {
+                    Group {
+                        switch tab {
+                        case .filter: filterTab
+                        case .sort: sortTab
+                        case .display: displayTab
+                        }
                     }
+                    .id(tab)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: tab)
+                    // The glass header has no Reset button, so it lives at the bottom of every tab.
+                    if Theme.usesGlass { resetRow }
                 }
-                .id(tab)
-                .transition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: tab)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.top, 13)
+    }
+
+    /// Glass: round close and confirm buttons around the title. Classic: Reset, title, Done. Edits apply live, so both confirm and close just dismiss.
+    @ViewBuilder
+    private var header: some View {
+        if #available(iOS 26, *), Theme.usesGlass {
+            HStack {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Close")
+                Spacer(minLength: 0)
+                Text("Library").font(.headline)
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.brandIndigo, in: Circle())
+                }
+                .accessibilityLabel("Done")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        } else {
+            HStack {
+                Button("Reset", action: reset)
+                    .fontWeight(.regular)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                Text("Library")
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity)
+                Button("Done", action: close)
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(Theme.indigo)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 3)
+        }
+    }
+
+    private var resetRow: some View {
+        Button("Reset", action: reset)
+            .font(.callout)
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.indigo)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .padding(.top, 20)
+            .accessibilityHint("Clears filters and sort")
     }
 
     private var filterTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
                 triRow("Unread", state.filters.unread) { update { $0.filters.unread = $0.filters.unread.cycled } }
                 divider
@@ -80,7 +134,8 @@ struct LibraryOptionsSheet: View {
                 divider
                 triRow("Started", state.filters.started) { update { $0.filters.started = $0.filters.started.cycled } }
             }
-            .background(groupFill, in: RoundedRectangle(cornerRadius: groupRadius, style: .continuous))
+            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .padding(.top, 20)
             sectionTitle("Status")
             chipGroup {
                 ForEach(SeriesStatus.allCases) { status in
@@ -109,16 +164,12 @@ struct LibraryOptionsSheet: View {
                     }
                 }
             }
-            Text("Tap a box once to include, twice to exclude. Filters apply to every series in every category.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            footnote("Tap a box once to include, twice to exclude. Filters apply to every series in every category.")
         }
-        .padding(.bottom, 24)
     }
 
     private var sortTab: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
                 ForEach(Array(SeriesSort.allCases.enumerated()), id: \.element.id) { index, sort in
                     if index > 0 { divider }
@@ -132,38 +183,37 @@ struct LibraryOptionsSheet: View {
                         }
                     } label: {
                         HStack {
-                            Text(sort.label)
+                            Text(sort.label).font(.callout)
                             Spacer()
                             if state.ordering.sort == sort {
                                 Text(state.ordering.reversed ? "↑" : "↓")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Theme.indigo)
                                     .accessibilityLabel(state.ordering.reversed ? "Reversed" : "Default order")
                             }
                         }
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 48)
+                        .frame(minHeight: 46)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(state.ordering.sort == sort ? .isSelected : [])
                 }
             }
-            .background(groupFill, in: RoundedRectangle(cornerRadius: groupRadius, style: .continuous))
-            Text("Tap the selected sort again to reverse it.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .padding(.top, 20)
+            footnote("Tap the selected sort again to reverse it.")
         }
-        .padding(.bottom, 24)
     }
 
     private var displayTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             Picker("Layout", selection: binding(\.display.grid)) {
                 Text("Grid").tag(true)
                 Text("List").tag(false)
             }
             .pickerStyle(.segmented)
+            .padding(.top, 4)
             sectionTitle("Badges")
             VStack(spacing: 0) {
                 toggleRow("Unread / total chapters", binding(\.display.showUnreadBadge))
@@ -172,25 +222,24 @@ struct LibraryOptionsSheet: View {
                 divider
                 toggleRow("Source", binding(\.display.showSourceBadge))
             }
-            .background(groupFill, in: RoundedRectangle(cornerRadius: groupRadius, style: .continuous))
+            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             sectionTitle("Tabs")
             VStack(spacing: 0) {
                 toggleRow("Show counts on category tabs", binding(\.display.showTabCounts))
             }
-            .background(groupFill, in: RoundedRectangle(cornerRadius: groupRadius, style: .continuous))
+            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         }
-        .padding(.bottom, 24)
     }
 
     private func triRow(_ title: String, _ filter: TriFilter, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title)
+                Text(title).font(.callout)
                 Spacer()
                 TriBox(filter: filter)
             }
             .padding(.horizontal, 16)
-            .frame(minHeight: 48)
+            .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -201,25 +250,29 @@ struct LibraryOptionsSheet: View {
 
     private func toggleRow(_ title: String, _ isOn: Binding<Bool>) -> some View {
         Toggle(title, isOn: isOn)
+            .font(.callout)
             .padding(.horizontal, 16)
-            .frame(minHeight: 48)
+            .frame(minHeight: 46)
     }
 
     private func chipGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ChipWrap { content() }
-            .padding(12)
+        // Each chip is a 44pt tap target around a 32pt pill; the negative rows and padding give the 8pt gaps back.
+        ChipWrap(rowSpacing: -4) { content() }
+            .padding(.vertical, -6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(groupFill, in: RoundedRectangle(cornerRadius: groupRadius, style: .continuous))
     }
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 13)
-                .frame(minHeight: 34)
-                .background(on ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                .font(.system(size: chipFont, weight: .semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 32)
                 .foregroundStyle(on ? Color.white : Color.primary)
+                // Fixed indigo behind white text: the adaptive accent is too light in dark mode.
+                .background(on ? Theme.brandIndigo : Color(.tertiarySystemFill), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -231,17 +284,25 @@ struct LibraryOptionsSheet: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title.uppercased())
-            .font(.caption)
+            .font(.footnote)
+            .tracking(0.2)
             .foregroundStyle(.secondary)
-            .padding(.leading, 6)
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 7)
     }
 
-    /// A grouped fill that stays visible on both the light and dark sheet.
-    private var groupFill: Color { Color(.secondarySystemFill) }
-
-    private var groupRadius: CGFloat {
-        if #available(iOS 26, *) { 22 } else { 12 }
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.top, 7)
     }
+
+    /// White (dark gray in dark mode) cards on the grouped sheet background.
+    private var groupFill: Color { Color(.secondarySystemGroupedBackground) }
 
     private func binding<T>(_ keyPath: WritableKeyPath<LibraryScreenState, T>) -> Binding<T> {
         Binding(
@@ -287,11 +348,11 @@ private struct TriBox: View {
                 switch filter {
                 case .any:
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 2)
+                        .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
                 case .include:
-                    Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
                 case .exclude:
-                    Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.white)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
                 }
             }
             .accessibilityHidden(true)
@@ -300,7 +361,7 @@ private struct TriBox: View {
     private var fill: Color {
         switch filter {
         case .any: .clear
-        case .include: Color.accentColor
+        case .include: Theme.brandIndigo
         case .exclude: .red
         }
     }
@@ -309,11 +370,12 @@ private struct TriBox: View {
 /// Chips wrap onto the next line instead of scrolling off the sheet.
 private struct ChipWrap: Layout {
     var spacing: CGFloat = 8
+    var rowSpacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 0
         let height = rows(sizes(subviews), width: width).map(\.height).reduce(0, +)
-            + spacing * CGFloat(max(rows(sizes(subviews), width: width).count - 1, 0))
+            + rowSpacing * CGFloat(max(rows(sizes(subviews), width: width).count - 1, 0))
         return CGSize(width: width, height: height)
     }
 
@@ -327,7 +389,7 @@ private struct ChipWrap: Layout {
                 origins[item.offset] = CGPoint(x: x, y: y)
                 x += item.size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + rowSpacing
         }
         for (offset, subview) in subviews.enumerated() {
             guard offset < origins.count else { continue }
@@ -373,14 +435,11 @@ private struct ChipWrap: Layout {
     }
 }
 
+/// Figma: #F2F2F7 sheet, radius 38 with Liquid Glass and 12 in classic.
 struct LibrarySheetChrome: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content
-                .presentationBackground(.ultraThinMaterial)
-                .presentationCornerRadius(34)
-        } else {
-            content
-        }
+        content
+            .presentationBackground(Color(.systemGroupedBackground))
+            .presentationCornerRadius(Theme.usesGlass ? 38 : 12)
     }
 }

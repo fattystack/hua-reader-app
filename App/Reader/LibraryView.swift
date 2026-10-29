@@ -26,6 +26,8 @@ struct LibraryView: View {
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
 
+    @ScaledMetric(relativeTo: .subheadline) private var tabFont: CGFloat = 14
+
     @State private var query = ""
     @State private var searching = false
     @State private var showOptions = false
@@ -92,7 +94,7 @@ struct LibraryView: View {
             .sheet(isPresented: $showCategories) { CategoryManagerView() }
             .sheet(isPresented: $showOptions) {
                 LibraryOptionsSheet(state: state) { stateRaw = $0.json() }
-                    .presentationDetents([.fraction(0.72), .large])
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                     .modifier(LibrarySheetChrome())
             }
@@ -159,12 +161,15 @@ struct LibraryView: View {
             if let line = state.filters.summaryLine {
                 HStack(alignment: .firstTextBaseline) {
                     Text(line)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .font(.footnote)
+                        .foregroundStyle(.primary.opacity(0.85))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Clear", action: clearFilters)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.semibold))
                         .accessibilityLabel("Clear filters")
+                        // 44pt tap target inside the 32pt row: the negative padding gives the height back.
+                        .frame(minHeight: 44)
+                        .padding(.vertical, -6)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -187,7 +192,7 @@ struct LibraryView: View {
                         .padding(.top, 32)
                 }
             } else if display.grid {
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
                 }
                 .padding(.horizontal, 16)
@@ -197,7 +202,6 @@ struct LibraryView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(snapshot.entries) { entry in seriesLink(entry) { listRow(entry) } }
                 }
-                .padding(.horizontal, 16)
                 .padding(.bottom, 24)
                 .accessibilityIdentifier("library-list")
             }
@@ -205,39 +209,35 @@ struct LibraryView: View {
     }
 
     private func categoryTabs(_ tabs: [LibraryTab], showCounts: Bool) -> some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 22) {
-                    ForEach(tabs) { tab in
-                        let selected = tab.filter == resolvedFilter
-                        Button { filterRaw = tab.filter.storageKey } label: {
-                            HStack(spacing: 5) {
-                                Text(tab.title).font(.subheadline.weight(.semibold))
-                                if showCounts {
-                                    Text("\(tab.count)")
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
-                                        .foregroundStyle(selected ? Color.white : Color.secondary)
-                                }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(tabs) { tab in
+                    let selected = tab.filter == resolvedFilter
+                    Button { filterRaw = tab.filter.storageKey } label: {
+                        HStack(spacing: 6) {
+                            Text(tab.title).font(.system(size: tabFont, weight: .semibold))
+                            if showCounts {
+                                Text("\(tab.count)")
+                                    .font(.system(size: tabFont, weight: .medium))
+                                    .opacity(selected ? 0.75 : 0.5)
                             }
-                            .frame(minHeight: 44)
-                            .background(alignment: .bottom) {
-                                if selected { Rectangle().fill(Color.accentColor).frame(height: 3) }
-                            }
-                            .foregroundStyle(selected ? Color.primary : Color.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showCounts ? "\(tab.title), \(tab.count)" : tab.title)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 34)
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        // Fixed indigo behind white text: the adaptive one is too light in dark mode.
+                        .background(selected ? Theme.brandIndigo : Color(.tertiarySystemFill), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showCounts ? "\(tab.title), \(tab.count)" : tab.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .padding(.horizontal, 16)
             }
-            Rectangle().fill(Color(.separator)).frame(height: 0.5)
+            .padding(.horizontal, 20)
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
@@ -283,8 +283,8 @@ struct LibraryView: View {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .frame(width: 18, height: 18)
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .padding(6)
                         .accessibilityHidden(true)
                 }
@@ -313,36 +313,59 @@ struct LibraryView: View {
         let series = entry.series
         HStack(spacing: 12) {
             cover(entry, maxPixel: 240)
-                .frame(width: 48, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                .frame(width: 44, height: 62)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(series.title).font(.body.weight(.semibold)).lineLimit(1)
-                Text(series.listStatus).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(series.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(series.listStatus).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 Text(series.sourceDetail).font(.caption.weight(.semibold)).foregroundStyle(Theme.indigo).lineLimit(1)
-                Capsule()
-                    .fill(Color(.tertiarySystemFill))
-                    .frame(height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .scaleEffect(x: series.progressFraction, y: 1, anchor: .leading)
+                HStack(spacing: 8) {
+                    Capsule()
+                        .fill(Color(.systemGray5))
+                        .frame(height: 3)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Theme.indigo)
+                                .scaleEffect(x: series.progressFraction, y: 1, anchor: .leading)
+                        }
+                    if series.total > 0 {
+                        Text("\(series.finishedChapters)/\(series.total)")
+                            .font(.caption2)
+                            .foregroundStyle(Color(.systemGray))
+                            .fixedSize()
                     }
-                    .padding(.top, 4)
+                }
+                .padding(.top, 4)
             }
-            Spacer(minLength: 0)
-            Text(series.unread > 0 ? "\(series.unread)" : "✓")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(series.unread > 0 ? Color.white : Color.secondary)
-                .padding(.horizontal, 7)
-                .frame(minWidth: 24, minHeight: 22)
-                .background(series.unread > 0 ? Color.accentColor : Color.clear, in: Capsule())
-                .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            listBadge(series)
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, 20)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(listLabel(series, blocked: entry.blocked))
         .accessibilityHint(hint(entry))
+    }
+
+    /// Unread count in an indigo pill; a faint check once everything is read; nothing when the chapter count is unknown.
+    @ViewBuilder
+    private func listBadge(_ series: LibrarySeries) -> some View {
+        if series.unread > 0 {
+            Text("\(series.unread)")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 24, minHeight: 22)
+                .background(Theme.brandIndigo, in: Capsule())
+                .accessibilityHidden(true)
+        } else if series.total > 0, series.started {
+            Text("✓")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color(.tertiaryLabel))
+                .frame(minWidth: 24, minHeight: 22)
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder
@@ -377,19 +400,19 @@ struct LibraryView: View {
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 0) {
                 Button { searching.toggle() } label: {
-                    Image(systemName: "magnifyingglass").frame(width: 40, height: 40)
+                    Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Search")
                 Button(action: presentOptions) {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .overlay(alignment: .topTrailing) {
                         Circle()
                             .fill(Color.accentColor)
                             .frame(width: 8, height: 8)
                             .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
                             .opacity(state.filters.activeCount > 0 ? 1 : 0)
-                            .offset(x: -6, y: 8)
+                            .offset(x: -8, y: 10)
                             .accessibilityHidden(true)
                         }
                 }
@@ -398,7 +421,7 @@ struct LibraryView: View {
                 Menu {
                     Button("Edit Categories", systemImage: "folder") { showCategories = true }
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 40, height: 40)
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("More")
             }
@@ -694,8 +717,8 @@ private enum LibraryCover {
 
 private struct LibraryToolGlass: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.padding(.horizontal, 4).glassEffect(.regular, in: Capsule())
+        if #available(iOS 26, *), Theme.usesGlass {
+            content.glassEffect(.regular, in: Capsule())
         } else {
             content.foregroundStyle(Color.accentColor)
         }
