@@ -226,7 +226,7 @@ struct SeriesDetailView: View {
         }
         .disabled(resume.busy)
         .accessibilityLabel(resume.accessibilityLabel)
-        .modifier(ResumeIdentifier(resume.identifier))
+        .modifier(ResumeIdentifier(identifier: resume.identifier))
     }
 }
 

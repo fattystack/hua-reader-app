@@ -215,6 +215,7 @@ private struct KomgaBooksView: View {
             books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst, showNewestFirst: newestFirst
         )
         let resumeBook = resumeTarget.flatMap { target in books.first { $0.id == target.id } }
+        let longPress: (() -> Void)? = SeriesDetailCapabilities.komga.libraryLongPress ? { toggleSaved() } : nil
         SeriesDetailView(
             title: series.title,
             author: series.authorText,
@@ -241,7 +242,7 @@ private struct KomgaBooksView: View {
                 hint: SeriesDetailCopy.libraryHint(inLibrary: saved?.inLibrary == true),
                 haptics: false,
                 action: toggleSaved,
-                longPress: SeriesDetailCapabilities.komga.libraryLongPress ? toggleSaved : nil
+                longPress: longPress
             ),
             share: SeriesShareControl(title: route.series.title, url: route.server.api.seriesPage(route.series.id)),
             tracking: SeriesTrackingControl(linked: trackingController.isLinked(series: route.series.title)) { tracking = true },
