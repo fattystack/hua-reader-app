@@ -17,8 +17,8 @@ class ReaderUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
-    func launch(_ library: Library) {
-        app.launchArguments = [library.rawValue, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    func launch(_ library: Library, extraArguments: [String] = []) {
+        app.launchArguments = [library.rawValue] + extraArguments + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
     }

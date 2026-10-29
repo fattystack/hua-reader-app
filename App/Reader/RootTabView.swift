@@ -53,6 +53,7 @@ struct RootTabView: View {
                 importAfterOnboarding = importNow
                 hasSeenOnboarding = true
             }
+            .tint(Theme.indigo)
         }
         .fileImporter(
             isPresented: Binding(

@@ -12,7 +12,7 @@ struct MoreView: View {
             List {
                 Section {
                     Toggle(isOn: $downloadedOnly) {
-                        Label { Text("Downloaded only") } icon: { IconTile(systemName: "arrow.down", color: .black) }
+                        Label { Text("Downloaded only") } icon: { IconTile(systemName: "arrow.down", color: Color(.darkGray)) }
                     }
                 } footer: {
                     Text("Hides servers and skips update checks.")
