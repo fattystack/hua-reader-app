@@ -2,23 +2,112 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-struct SettingsView: View {
-    @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
-    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @Environment(ProStore.self) private var pro
-    @State private var showPaywall = false
-    @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
-    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
-
+/// More > Library. Statistics, storage, and the watched folder stay one tap away.
+struct LibrarySettingsView: View {
     @Environment(WatchedFolderController.self) private var watched
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @State private var pickingFolder = false
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink("Statistics") { StatisticsView() }
+                NavigationLink("Storage") { StorageView() }
+            } footer: {
+                Text("Reader stores comics on this device and doesn’t upload them.")
+            }
+            watchedSection
+        }
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                watched.watch(url)
+                Task { await watched.check(importer: importer, context: modelContext) }
+            }
+        }
+    }
+
+    private var watchedSection: some View {
+        Section {
+            if let name = watched.folderName {
+                LabeledContent("Watched Folder") {
+                    Text(name).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Button("Check Now") {
+                    Task { await watched.check(importer: importer, context: modelContext) }
+                }
+                .disabled(watched.isChecking || importer.isImporting)
+                Button("Stop Watching", role: .destructive) { watched.stop() }
+            } else {
+                Button("Watched Folder") { pickingFolder = true }
+            }
+        } footer: {
+            Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Reader.")
+        }
+    }
+}
+
+/// More > Browse. Title languages. Extensions themselves live in Browse's menu.
+struct BrowseSettingsView: View {
+    var body: some View {
+        List {
+            Section {
+                NavigationLink("Title Languages") { TitleLanguagesView() }
+            }
+        }
+        .navigationTitle("Browse")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// More > Security. Incognito and the in-app browser cookies.
+struct SecuritySettingsView: View {
+    @AppStorage(Privacy.incognitoKey) private var incognito = false
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var confirmClearCookies = false
     @State private var cookiesCleared = false
 
     var body: some View {
-        Form {
+        List {
+            Section {
+                Toggle("Incognito mode", isOn: $incognito)
+            } footer: {
+                Text("Pauses reading history and progress.")
+            }
+            Section {
+                Toggle("Downloaded only", isOn: $downloadedOnly)
+            } footer: {
+                Text("Hides servers and skips update checks.")
+            }
+            Section {
+                Button("Clear cookies", role: .destructive) { confirmClearCookies = true }
+            } footer: {
+                Text(cookiesCleared
+                    ? "Cleared. A site may ask you to check again the next time it loads."
+                    : "Forgets the checks and sign-ins Extensions saved in the in-app browser.")
+            }
+        }
+        .navigationTitle("Security")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Clear cookies?", isPresented: $confirmClearCookies, titleVisibility: .visible) {
+            Button("Clear cookies", role: .destructive) {
+                WebCheck.clearCookies()
+                cookiesCleared = true
+            }
+        } message: {
+            Text("Extensions will forget site checks and sign-ins from the in-app browser.")
+        }
+    }
+}
+
+/// More > Appearance. Light, Dark, or System.
+struct AppearanceSettingsView: View {
+    @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
+
+    var body: some View {
+        List {
             Section {
                 Picker("Appearance", selection: $appearanceRaw) {
                     ForEach(AppearancePreference.allCases) { preference in
@@ -27,42 +116,24 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-            } header: {
-                Text("Appearance")
             } footer: {
                 Text("System follows your device setting.")
             }
+        }
+        .navigationTitle("Appearance")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
 
-            Section {
-                Button {
-                    showPaywall = true
-                } label: {
-                    LabeledContent {
-                        Text(pro.isPro ? "Active" : "Free")
-                    } label: {
-                        Label("Reader Pro", systemImage: "sparkles")
-                    }
-                }
-                .foregroundStyle(.primary)
-            }
+/// More > Backup and restore, plus iCloud when the build has it.
+struct BackupRestoreView: View {
+    @Environment(ProStore.self) private var pro
+    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
+    @State private var showPaywall = false
 
-            Section {
-                NavigationLink("Reader") { ReaderDefaultsView() }
-                Toggle("Page-turn haptics", isOn: $hapticsEnabled)
-                Toggle("New-chapter alerts (Pro)", isOn: Binding(
-                    get: { chapterAlerts },
-                    set: { on in
-                        guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
-                        guard pro.isPro else { showPaywall = true; return }
-                        Task { chapterAlerts = await ChapterAlerts.enable() }
-                    }
-                ))
-            }
-
-            Section("Browse") {
-                NavigationLink("Title Languages") { TitleLanguagesView() }
-            }
-
+    var body: some View {
+        List {
+            BackupSection()
             if CloudSync.isAvailable {
                 Section {
                     Toggle("iCloud Sync (Pro)", isOn: Binding(
@@ -75,75 +146,8 @@ struct SettingsView: View {
                     Text("Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader.")
                 }
             }
-
-            Section {
-                NavigationLink {
-                    StorageView()
-                } label: {
-                    Label("Storage", systemImage: "internaldrive")
-                }
-            } footer: {
-                Text("Reader stores comics on this device and doesn’t upload them.")
-            }
-
-            BackupSection()
-
-            Section {
-                Button("Clear cookies", role: .destructive) { confirmClearCookies = true }
-            } header: {
-                Text("Advanced")
-            } footer: {
-                Text(cookiesCleared
-                    ? "Cleared. A site may ask you to check again the next time it loads."
-                    : "Forgets the checks and sign-ins External Sources saved in the in-app browser.")
-            }
-            .confirmationDialog("Clear cookies?", isPresented: $confirmClearCookies, titleVisibility: .visible) {
-                Button("Clear cookies", role: .destructive) {
-                    WebCheck.clearCookies()
-                    cookiesCleared = true
-                }
-            } message: {
-                Text("External Sources will forget site checks and sign-ins from the in-app browser.")
-            }
-
-            Section {
-                if let name = watched.folderName {
-                    LabeledContent {
-                        Text(name).foregroundStyle(.secondary).lineLimit(1)
-                    } label: {
-                        Label("Watched Folder", systemImage: "folder.badge.gearshape")
-                    }
-                    Button("Check Now") {
-                        Task { await watched.check(importer: importer, context: modelContext) }
-                    }
-                    .disabled(watched.isChecking || importer.isImporting)
-                    Button("Stop Watching", role: .destructive) { watched.stop() }
-                } else {
-                    Button {
-                        pickingFolder = true
-                    } label: {
-                        Label("Watched Folder", systemImage: "folder.badge.gearshape")
-                    }
-                }
-            } footer: {
-                Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Reader.")
-            }
-            .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-                if case .success(let url) = result {
-                    watched.watch(url)
-                    Task { await watched.check(importer: importer, context: modelContext) }
-                }
-            }
-
-            Section {
-                NavigationLink {
-                    AboutView()
-                } label: {
-                    Label("About", systemImage: "info.circle")
-                }
-            }
         }
-        .navigationTitle("Settings")
+        .navigationTitle("Backup and restore")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPaywall) { PaywallView() }
     }
@@ -160,6 +164,10 @@ struct ReaderDefaultsView: View {
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
     @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @Environment(ProStore.self) private var pro
+    @State private var showPaywall = false
+    @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
 
     var body: some View {
         ReaderSettingsControls(
@@ -168,17 +176,27 @@ struct ReaderDefaultsView: View {
                 set: { defaultModeRaw = $0?.rawValue ?? Self.automatic }
             ),
             showsAutomatic: true,
-            modeFooter: "Automatic follows the pages: right to left, or vertical when most pages are tall. A choice in the reader is kept for that comic or series. Vertical is the webtoon layout.",
+            modeFooter: "Automatic follows the pages: right to left, or strip when most pages are tall. A choice in the reader is kept for that comic or series. Strip is the webtoon layout.",
             backgroundRaw: $backgroundRaw,
             keepAwake: $keepAwake,
             spreads: $spreads,
             brightness: $brightness,
             nightLight: $nightLight,
             warmth: $warmth,
-            sectionFooter: "Defaults. The reader settings change the comic or series you have open."
+            sectionFooter: "Defaults. The reader settings change the comic or series you have open.",
+            hapticsEnabled: $hapticsEnabled,
+            chapterAlerts: Binding(
+                get: { chapterAlerts },
+                set: { on in
+                    guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
+                    guard pro.isPro else { showPaywall = true; return }
+                    Task { chapterAlerts = await ChapterAlerts.enable() }
+                }
+            )
         )
         .navigationTitle("Reader")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 
@@ -291,8 +309,19 @@ struct StorageView: View {
 }
 
 struct AboutView: View {
+    @Environment(ProStore.self) private var pro
+    @State private var showPaywall = false
+
     var body: some View {
         List {
+            Section {
+                Button {
+                    showPaywall = true
+                } label: {
+                    LabeledContent("Reader Pro", value: pro.isPro ? "Active" : "Free")
+                }
+                .foregroundStyle(.primary)
+            }
             Section {
                 LabeledContent("Version", value: info("CFBundleShortVersionString", "1.0"))
                 LabeledContent("Build", value: info("CFBundleVersion", "1"))
@@ -311,6 +340,7 @@ struct AboutView: View {
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 
     private func info(_ key: String, _ fallback: String) -> String {

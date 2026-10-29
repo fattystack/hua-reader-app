@@ -11,7 +11,6 @@ struct RootTabView: View {
     @State private var downloads = DownloadQueue()
     @State private var watched = WatchedFolderController()
     @State private var tracking = Trackers()
-    @Query private var installedSources: [InstalledExtensionRecord]
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -25,7 +24,6 @@ struct RootTabView: View {
             BrowseView()
                 .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
             MoreView()
-                .badge(installedSources.filter(\.hasUpdate).count)
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
         }
         .tint(Theme.indigo)

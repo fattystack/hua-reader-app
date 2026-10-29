@@ -19,7 +19,6 @@ enum TrackingService: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var name: String { self == .aniList ? "AniList" : "MyAnimeList" }
-    var icon: String { self == .aniList ? "chart.line.uptrend.xyaxis" : "list.star" }
 
     static let aniListClientID = "55135"
     static let malClientID = "ad9bb1b78c748791f4c6922208ba978f"

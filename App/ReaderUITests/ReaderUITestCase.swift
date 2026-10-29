@@ -47,6 +47,41 @@ class ReaderUITestCase: XCTestCase {
         app.tabBars.buttons[name]
     }
 
+    /// Browse's ⋯ menu. Switches to the Browse tab when the menu isn't on screen.
+    func openBrowseActions() {
+        let menu = app.buttons["Browse actions"]
+        if !menu.waitForExistence(timeout: 2) { tab("Browse").tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+    }
+
+    func openExtensions() {
+        openBrowseActions()
+        let identified = app.buttons["extensions-menu"]
+        if identified.waitForExistence(timeout: 2) {
+            identified.tap()
+            return
+        }
+        let named = app.buttons["Extensions"]
+        XCTAssertTrue(named.waitForExistence(timeout: 5))
+        named.tap()
+    }
+
+    /// Done closes the full reader settings page. The quick sheet dismisses by dragging it down.
+    func dismissReaderSheet() {
+        let done = app.buttons["Done"]
+        if done.waitForExistence(timeout: 1), done.isHittable {
+            done.tap()
+            return
+        }
+        let sheet = app.descendants(matching: .any)["reader-quick-sheet"]
+        if sheet.exists {
+            sheet.swipeDown()
+        } else {
+            app.swipeDown()
+        }
+    }
+
     /// The reader's page element, whatever its accessibility element type.
     func page(_ number: Int, of count: Int) -> XCUIElement {
         app.descendants(matching: .any)["Page \(number) of \(count)"].firstMatch

@@ -26,16 +26,12 @@ struct ExternalSourceRow: View {
 
     var body: some View {
         NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon)) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(package.name)
-                    Text([package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-            } icon: {
-                SourceIcon(url: package.icon, file: package.iconFile, name: package.name)
-            }
+            SourceLine(
+                name: package.name,
+                detail: [package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                showsChevron: false
+            )
         }
         .accessibilityIdentifier("external-source-\(package.pkg)")
     }

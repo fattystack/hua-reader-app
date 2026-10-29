@@ -31,7 +31,7 @@ final class ProTests: ReaderUITestCase {
     func testSettingsRow() {
         launchBrowse("-UITestFree")
         tab("More").tap()
-        app.buttons["Settings"].tap()
+        app.buttons["About"].tap()
         XCTAssertTrue(app.buttons["Reader Pro, Free"].waitForExistence(timeout: 10) || app.staticTexts["Free"].exists)
         snap("31-settings-pro-row")
     }

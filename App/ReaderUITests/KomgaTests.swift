@@ -87,29 +87,35 @@ final class KomgaTests: ReaderUITestCase {
         one.swipeLeft()
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 5))
 
-        // The tapped chevron is the one that ends up disabled: going forward lands on the last chapter, back on the first.
-        func jump(_ button: String) {
-            if !app.buttons[button].exists { revealReaderChrome() }
-            app.buttons[button].tap()
-            // The incoming chapter's bars may start hidden: show them again if its buttons are not there.
+        // Chapter jumps live in All reader settings. One step each way reaches the end of this two-chapter series.
+        func jump(_ identifier: String) {
+            if !app.buttons["Reader settings"].exists { revealReaderChrome() }
+            app.buttons["Reader settings"].tap()
+            XCTAssertTrue(app.buttons["All reader settings"].waitForExistence(timeout: 5))
+            app.buttons["All reader settings"].tap()
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.isEnabled)
+            button.tap()
             let deadline = Date().addingTimeInterval(20)
-            var absentSince: Date?
             while Date() < deadline {
-                let chevron = app.buttons[button]
-                if chevron.exists {
-                    absentSince = nil
-                    if !chevron.isEnabled { return }
-                } else if let since = absentSince {
-                    if Date().timeIntervalSince(since) > 2 { revealReaderChrome(); absentSince = nil }
-                } else {
-                    absentSince = Date()
+                if !app.buttons["Reader settings"].exists { revealReaderChrome() }
+                guard app.buttons["Reader settings"].waitForExistence(timeout: 2) else { continue }
+                app.buttons["Reader settings"].tap()
+                guard app.buttons["All reader settings"].waitForExistence(timeout: 3) else { continue }
+                app.buttons["All reader settings"].tap()
+                let again = app.buttons[identifier]
+                if again.waitForExistence(timeout: 3), !again.isEnabled {
+                    dismissReaderSheet()
+                    return
                 }
+                dismissReaderSheet()
                 Thread.sleep(forTimeInterval: 0.3)
             }
-            XCTFail("\(button) never reached the other end of the series")
+            XCTFail("\(identifier) never reached the other end of the series")
         }
-        jump("Next chapter")
-        jump("Previous chapter")
+        jump("next-chapter")
+        jump("previous-chapter")
         // Before the fix this reopened on page 1, and the next swipe PATCHed that page over the server's.
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 10))
 

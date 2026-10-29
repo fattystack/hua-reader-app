@@ -10,6 +10,7 @@ final class PrivacyTogglesTests: ReaderUITestCase {
     func testIncognitoReadingLeavesProgressUntouched() {
         launch(.seededWithHistory)
         tab("More").tap()
+        app.buttons["Security"].tap()
         let incognito = app.switches["Incognito mode"]
         XCTAssertTrue(incognito.waitForExistence(timeout: 10))
         flip(incognito)
@@ -44,6 +45,7 @@ final class PrivacyTogglesTests: ReaderUITestCase {
         XCTAssertTrue(server.waitForExistence(timeout: 10))
 
         tab("More").tap()
+        app.buttons["Security"].tap()
         flip(app.switches["Downloaded only"])
         tab("Browse").tap()
         XCTAssertTrue(app.buttons["Import from Files and iCloud Drive"].waitForExistence(timeout: 5))
