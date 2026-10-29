@@ -15,8 +15,7 @@ final class SmokeTests: ReaderUITestCase {
         XCTAssertTrue(comicCard("A Very Long Title").exists)
         snap("02-library-seeded")
 
-        app.swipeDown() // the search field is collapsed until the grid is pulled down
-        let search = app.searchFields.firstMatch
+        let search = revealLibrarySearch()
         search.tap()
         search.typeText("webtoon")
         XCTAssertTrue(comicCard("Sample Webtoon").waitForExistence(timeout: 5))

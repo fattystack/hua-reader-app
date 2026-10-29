@@ -35,7 +35,8 @@ final class OPDSTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Added to Library"].waitForExistence(timeout: 30))
 
         tab("Library").tap()
-        XCTAssertTrue(comicCard("Fixture Chapter Two").waitForExistence(timeout: 10))
+        // One downloaded chapter is a series named for the feed it came from.
+        XCTAssertTrue(comicCard("All Comics").waitForExistence(timeout: 10))
         snap("23-opds-downloaded")
     }
 }

@@ -28,9 +28,13 @@ final class DownloadsTests: ReaderUITestCase {
         snap("31-downloads")
 
         tab("Library").tap()
+        let librarySeries = comicCard("All Comics")
+        XCTAssertTrue(librarySeries.waitForExistence(timeout: 30))
+        librarySeries.tap()
         for title in ["Fixture Chapter One", "Fixture Chapter Two", "Hidden Chapter Three"] {
-            XCTAssertTrue(comicCard(title).waitForExistence(timeout: 30), title)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.waitForExistence(timeout: 10), title)
         }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         // Everything is in the library now, so Download Range has nothing left to offer.
         tab("Browse").tap()
         // Browse still shows the Downloads screen; go back to the server list.

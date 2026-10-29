@@ -25,7 +25,7 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
 3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. If the bundle id `com.fattystack.reader` is already taken, change it to something unique.
 4. Connect your iPhone, choose it as the run destination, and press Run.
 5. If the phone says the developer is untrusted, open **Settings → General → VPN & Device Management** and trust your certificate.
-6. In Reader, open **Library** or **Browse** and tap **Import**. Pick CBZ, ZIP, or images from Files or iCloud Drive.
+6. In Reader, open **Browse** and tap **Files** under On This Device (it stays next to the search row), or tap **Import** when the Library is empty. Pick CBZ, ZIP, or images from Files or iCloud Drive.
 
 The iOS Simulator works the same way. Drag files onto the Simulator, save them in the Files app, then import them.
 

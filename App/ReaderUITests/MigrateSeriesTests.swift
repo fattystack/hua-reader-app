@@ -31,8 +31,8 @@ final class MigrateSeriesTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts["Migration"].waitForExistence(timeout: 10))
         snap("63-migrate-done")
         app.buttons["OK"].tap()
-        // The library now shows the chapter under the target source's title, still read.
+        // The chapters share the target series, so the library shows one series card.
         tab("Library").tap()
-        XCTAssertTrue(comicCard("Fixture Volume 1").waitForExistence(timeout: 10))
+        XCTAssertTrue(comicCard("Fixture Series").waitForExistence(timeout: 10))
     }
 }

@@ -2,62 +2,41 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+struct LocalSeriesRoute: Hashable {
+    var name: String
+}
+
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ImportController.self) private var importer
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
+    @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
     @AppStorage("libraryGrid") private var isGrid = true
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
+    @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
+
     @State private var query = ""
-    @State private var pendingDelete: ComicRecord?
+    @State private var searching = false
+    @State private var showOptions = false
     @State private var showCategories = false
-    @State private var status: ReadingStatus?
+    @State private var pendingDeleteID: String?
 
-    private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .dateAdded }
+    /// Legacy keys are read only when the combined state is missing, so a later edit is not overwritten by them.
+    private var screen: LibraryScreenState {
+        LibraryScreenState.decode(stateRaw) ?? LibraryScreenState.migrated(from: LibraryLegacyPreferences(
+            sortRaw: sortRaw, unreadOnly: unreadOnly, sourceRaw: sourceRaw, isGrid: isGrid
+        ))
+    }
+
     private var filter: CategoryFilter { CategoryFilter.from(storageKey: filterRaw) }
-
-    /// Derived from reading progress: there is no stored "Plan to Read" status.
-    private enum ReadingStatus: String, CaseIterable, Identifiable {
-        case reading = "Reading"
-        case planToRead = "Plan to Read"
-        case completed = "Completed"
-
-        var id: String { rawValue }
-
-        init(_ comic: ComicRecord) {
-            if comic.lastReadAt == nil { self = .planToRead }
-            else if comic.libraryItem().pagesLeft == 0 { self = .completed }
-            else { self = .reading }
-        }
-    }
-
-    private var visible: [ComicRecord] {
-        let byID = Dictionary(uniqueKeysWithValues: comics.map { ($0.id.uuidString, $0) })
-        let activeFilter = resolvedFilter
-        return LibraryOrganizer.arrange(
-            comics.map { $0.libraryItem() },
-            filter: activeFilter,
-            sort: sort,
-            query: query,
-            unreadOnly: unreadOnly,
-            source: sourceRaw.isEmpty ? nil : sourceRaw
-        ).compactMap { byID[$0.id] }.filter { status == nil || ReadingStatus($0) == status }
-    }
-
-    /// Saved series have a category only when they were added with one, and no status or source, so those filters hide them; the search box still applies.
-    private var visibleSaved: [SavedSeries] {
-        guard status == nil, !unreadOnly, sourceRaw.isEmpty else { return [] }
-        let known = Set(categories.map { $0.id.uuidString })
-        let shown = savedSeries.filter { resolvedFilter.includes(categoryID: $0.categoryID.flatMap { known.contains($0) ? $0 : nil }) }
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? shown : shown.filter { TitlePreferences.matches(term, title: $0.title, alternativeTitles: $0.alternativeTitles) }
-    }
 
     private var resolvedFilter: CategoryFilter {
         if case .category(let id) = filter, !categories.contains(where: { $0.id.uuidString == id }) {
@@ -70,47 +49,45 @@ struct LibraryView: View {
         [GridItem(.adaptive(minimum: 104, maximum: 200), spacing: 10)]
     }
 
-    private var sources: [String] { Set(comics.map(\.sourceRaw)).sorted() }
-
-    private func unreadCount(_ filter: (ComicRecord) -> Bool) -> Int {
-        comics.filter { filter($0) && $0.libraryItem().isUnread }.count
-    }
-
     var body: some View {
-        let visible = visible
-        return NavigationStack {
+        let snapshot = snapshot
+        NavigationStack {
             Group {
-                if comics.isEmpty && savedSeries.isEmpty {
+                if snapshot.all.isEmpty {
                     emptyLibrary
                 } else {
-                    content(visible)
+                    content(snapshot)
                 }
             }
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, prompt: "Search your library")
+            .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar }
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
             }
+            .navigationDestination(for: LocalSeriesRoute.self) { LocalSeriesView(name: $0.name) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .komgaDestinations()
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             .confirmationDialog(
-                "Delete from library?",
+                deleteTitle,
                 isPresented: Binding(
-                    get: { pendingDelete != nil },
-                    set: { if !$0 { pendingDelete = nil } }
+                    get: { pendingDeleteID != nil },
+                    set: { if !$0 { pendingDeleteID = nil } }
                 ),
-                titleVisibility: .visible,
-                presenting: pendingDelete
-            ) { comic in
-                Button("Delete “\(comic.title)”", role: .destructive) { delete(comic) }
-            } message: { comic in
-                Text("“\(comic.title)” will be removed from this device.")
+                titleVisibility: .visible
+            ) {
+                Button(deleteButton, role: .destructive) { deletePending() }
+            } message: {
+                Text(deleteMessage)
             }
-            .sheet(isPresented: $showCategories) {
-                CategoryManagerView()
+            .sheet(isPresented: $showCategories) { CategoryManagerView() }
+            .sheet(isPresented: $showOptions) {
+                LibraryOptionsSheet(state: screen) { stateRaw = $0.json() }
+                    .presentationDetents([.fraction(0.72), .large])
+                    .presentationDragIndicator(.visible)
+                    .modifier(LibrarySheetChrome())
             }
             .dropDestination(for: URL.self) { urls, _ in
                 let tokens = urls.filter(\.isFileURL).map(SecurityScope.init)
@@ -118,96 +95,258 @@ struct LibraryView: View {
                 Task { await importer.importFiles(tokens, context: modelContext) }
                 return true
             }
+            .onAppear(perform: persistMigratedStateIfNeeded)
         }
     }
 
-    private var statusChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ReadingStatus.allCases) { item in
-                    let count = comics.filter { ReadingStatus($0) == item }.count
-                    let selected = status == item
-                    Button { status = selected ? nil : item } label: {
-                        HStack(spacing: 6) {
-                            Text(item.rawValue).fontWeight(.semibold)
-                            Text("\(count)").foregroundStyle(selected ? .white.opacity(0.75) : .secondary)
-                        }
-                        .font(.subheadline)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(selected ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
-                        .foregroundStyle(selected ? .white : .primary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.rawValue), \(count)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 16)
+    private var snapshot: LibrarySnapshot {
+        let known = Set(categories.map { $0.id.uuidString })
+        let chapters = comics.map { comic in
+            LibraryChapterInput(
+                id: comic.id.uuidString,
+                title: comic.title,
+                seriesName: comic.seriesName,
+                addedAt: comic.addedAt,
+                lastReadAt: comic.lastReadAt,
+                categoryID: comic.category?.id.uuidString,
+                finished: comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
+                onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold
+            )
         }
+        let savedInputs = savedSeries.map { series in
+            LibrarySavedInput(
+                id: stableID(series),
+                title: series.title,
+                alternativeTitles: series.alternativeTitles,
+                addedAt: series.addedAt,
+                lastReadAt: series.lastReadAt,
+                categoryID: series.categoryID.flatMap { known.contains($0) ? $0 : nil },
+                source: sourceKind(series),
+                lastChapter: series.lastChapter,
+                chapterCount: series.chapterCount,
+                onHold: series.statusRaw == SeriesStatus.storedOnHold
+            )
+        }
+        let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
+        let state = screen
+        let shown = LibraryCatalog.sorted(
+            LibraryCatalog.filtered(all, category: resolvedFilter, filters: state.filters, query: query),
+            by: state.ordering
+        )
+        let tabs = LibraryCatalog.tabs(
+            series: all,
+            categories: categories.map { ($0.id.uuidString, $0.name) },
+            filters: state.filters,
+            query: query
+        )
+        let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+        let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = shown.map { entry(for: $0, comicsByID: comicsByID, savedByID: savedByID) }
+        return LibrarySnapshot(all: all, entries: entries, tabs: tabs)
     }
 
-    private func content(_ visible: [ComicRecord]) -> some View {
+    private func content(_ snapshot: LibrarySnapshot) -> some View {
         ScrollView {
-            statusChips.padding(.bottom, 12)
-            let saved = visibleSaved
-            if !saved.isEmpty {
-                Text("Saved Series").font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
-                LazyVStack(spacing: 0) {
-                    ForEach(saved) { series in
-                        SavedSeriesRow(series: series, subtitle: series.progressText ?? "Saved")
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
-                                    series.inLibrary = false
-                                    try? modelContext.save()
-                                }
-                            }
-                    }
+            categoryTabs(snapshot.tabs)
+            if let line = screen.filters.summaryLine {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(line)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Clear", action: clearFilters)
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityLabel("Clear filters")
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-                if !visible.isEmpty {
-                    Text("Downloaded").font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
-                }
+                .padding(.bottom, 10)
             }
-            if visible.isEmpty && !(comics.isEmpty && !saved.isEmpty) {
-                Group {
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        ContentUnavailableView(
-                            "No matching comics",
-                            systemImage: "folder",
-                            description: Text("Change the category or filters, or import a comic.")
-                        )
-                    } else {
-                        ContentUnavailableView.search(text: query)
+            if snapshot.entries.isEmpty {
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ContentUnavailableView {
+                        Label("No series match", systemImage: "line.3.horizontal.decrease")
+                    } description: {
+                        Text("Filters apply to every series: on this iPhone, Komga, Kavita, OPDS and external.")
+                    } actions: {
+                        Button("Clear filters", action: clearFilters)
                     }
+                    .padding(.top, 32)
+                } else {
+                    ContentUnavailableView.search(text: query)
+                        .padding(.top, 32)
                 }
-                .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
-            } else if isGrid {
+            } else if screen.display.grid {
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(visible) { comic in comicButton(comic) { ComicCard(comic: comic) } }
+                    ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry) } }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .accessibilityIdentifier("library-grid")
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(visible) { comic in comicButton(comic) { ComicRow(comic: comic) } }
+                    ForEach(snapshot.entries) { entry in seriesLink(entry) { listRow(entry) } }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .accessibilityIdentifier("library-list")
             }
         }
     }
 
-    private func comicButton<Label: View>(
-        _ comic: ComicRecord, @ViewBuilder label: () -> Label
-    ) -> some View {
-        NavigationLink(value: comic.id) { label() }
+    private func categoryTabs(_ tabs: [LibraryTab]) -> some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 22) {
+                    ForEach(tabs) { tab in
+                        let selected = tab.filter == resolvedFilter
+                        Button { filterRaw = tab.filter.storageKey } label: {
+                            HStack(spacing: 5) {
+                                Text(tab.title).font(.subheadline.weight(.semibold))
+                                if screen.display.showTabCounts {
+                                    Text("\(tab.count)")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(selected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+                                        .foregroundStyle(selected ? Color.white : Color.secondary)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .background(alignment: .bottom) {
+                                if selected { Rectangle().fill(Color.accentColor).frame(height: 3) }
+                            }
+                            .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(screen.display.showTabCounts ? "\(tab.title), \(tab.count)" : tab.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            Rectangle().fill(Color(.separator)).frame(height: 0.5)
+        }
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder
+    private func seriesLink<Label: View>(_ entry: LibraryEntry, @ViewBuilder label: () -> Label) -> some View {
+        let linked = link(entry, label: label)
             .buttonStyle(.plain)
-            .contextMenu { comicMenu(comic) }
+            .contextMenu { menu(entry) }
+        linked
+    }
+
+    @ViewBuilder
+    private func link<Label: View>(_ entry: LibraryEntry, @ViewBuilder label: () -> Label) -> some View {
+        switch entry.destination {
+        case .comic(let id):
+            NavigationLink(value: id, label: label)
+        case .local(let route):
+            NavigationLink(value: route, label: label)
+        case .komga(let route):
+            NavigationLink(value: route, label: label)
+        case .opds(let location):
+            NavigationLink(value: location, label: label)
+        case .external(let route):
+            NavigationLink(value: route, label: label)
+        case .blocked:
+            Button(action: {}, label: label)
+        }
+    }
+
+    private func gridCard(_ entry: LibraryEntry) -> some View {
+        let series = entry.series
+        Color.clear
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay { cover(entry, maxPixel: 720) }
+            .overlay(alignment: .bottom) { CoverTitleOverlay(title: series.title) }
+            .overlay(alignment: .topLeading) {
+                if screen.display.showUnreadBadge, let badge = series.badge {
+                    CoverBadge(highlight: badge.unread, total: badge.total).padding(6)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if screen.display.showDownloadBadge, series.downloaded > 0 {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .padding(6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if screen.display.showSourceBadge {
+                    Text(series.source.label)
+                        .font(.system(size: 9, weight: .bold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .padding(6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(gridLabel(series, blocked: entry.blocked))
+            .accessibilityHint(hint(entry))
+    }
+
+    private func listRow(_ entry: LibraryEntry) -> some View {
+        let series = entry.series
+        HStack(spacing: 12) {
+            cover(entry, maxPixel: 240)
+                .frame(width: 48, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(series.title).font(.body.weight(.semibold)).lineLimit(1)
+                Text(series.listStatus).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(series.sourceDetail).font(.caption.weight(.semibold)).foregroundStyle(Theme.indigo).lineLimit(1)
+                Capsule()
+                    .fill(Color(.tertiarySystemFill))
+                    .frame(height: 4)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .scaleEffect(x: series.progressFraction, y: 1, anchor: .leading)
+                    }
+                    .padding(.top, 4)
+            }
+            Spacer(minLength: 0)
+            Text(series.unread > 0 ? "\(series.unread)" : "✓")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(series.unread > 0 ? Color.white : Color.secondary)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 24, minHeight: 22)
+                .background(series.unread > 0 ? Color.accentColor : Color.clear, in: Capsule())
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(listLabel(series, blocked: entry.blocked))
+        .accessibilityHint(hint(entry))
+    }
+
+    @ViewBuilder
+    private func cover(_ entry: LibraryEntry, maxPixel: CGFloat) -> some View {
+        switch entry.cover {
+        case .file(let id, let file):
+            FileImage(url: LibraryFiles.pageURL(id: id, file: file), maxPixel: maxPixel)
+        case .remote(let url, let source):
+            OPDSThumbnail(url: url, source: source)
+        case .external(let pkg, let source, let url):
+            ExternalCover(pkg: pkg, source: source, url: url)
+        case .empty:
+            Rectangle().fill(.quaternary)
+        }
     }
 
     private var emptyLibrary: some View {
@@ -226,155 +365,302 @@ struct LibraryView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Picker("Category", selection: $filterRaw) {
-                    Text("All (\(unreadCount { _ in true }))").tag(CategoryFilter.all.storageKey)
-                    Text("Uncategorized (\(unreadCount { $0.category == nil }))").tag(CategoryFilter.uncategorized.storageKey)
-                    ForEach(categories) { category in
-                        Text("\(category.name) (\(unreadCount { $0.category?.id == category.id }))").tag(CategoryFilter.category(category.id.uuidString).storageKey)
-                    }
+            HStack(spacing: 0) {
+                Button { searching.toggle() } label: {
+                    Image(systemName: "magnifyingglass").frame(width: 40, height: 40)
                 }
-                Toggle("Unread only", systemImage: "circle.fill", isOn: $unreadOnly)
-                Picker("Source", selection: $sourceRaw) {
-                    Text("All sources").tag("")
-                    ForEach(sources, id: \.self) { Text(sourceTitle($0)).tag($0) }
+                .accessibilityLabel("Search")
+                Button(action: presentOptions) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .frame(width: 40, height: 40)
+                        .overlay(alignment: .topTrailing) {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 8, height: 8)
+                            .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
+                            .opacity(screen.filters.activeCount > 0 ? 1 : 0)
+                            .offset(x: -6, y: 8)
+                            .accessibilityHidden(true)
+                        }
                 }
-            } label: {
-                Image(systemName: unreadOnly || !sourceRaw.isEmpty || filter != .all
-                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .accessibilityLabel("Filter")
+                .accessibilityValue(screen.filters.activeCount > 0 ? "\(screen.filters.activeCount) filters" : "No filters")
+                Menu {
+                    Button("Edit Categories", systemImage: "folder") { showCategories = true }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("More")
             }
-            .accessibilityLabel("Filter")
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Picker("View as", selection: $isGrid) {
-                    Label("Grid", systemImage: "square.grid.2x2").tag(true)
-                    Label("List", systemImage: "list.bullet").tag(false)
-                }
-                Picker("Sort by", selection: $sortRaw) {
-                    ForEach(LibrarySort.allCases) { item in
-                        Text(item.label).tag(item.rawValue)
-                    }
-                }
-                Button("Edit Categories", systemImage: "folder") { showCategories = true }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .accessibilityLabel("Sort and categories")
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                importer.requestPicker()
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("Import comics")
+            .buttonStyle(.borderless)
+            .modifier(LibraryToolGlass())
         }
     }
 
     @ViewBuilder
-    private func comicMenu(_ comic: ComicRecord) -> some View {
-        Button("Mark as Unread", systemImage: "circle") { markUnread(comic) }
+    private func menu(_ entry: LibraryEntry) -> some View {
+        Button(entry.series.onHold ? "Remove On Hold" : "On Hold", systemImage: "pause.circle") {
+            setOnHold(entry, on: !entry.series.onHold)
+        }
+        Button("Mark as Unread", systemImage: "circle") { markUnread(entry) }
         Menu("Category", systemImage: "folder") {
-            Button("None") { assign(comic, category: nil) }
+            Button("None") { assign(entry, category: nil) }
             ForEach(categories) { category in
-                Button(category.name) { assign(comic, category: category) }
+                Button(category.name) { assign(entry, category: category) }
             }
         }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = comic }
+        if entry.saved != nil {
+            Divider()
+            Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
+                entry.saved?.removeFromLibrary(modelContext)
+            }
+        }
+        if !entry.comics.isEmpty, entry.saved == nil {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { pendingDeleteID = entry.id }
+        }
     }
 
-    private func markUnread(_ comic: ComicRecord) {
-        comic.lastPage = 0
-        comic.lastReadAt = nil
+    private func presentOptions() {
+        if reduceMotion {
+            showOptions = true
+        } else {
+            withAnimation(ReaderMotion.sheet(reduceMotion: false)) { showOptions = true }
+        }
+    }
+
+    private func clearFilters() {
+        var next = screen
+        next.filters = .empty
+        stateRaw = next.json()
+        query = ""
+        searching = false
+    }
+
+    private func persistMigratedStateIfNeeded() {
+        guard LibraryScreenState.decode(stateRaw) == nil else { return }
+        stateRaw = screen.json()
+    }
+
+    private func setOnHold(_ entry: LibraryEntry, on: Bool) {
+        let raw = on ? SeriesStatus.storedOnHold : ""
+        entry.saved?.statusRaw = raw
+        for comic in entry.comics { comic.seriesStatusRaw = raw }
         try? modelContext.save()
     }
 
-    private func assign(_ comic: ComicRecord, category: CategoryRecord?) {
-        comic.category = category
+    private func markUnread(_ entry: LibraryEntry) {
+        for comic in entry.comics {
+            comic.lastPage = 0
+            comic.lastReadAt = nil
+        }
+        if let saved = entry.saved {
+            saved.lastChapter = 0
+            saved.lastReadAt = nil
+            saved.lastPage = 0
+        }
         try? modelContext.save()
     }
 
-    private func delete(_ comic: ComicRecord) {
-        LibraryFiles.remove(id: comic.id)
-        modelContext.delete(comic)
+    private func assign(_ entry: LibraryEntry, category: CategoryRecord?) {
+        for comic in entry.comics { comic.category = category }
+        entry.saved?.categoryID = category?.id.uuidString
         try? modelContext.save()
-        pendingDelete = nil
     }
-}
 
-private struct ComicCard: View {
-    let comic: ComicRecord
-
-    var body: some View {
-        let left = comic.libraryItem().pagesLeft
-        Color.clear
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .overlay {
-                FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720)
-            }
-            .overlay(alignment: .bottom) { CoverTitleOverlay(title: comic.title) }
-            .overlay(alignment: .topLeading) {
-                CoverBadge(highlight: left > 0 && comic.lastReadAt != nil ? left : nil, total: comic.pageCount)
-                    .padding(6)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
-            .accessibilityHint("Opens details")
+    private var pendingComics: [ComicRecord] {
+        guard let pendingDeleteID else { return [] }
+        return snapshot.entries.first { $0.id == pendingDeleteID }?.comics ?? []
     }
-}
 
-/// Pages left on a started comic, a dot on a new one, nothing once finished.
-private struct UnreadBadge: View {
-    let comic: ComicRecord
+    private var deleteTitle: String {
+        let comics = pendingComics
+        if comics.count == 1 { return "Delete from library?" }
+        return "Delete \(comics.count) chapters?"
+    }
 
-    var body: some View {
-        let left = comic.libraryItem().pagesLeft
-        if left > 0 && comic.lastReadAt == nil {
-            Circle().fill(Color.accentColor).frame(width: 10, height: 10).accessibilityHidden(true)
-        } else if left > 0 {
-            Text("\(left)")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.accentColor, in: Capsule())
-                .accessibilityHidden(true)
+    private var deleteButton: String {
+        let comics = pendingComics
+        if comics.count == 1, let title = comics.first?.title { return "Delete “\(title)”" }
+        return "Delete"
+    }
+
+    private var deleteMessage: String {
+        let comics = pendingComics
+        if comics.count == 1, let title = comics.first?.title {
+            return "“\(title)” will be removed from this device."
+        }
+        return "These chapters will be removed from this device."
+    }
+
+    private func deletePending() {
+        for comic in pendingComics {
+            LibraryFiles.remove(id: comic.id)
+            modelContext.delete(comic)
+        }
+        try? modelContext.save()
+        pendingDeleteID = nil
+    }
+
+    private func entry(
+        for series: LibrarySeries,
+        comicsByID: [String: ComicRecord],
+        savedByID: [String: SavedSeries]
+    ) -> LibraryEntry {
+        let files = series.chapterIDs.compactMap { comicsByID[$0] }
+        let saved: SavedSeries? = {
+            if case .saved(let id) = series.origin { return savedByID[id] }
+            return nil
+        }()
+        let coverComic = series.coverChapterID.flatMap { comicsByID[$0] } ?? files.first
+        return LibraryEntry(
+            series: series,
+            comics: files,
+            saved: saved,
+            destination: destination(series, files: files, saved: saved),
+            cover: cover(saved: saved, file: coverComic)
+        )
+    }
+
+    private func destination(_ series: LibrarySeries, files: [ComicRecord], saved: SavedSeries?) -> LibraryDestination {
+        switch series.origin {
+        case .comic(let id):
+            guard let uuid = UUID(uuidString: id) else { return .blocked("Missing comic") }
+            return .comic(uuid)
+        case .local(let name):
+            if files.count == 1, let only = files.first { return .comic(only.id) }
+            return .local(LocalSeriesRoute(name: name))
+        case .saved:
+            guard let saved else { return .blocked("Missing series") }
+            return destination(saved)
+        }
+    }
+
+    private func destination(_ saved: SavedSeries) -> LibraryDestination {
+        if saved.isExternal {
+            let installed = extensions.contains { $0.pkg == saved.externalPkg && $0.hasFile }
+            guard installed, let route = saved.externalRoute else { return .blocked("Source not installed") }
+            return .external(route)
+        }
+        guard let server = servers.first(where: { $0.id == saved.serverID }), let url = URL(string: server.urlString) else {
+            return .blocked("Server unavailable")
+        }
+        switch server.kind {
+        case .komga:
+            return .komga(KomgaBooksRoute(
+                server: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name),
+                series: KomgaSeries(id: saved.seriesID, name: saved.title, booksCount: saved.chapterCount)
+            ))
+        case .opds, .kavita:
+            guard let feed = server.resolved(saved.seriesID) else { return .blocked("Server unavailable") }
+            return .opds(OPDSLocation(source: server.source, url: feed, title: saved.title))
+        }
+    }
+
+    private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
+        if let saved {
+            if let pkg = saved.externalPkg {
+                return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "")
+            }
+            if let server = servers.first(where: { $0.id == saved.serverID }) {
+                return .remote(server.resolved(saved.thumbnailURL), server.source)
+            }
+        }
+        if let file { return .file(file.id, file.coverFileName) }
+        return .empty
+    }
+
+    private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
+        if series.isExternal { return .external }
+        switch servers.first(where: { $0.id == series.serverID })?.kind {
+        case .komga: .komga
+        case .kavita: .kavita
+        case .opds, .none: .opds
+        }
+    }
+
+    private func stableID(_ series: SavedSeries) -> String {
+        if let key = series.externalKey { return key }
+        return "\(series.serverID?.uuidString ?? "none")|\(series.seriesID)"
+    }
+
+    private func gridLabel(_ series: LibrarySeries, blocked: String?) -> String {
+        let progress: String
+        if series.total <= 0 {
+            progress = series.started ? "In progress" : "Not started"
+        } else if let unread = series.badge?.unread {
+            progress = "\(unread) unread of \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
+        } else {
+            progress = "\(series.total) \(series.total == 1 ? "chapter" : "chapters")"
+        }
+        return joined(series.title, progress, series.onHold ? "On Hold" : nil, blocked)
+    }
+
+    private func listLabel(_ series: LibrarySeries, blocked: String?) -> String {
+        joined(series.title, series.listStatus, series.onHold ? "On Hold" : nil, series.sourceDetail, blocked)
+    }
+
+    private func joined(_ parts: String?...) -> String {
+        parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func hint(_ entry: LibraryEntry) -> String {
+        switch entry.destination {
+        case .blocked(let reason) where reason == "Source not installed":
+            "Install the source to open this series"
+        case .blocked:
+            "Unavailable"
+        case .local:
+            "Opens chapters"
+        default:
+            "Opens details"
         }
     }
 }
 
-/// "CBZ", "ZIP", "Images".
-private func sourceTitle(_ raw: String) -> String {
-    raw == "images" ? "Images" : raw.uppercased()
+private struct LibrarySnapshot {
+    var all: [LibrarySeries]
+    var entries: [LibraryEntry]
+    var tabs: [LibraryTab]
 }
 
-private struct ComicRow: View {
-    let comic: ComicRecord
+private struct LibraryEntry: Identifiable {
+    var series: LibrarySeries
+    var comics: [ComicRecord]
+    var saved: SavedSeries?
+    var destination: LibraryDestination
+    var cover: LibraryCover
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Color.clear
-                .frame(width: 48, height: 72)
-                .overlay { FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240) }
-                .overlay(alignment: .topTrailing) { UnreadBadge(comic: comic).padding(3) }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(comic.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                Text("\(comic.progress.label) · \(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages") · \(sourceTitle(comic.sourceRaw))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
+    var id: String { series.id }
+    var blocked: String? {
+        if case .blocked(let reason) = destination { return reason }
+        return nil
+    }
+}
+
+private enum LibraryDestination {
+    case comic(UUID)
+    case local(LocalSeriesRoute)
+    case komga(KomgaBooksRoute)
+    case opds(OPDSLocation)
+    case external(ExternalSeriesRoute)
+    case blocked(String)
+}
+
+private enum LibraryCover {
+    case file(UUID, String)
+    case remote(URL?, ServerSource)
+    case external(String, Int, String)
+    case empty
+}
+
+private struct LibraryToolGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.padding(.horizontal, 4).glassEffect(.regular, in: Capsule())
+        } else {
+            content.foregroundStyle(Color.accentColor)
         }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(comic.title), \(comic.progress.label), \(comic.pageCount) pages")
-        .accessibilityHint("Opens details")
     }
 }
 
@@ -395,5 +681,37 @@ struct ReaderCover: ViewModifier {
                 ContentUnavailableView("Comic not found", systemImage: "book.closed")
             }
         }
+    }
+}
+
+struct LocalSeriesView: View {
+    let name: String
+    @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
+
+    private var chapters: [ComicRecord] {
+        comics
+            .filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == name }
+            .sorted { naturalCompare($0.title, $1.title) < 0 }
+    }
+
+    var body: some View {
+        List(chapters) { comic in
+            NavigationLink(value: comic.id) {
+                HStack(spacing: 12) {
+                    FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
+                        .frame(width: 48, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(comic.title).font(.body.weight(.semibold)).lineLimit(2)
+                        Text(comic.progress.label)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -14,12 +14,15 @@ public struct BackupComic: Codable, Equatable, Sendable {
     public var categoryID: String?
     /// Optional so backups written before bookmarks existed still decode.
     public var bookmarks: [Int]?
+    /// "onHold" when the series this file belongs to was marked On Hold. Optional so older backups still decode.
+    public var seriesStatusRaw: String?
 
     public init(
         id: String, title: String, pageCount: Int, coverFileName: String, sourceRaw: String,
         addedAt: Date, lastReadAt: Date?, lastPage: Int, modeRaw: String, categoryID: String?,
-        bookmarks: [Int]? = nil
+        bookmarks: [Int]? = nil, seriesStatusRaw: String? = nil
     ) {
+        self.seriesStatusRaw = seriesStatusRaw
         self.bookmarks = bookmarks
         self.id = id
         self.title = title
@@ -118,7 +121,7 @@ public struct Backup: Codable, Equatable, Sendable {
         guard comics.count <= Self.maxComics, (savedSeries ?? []).count <= Self.maxComics, categories.count <= Self.maxCategories else { throw BackupError.invalid }
         let text = [settings.appearance, settings.defaultReadingMode].compactMap { $0 }
             + categories.flatMap { [$0.id, $0.name] }
-            + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? ""] }
+            + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? "", $0.seriesStatusRaw ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
         guard (externalRepos ?? []).count <= Self.maxCategories,
               (externalRepos ?? []).allSatisfy({ [$0.url, $0.name, $0.website, $0.fingerprint].allSatisfy { $0.count <= Self.maxTextLength } })
@@ -127,6 +130,7 @@ public struct Backup: Codable, Equatable, Sendable {
             let item = savedSeries![i]
             guard let id = Self.canonicalID(item.serverID), item.title.count <= Self.maxTextLength,
                   item.seriesID.count <= Self.maxTextLength, (item.thumbnailURL ?? "").count <= Self.maxTextLength,
+                  (item.statusRaw ?? "").count <= Self.maxTextLength,
                   item.lastChapter >= 0, item.chapterCount >= 0 else { throw BackupError.invalid }
             savedSeries![i].serverID = id
         }

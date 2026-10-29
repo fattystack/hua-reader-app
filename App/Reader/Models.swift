@@ -38,6 +38,8 @@ final class ComicRecord {
     var seriesName: String?
     /// Bookmarked page indexes, sorted. Defaulted so existing stores migrate.
     var bookmarks: [Int] = []
+    /// "onHold" when this file's series is On Hold. Empty means the status follows chapter progress.
+    var seriesStatusRaw: String = ""
 
     init(
         id: UUID,
@@ -159,6 +161,8 @@ final class SavedSeries {
     var externalSeries: Data?
     /// CategoryRecord.id of the Library category; nil when uncategorised.
     var categoryID: String?
+    /// "onHold" when the reader marked the series On Hold. Empty means the status follows chapter progress.
+    var statusRaw: String = ""
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID
