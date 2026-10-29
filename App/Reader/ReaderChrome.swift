@@ -12,15 +12,48 @@ extension ReadingMode {
     }
 }
 
+/// Which look the reader draws. Classic is iOS below 26, or `UIDesignRequiresCompatibility` on 26.
+enum ReaderGlass {
+    static var isOn: Bool {
+        guard #available(iOS 26, *) else { return false }
+        return Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true
+    }
+
+    /// #161618 at 95%, the classic card and bar fill.
+    static let classicFill = Color(red: 22 / 255, green: 22 / 255, blue: 24 / 255).opacity(0.95)
+}
+
 extension View {
     /// Liquid Glass on iOS 26+, a material below.
     @ViewBuilder
     func chromeGlass<S: Shape>(_ shape: S) -> some View {
-        if #available(iOS 26, *) {
+        if #available(iOS 26, *), ReaderGlass.isOn {
             glassEffect(.regular.interactive(), in: shape)
         } else {
             background(.ultraThinMaterial, in: shape)
         }
+    }
+
+    /// The reader's top bar. Glass like `chromeGlass`; classic is the flat #161618 fill with a white 12% hairline.
+    @ViewBuilder
+    func topBarGlass<S: InsettableShape>(_ shape: S) -> some View {
+        if ReaderGlass.isOn {
+            chromeGlass(shape)
+        } else {
+            background(ReaderGlass.classicFill, in: shape)
+                .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+        }
+    }
+
+    /// Top bar title: 14 on glass, 16 classic.
+    func barTitleFont() -> some View {
+        font(.system(size: ReaderGlass.isOn ? 14 : 16, weight: .semibold))
+    }
+
+    /// Top bar subtitle: 11 at 60% on glass, 12 at 55% classic.
+    func barSubtitleFont() -> some View {
+        font(.system(size: ReaderGlass.isOn ? 11 : 12))
+            .foregroundStyle(.white.opacity(ReaderGlass.isOn ? 0.6 : 0.55))
     }
 }
 
@@ -31,6 +64,8 @@ struct ChromeIconButton: View {
     var tint: Color = .primary
     var weight: Font.Weight = .semibold
     var disabled = false
+    /// Sits in the top bar, so classic draws the bar fill instead of a material.
+    var bar = false
     let action: () -> Void
 
     var body: some View {
@@ -42,9 +77,17 @@ struct ChromeIconButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .chromeGlass(Circle())
+        .modifier(CircleChrome(bar: bar))
         .disabled(disabled)
         .accessibilityLabel(label)
+    }
+}
+
+private struct CircleChrome: ViewModifier {
+    var bar: Bool
+
+    func body(content: Content) -> some View {
+        if bar { content.topBarGlass(Circle()) } else { content.chromeGlass(Circle()) }
     }
 }
 
@@ -155,10 +198,11 @@ struct ReaderPagePill: View {
                 if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
                 Text(title ?? "\(page + 1) / \(max(count, 1))")
             }
-                .font(.caption.monospacedDigit())
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(.black.opacity(0.55), in: Capsule())
                 .padding(.bottom, 10)
         }
         .allowsHitTesting(false)

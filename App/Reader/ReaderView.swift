@@ -209,7 +209,7 @@ struct ReaderView: View {
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                ChromeIconButton(symbol: "chevron.backward", label: "Back to library") { dismiss() }
+                ChromeIconButton(symbol: "chevron.backward", label: "Back to library", bar: true) { dismiss() }
                 ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
                     if let previousChapter { openChapter(previousChapter.id, motion: .backward) }
                 }
@@ -223,18 +223,17 @@ struct ReaderView: View {
                     } icon: {
                         if incognito { Image(systemName: "eye.slash").accessibilityLabel("Incognito") }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .barTitleFont()
                     .lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .barSubtitleFont()
                             .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .chromeGlass(Capsule())
+                .topBarGlass(Capsule())
                 .accessibilityElement(children: .combine)
                 ChapterChevronButton(forward: true, enabled: nextChapter != nil) {
                     if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
@@ -242,7 +241,7 @@ struct ReaderView: View {
                 let marked = current.bookmarks.contains(page)
                 ChromeIconButton(
                     symbol: marked ? "bookmark.fill" : "bookmark", label: marked ? "Remove bookmark" : "Add bookmark",
-                    tint: marked ? Color.accentColor : .primary
+                    tint: marked ? Color.accentColor : .primary, bar: true
                 ) {
                     current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
                     try? modelContext.save()
