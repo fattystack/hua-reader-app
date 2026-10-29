@@ -37,9 +37,7 @@ struct SeriesAboutInfo {
 extension Theme {
     /// Cards are rounder with Liquid Glass; classic (pre-26, or `UIDesignRequiresCompatibility`) keeps 12.
     static var cardRadius: CGFloat {
-        guard #available(iOS 26, *),
-              Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool != true else { return 12 }
-        return 26
+        usesGlass ? 26 : 12
     }
 }
 
