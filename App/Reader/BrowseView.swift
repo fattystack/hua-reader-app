@@ -95,10 +95,10 @@ struct BrowseView: View {
                     }
                     if !downloadedOnly, searchTerm.isEmpty { addServerRow }
                 } header: {
-                    Text("Your sources")
+                    ListHeader("Your sources")
                 } footer: {
                     if searchTerm.isEmpty {
-                        Text("Extensions and Migrate are in ⋯")
+                        Text("Extensions and Migrate are in \(Image(systemName: "ellipsis"))")
                     }
                 }
             }

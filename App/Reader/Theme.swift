@@ -96,3 +96,17 @@ struct SourceInitialTile: View {
             .accessibilityHidden(true)
     }
 }
+
+/// A v3 list section header: small and uppercase on screen, sentence case for VoiceOver and UI tests.
+struct ListHeader: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.footnote)
+            .textCase(.uppercase)
+            .accessibilityLabel(title)
+    }
+}
