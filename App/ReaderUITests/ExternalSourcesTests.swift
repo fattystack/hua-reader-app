@@ -234,10 +234,10 @@ final class ExternalSourcesTests: ReaderUITestCase {
         openFixtureChapter(["-UITestSlowPages"])
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 15))
         snap("104-external-reader-downloading")
-        // Bars start hidden. Mode and brightness live in the settings sheet, not on the old bar.
+        // Bars start hidden. Changing mode or brightness in the sheet while pages are still arriving must not cancel the download.
         revealReaderChrome()
         let settings = app.buttons["Reader settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         settings.tap()
         let webtoon = app.buttons["Vertical, Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
