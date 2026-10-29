@@ -17,7 +17,8 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
     static var flakyPage: Bool { ProcessInfo.processInfo.arguments.contains("-UITestFlakyPage") }
     private static let dropped = OSAllocatedUnfairLock(initialState: false)
 
-    static let titles = ["Fixture Popular One", "Fixture Popular Two", "Fixture Popular Three", "Fixture Popular Four", "Fixture Popular Five"]
+    static let estate = "The Greatest Estate Developer"
+    static let titles = ["Fixture Popular One", "Fixture Popular Two", "Fixture Popular Three", "Fixture Popular Four", "Fixture Popular Five", estate]
 
     static let longDescription = """
         A made-up series for tests. Its hero finds a broken sword and a glitching forge, and every swing makes him stronger. \
@@ -28,11 +29,37 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         템빨 • Overgeared • Grid's Item Peak • テムパル • 装备之神 • Во всеоружии
         """
 
+    /// The Greatest Estate Developer as Asura Scans sends it: a stats line, the summary, then the translated titles as a plain dash list.
+    static let estateDescription = """
+        Rank: #3 • Rating: 9.91 • Bookmarks: 117.8K
+
+        When civil engineering student Suho Kim falls asleep reading a fantasy novel, he wakes up as a character in the book! \
+        Suho is now in the body of Lloyd Frontera, a lazy noble who loves to drink, and whose family is in a mountain of debt. \
+        Using his engineering knowledge, Suho designs inventions to avert the terrible future that lies in wait for him. \
+        With the help of a giant hamster, a knight, and the world’s magic, can Suho dig his new family out of debt and build a better future?
+
+
+        """ + [
+        "O Melhor Engenheiro Do Mundo", "Система всемогущего дизайнера", "ยอดสถาปนิกผู้พิทักษ์อาณาจักร", "The Greatest Estate Designer",
+        "Bậc Thầy Thiết Kế Điền Trang", "史诗级领地设计师", "史上最高の領地設計士", "Loco Frontera", "역대급 영지 설계사",
+        "Yeogdaegeub Yeongji Seolgyesa", "El mejor desarrollador inmobiliario", "The World's Best Engineer", "El Mejor Ingeniero del Mundo",
+        "역영설", "The Greatest Estate Builder", "The Greatest Estate Contractor", "The Greatest Territory Designer",
+        "Yeokdaegeup Yeongji Seolgyesa", "TGED", "史上第一领地设计师", "Самый выдающийся проектировщик недвижимости", "أعظم مطور عقاري",
+        "Kỷ Lục Gia Thiết Kế Lãnh Địa", "Đại Số Lượng Lãnh Địa Thiết Kế Sư", "Le Plus Grand Développeur de Domaine",
+        "El Mejor Diseñador de Fincas", "El Mejor Desarrollador de Fincas", "O Maior Desenvolvedor de Propriedades",
+        "Pengembang Real Estat Terhebat", "นักออกแบบที่ดินที่ยิ่งใหญ่ที่สุด",
+    ].map { "- \($0)" }.joined(separator: "\n")
+
     private func series(_ title: String) -> ExternalSeries {
-        ExternalSeries(title: title, author: "Fixture Author",
-                       description: title == Self.titles[0] ? Self.longDescription : "A made-up series for tests.",
-                       genre: title == Self.titles[0] ? "Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality" : "", status: 1,
-                       thumbnail_url: "https://external.test/cover/\(title.count)", url: "/series/\(title.lowercased().replacingOccurrences(of: " ", with: "-"))")
+        let description: String, genre: String
+        switch title {
+        case Self.titles[0]: (description, genre) = (Self.longDescription, "Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality")
+        case Self.estate: (description, genre) = (Self.estateDescription, "Manhwa, Action, Adventure, Comedy, Fantasy")
+        default: (description, genre) = ("A made-up series for tests.", "")
+        }
+        return ExternalSeries(title: title, author: "Fixture Author", description: description, genre: genre, status: 1,
+                              thumbnail_url: "https://external.test/cover/\(title.count)",
+                              url: "/series/\(title.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
 
     func sources() async throws -> [ExternalSourceInfo] { [ExternalSourceInfo(index: 0, name: "Fixture Source", lang: "en")] }

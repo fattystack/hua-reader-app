@@ -24,6 +24,8 @@ struct SeriesAboutInfo {
     var genres: [String] = []
     var summary = ""
     var alternativeTitles: [String] = []
+    /// "Rank: #3" style numbers a source puts at the top of the description; shown under Details.
+    var stats: [SeriesDescription.Stat] = []
     /// The series cover, drawn small on the About page.
     var cover: AnyView?
 
@@ -95,12 +97,18 @@ struct SeriesAboutSection: View {
     @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
 
     var body: some View {
-        let split = info.titles(languages: languages, hideOriginal: hideOriginal)
+        let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
         if !(info.summary.isEmpty && info.genres.isEmpty && info.alternativeTitles.isEmpty) {
             VStack(alignment: .leading, spacing: 12) {
-                if !info.summary.isEmpty { SummaryText(info: info) }
+                if !info.summary.isEmpty { SummaryText(text: info.summary) }
                 if !info.genres.isEmpty { genreLine }
-                if !info.alternativeTitles.isEmpty { alsoKnownAs(split.shown) }
+                if !shown.isEmpty {
+                    alsoKnownAs(shown)
+                } else if info.genres.isEmpty && !info.alternativeTitles.isEmpty {
+                    // No strip and no genre line to open the About page from, so keep a way to its title list.
+                    NavigationLink("Show All \(info.alternativeTitles.count) Titles") { SeriesAboutView(info: info) }
+                        .font(.subheadline.weight(.semibold))
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -125,9 +133,10 @@ struct SeriesAboutSection: View {
         .accessibilityLabel("Genres: " + genres.joined(separator: ", "))
     }
 
+    /// The first two titles in the reader's languages and "+N" for the rest of them; other languages are on the About page.
     private func alsoKnownAs(_ shown: [String]) -> some View {
         let first = Array(shown.prefix(2))
-        let more = info.alternativeTitles.count - first.count
+        let more = shown.count - first.count
         return NavigationLink {
             SeriesAboutView(info: info)
         } label: {
@@ -135,11 +144,8 @@ struct SeriesAboutSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ALSO KNOWN AS").font(.caption.smallCaps()).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
-                        if !first.isEmpty { Text(first.joined(separator: " · ")).lineLimit(1) }
-                        if more > 0 {
-                            Text(first.isEmpty ? "\(more) in other languages" : "+\(more)")
-                                .foregroundStyle(Color.accentColor).layoutPriority(1)
-                        }
+                        Text(first.joined(separator: " · ")).lineLimit(1)
+                        if more > 0 { Text("+\(more)").foregroundStyle(Color.accentColor).layoutPriority(1) }
                     }
                     .font(.subheadline)
                 }
@@ -168,30 +174,43 @@ private struct HeightsKey: PreferenceKey {
     }
 }
 
-/// Three lines of the summary; the text opens the About page, and "More" appears only when the text is cut off.
+/// Three lines of the summary; the text or "More" expands it in place, and "Less" folds it back.
+/// "More" appears only when the text is cut off.
 private struct SummaryText: View {
-    let info: SeriesAboutInfo
+    let text: String
+    @State private var expanded = false
     @State private var heights = Heights()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var canToggle: Bool { expanded || heights.full > heights.clamped + 1 }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            NavigationLink { SeriesAboutView(info: info) } label: {
-                Text(info.summary).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
-                    // The same text unclamped, only measured.
-                    .background(alignment: .top) {
-                        Text(info.summary).fixedSize(horizontal: false, vertical: true).hidden()
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(text).lineLimit(expanded ? nil : 3).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { if canToggle { toggle() } }
+                // The same text clamped and unclamped, only measured, so the answer does not change while expanded.
+                .background(alignment: .top) {
+                    ZStack {
+                        Text(text).lineLimit(3).fixedSize(horizontal: false, vertical: true).hidden()
+                            .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
+                        Text(text).fixedSize(horizontal: false, vertical: true).hidden()
                             .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
                     }
-            }
-            .buttonStyle(.plain)
-            .onPreferenceChange(HeightsKey.self) { heights = $0 }
-            if heights.full > heights.clamped + 1 {
-                NavigationLink("More") { SeriesAboutView(info: info) }
+                }
+                .onPreferenceChange(HeightsKey.self) { heights = $0 }
+            if canToggle {
+                Button(expanded ? "Less" : "More", action: toggle)
                     .font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("summary-more")
             }
         }
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { expanded.toggle() }
     }
 }
 
@@ -204,7 +223,7 @@ struct SeriesAboutView: View {
     var body: some View {
         let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
         let details = [("Author", info.author), ("Artist", info.artist), ("Status", info.status), ("Source", info.sourceName)]
-            .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } }
+            .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } } + info.stats.map { ($0.label, $0.value) }
         List {
             Section {
                 HStack(spacing: 16) {
@@ -221,13 +240,10 @@ struct SeriesAboutView: View {
                 }
                 .listRowBackground(Color.clear)
             }
-            if !info.summary.isEmpty {
-                Section("Description") { Text(info.summary).textSelection(.enabled) }
-            }
             if !details.isEmpty {
                 Section("Details") {
-                    ForEach(details, id: \.0) { label, value in
-                        LabeledContent(label, value: value)
+                    ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
+                        LabeledContent(detail.0, value: detail.1)
                     }
                 }
             }

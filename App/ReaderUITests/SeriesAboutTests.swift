@@ -14,8 +14,9 @@ final class SeriesAboutTests: ReaderUITestCase {
         app.buttons["Fixture Manga"].tap()
     }
 
-    private func openExternalSeries() {
+    private func openExternalSeries(_ name: String = "Fixture Popular One", titleLanguages: String? = nil) {
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            + (titleLanguages.map { ["-titleLanguages", $0] } ?? [])
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         tab("More").tap()
@@ -35,8 +36,12 @@ final class SeriesAboutTests: ReaderUITestCase {
 
         tab("Browse").tap()
         app.buttons["external-source-fixture.a"].tap()
-        app.buttons["Fixture Popular One"].tap()
-        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        app.buttons[name].tap()
+        XCTAssertTrue(app.buttons["summary-more"].waitForExistence(timeout: 10))
+    }
+
+    private var summary: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "When civil engineering student")).firstMatch
     }
 
     func testExternalSeriesAboutAndTitleLanguages() {
@@ -48,9 +53,12 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Genres: Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality"].exists)
         snap("01-external-series-about")
 
+        // More opens nothing: the summary grows on the same page, and the strip is what opens the About page.
         app.buttons["summary-more"].tap()
-        // Classic List headers are uppercased, so match either spelling.
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Description")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Less"].exists)
+        XCTAssertFalse(app.navigationBars["About"].exists)
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Fixture Author")).firstMatch.exists)
         snap("02-about-page")
 
@@ -133,5 +141,64 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertFalse(app.staticTexts["ALSO KNOWN AS"].exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres:'")).firstMatch.exists)
         snap("08-empty-metadata-series")
+    }
+
+    /// The Greatest Estate Developer as Asura Scans sends it: the stats line, the summary and a dash list of translated titles.
+    func testDescriptionExpandsInPlaceAndTitlesAreFiltered() {
+        openExternalSeries("The Greatest Estate Developer")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        let label = summary.label
+        for stray in ["Rank:", "Bookmarks", "- ", "Đại Số", "Pengembang"] { XCTAssertFalse(label.contains(stray), "\(stray) in the summary") }
+        XCTAssertTrue(label.hasSuffix("build a better future?"))
+
+        // English only, no dashes, and "+N" counts just the other titles in the reader's languages (ReaderCore tests the exact
+        // number; the language recognizer can differ a little between macOS and the simulator, so only the shape is pinned here).
+        let stripValue = strip.value as? String ?? ""
+        XCTAssertTrue(stripValue.hasPrefix("The Greatest Estate Designer, Loco Frontera, and "), stripValue)
+        XCTAssertTrue(stripValue.hasSuffix(" more"), stripValue)
+        let others = Int(stripValue.dropFirst("The Greatest Estate Designer, Loco Frontera, and ".count).prefix { $0.isNumber }) ?? 0
+        XCTAssertTrue((1...9).contains(others), stripValue)
+        XCTAssertTrue(strip.staticTexts["The Greatest Estate Designer · Loco Frontera"].exists)
+        XCTAssertTrue(strip.staticTexts["+\(others)"].exists)
+        for stray in ["Đại Số", "Pengembang", "-"] { XCTAssertFalse(stripValue.contains(stray), stripValue) }
+        snap("10-estate-collapsed")
+
+        let collapsedHeight = summary.frame.height
+        app.buttons["summary-more"].tap()
+        XCTAssertTrue(app.buttons["Less"].waitForExistence(timeout: 2))
+        XCTAssertGreaterThan(summary.frame.height, collapsedHeight + 20, "More shows the rest of the summary on the page")
+        XCTAssertFalse(app.navigationBars["About"].exists)
+        XCTAssertEqual(summary.label, label, "the expanded text is the same summary, with no translated titles")
+        snap("11-estate-expanded")
+
+        // The text itself folds it back too.
+        summary.tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 2))
+        XCTAssertEqual(summary.frame.height, collapsedHeight, accuracy: 1)
+
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        for detail in ["Rank, #3", "Rating, 9.91", "Bookmarks, 117.8K"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", detail)).firstMatch.exists, detail)
+        }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "When civil engineering student")).firstMatch.exists)
+        snap("12-estate-about-details")
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Show All 30 Titles"].exists)
+        XCTAssertFalse(app.staticTexts["- The Greatest Estate Designer"].exists)
+        snap("13-estate-about-titles")
+    }
+
+    /// With no title in the reader's languages the strip goes; the About page still lists every title.
+    func testStripHidesWhenNoTitleIsInTheReadersLanguages() {
+        openExternalSeries("The Greatest Estate Developer", titleLanguages: "hi")
+        XCTAssertFalse(strip.exists)
+        XCTAssertFalse(app.staticTexts["ALSO KNOWN AS"].exists)
+        snap("14-estate-no-strip")
+        app.descendants(matching: .any)["Genres: Manhwa, Action, Adventure, Comedy, Fantasy"].tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        snap("15-estate-about-no-strip")
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Show All 30 Titles"].waitForExistence(timeout: 5), app.debugDescription)
     }
 }
