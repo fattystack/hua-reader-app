@@ -16,6 +16,14 @@ struct PagedReader: UIViewRepresentable {
     var nightLightMultiplies: Bool = true
     @Binding var page: Int
     var onCenterTap: () -> Void
+    /// A leading slot that offers the previous chapter. Off unless the caller has one.
+    var showsPrevious = false
+    /// A trailing slot for the finished / next card, including "No next chapter".
+    var showsNext = false
+    var transition = ChapterTransitionModel.empty
+    var edge: Binding<ChapterEdge?> = .constant(nil)
+    /// A further swipe or tap past the transition card.
+    var onCommit: (ChapterEdge) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -24,6 +32,12 @@ struct PagedReader: UIViewRepresentable {
         let coordinator = context.coordinator
         view.onPageSettled = { newPage in
             coordinator.pageSettled(newPage)
+        }
+        view.onEdge = { edge in
+            coordinator.edgeChanged(edge)
+        }
+        view.onCommit = { edge in
+            coordinator.parent.onCommit(edge)
         }
         view.onCenterTap = {
             coordinator.parent.onCenterTap()
@@ -37,7 +51,15 @@ struct PagedReader: UIViewRepresentable {
         view.backgroundColor = background
         view.setPages(urls, rtl: rtl, perSlot: perSlot, background: background)
         view.applyNightLight(opacity: CGFloat(nightLightOpacity), multiplies: nightLightMultiplies)
-        if view.currentSlot != view.slot(of: page) {
+        view.setEdges(leading: showsPrevious, trailing: showsNext)
+        view.setTransition(transition)
+        if let edge = edge.wrappedValue {
+            if view.edge(at: view.currentContent) != edge {
+                view.scrollTo(edge: edge, animated: false)
+            }
+        } else if view.currentSlot != view.slot(of: page) || view.edge(at: view.currentContent) != nil {
+            // Settling on a transition slot updates currentContent and leaves currentSlot on the page,
+            // so clearing `edge` has to scroll off the card explicitly.
             view.scrollTo(page: page, animated: false)
         }
     }
@@ -51,6 +73,11 @@ struct PagedReader: UIViewRepresentable {
             guard parent.page != newPage else { return }
             parent.page = newPage
         }
+
+        func edgeChanged(_ edge: ChapterEdge?) {
+            guard parent.edge.wrappedValue != edge else { return }
+            parent.edge.wrappedValue = edge
+        }
     }
 }
 
@@ -58,16 +85,27 @@ struct PagedReader: UIViewRepresentable {
 final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onPageSettled: (@MainActor (Int) -> Void)?
     var onCenterTap: (@MainActor () -> Void)?
+    var onEdge: (@MainActor (ChapterEdge?) -> Void)?
+    var onCommit: (@MainActor (ChapterEdge) -> Void)?
     var maxPixel: CGFloat = 4096
     private(set) var currentSlot = 0
+    private(set) var currentContent = 0
     private var rtl = false
     private var perSlot = 1
+    private var leading = false
+    private var trailing = false
     private var pageURLs: [URL] = []
     private var slotViews: [ZoomingPageView] = []
     private var ignoreScroll = false
     private var appliedWidth: CGFloat = 0
     private var nightLightOpacity: CGFloat = 0
     private var nightLightMultiplies = true
+    private var transitionModel = ChapterTransitionModel.empty
+    private var dragStartedOn: ChapterEdge?
+    private let leadingSlot = UIView()
+    private let trailingSlot = UIView()
+    private let leadingHost = UIHostingController(rootView: ChapterTransitionPage(edge: .previous, model: .empty))
+    private let trailingHost = UIHostingController(rootView: ChapterTransitionPage(edge: .next, model: .empty))
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -81,8 +119,15 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         isAccessibilityElement = false
         accessibilityElementsHidden = true
         delegate = self
+        install(leadingHost, in: leadingSlot)
+        install(trailingHost, in: trailingSlot)
+        leadingSlot.isHidden = true
+        trailingSlot.isHidden = true
+        addSubview(leadingSlot)
+        addSubview(trailingSlot)
 
         // Tap zones and double-tap zoom live here, on the pager, so one recognizer sees every touch.
+        // The thirds themselves are unchanged: left goes back, the center toggles chrome, right goes forward.
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
         let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
@@ -97,9 +142,16 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     private var slotCount: Int { slotViews.count }
+    private var contentCount: Int { (leading ? 1 : 0) + slotViews.count + (trailing ? 1 : 0) }
 
     func slot(of page: Int) -> Int {
         PageSlots(count: pageURLs.count, perSlot: perSlot).slot(of: page)
+    }
+
+    func edge(at content: Int) -> ChapterEdge? {
+        if leading, content == 0 { return .previous }
+        if trailing, content == contentCount - 1 { return .next }
+        return nil
     }
 
     func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, background: UIColor) {
@@ -122,19 +174,39 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
             return slot
         }
         currentSlot = min(page / perSlot, max(0, slotViews.count - 1))
+        currentContent = contentSlot(forPage: currentSlot)
         appliedWidth = 0
         applyNightLight(opacity: nightLightOpacity, multiplies: nightLightMultiplies)
         setNeedsLayout()
     }
 
+    func setEdges(leading: Bool, trailing: Bool) {
+        guard leading != self.leading || trailing != self.trailing else { return }
+        self.leading = leading
+        self.trailing = trailing
+        leadingSlot.isHidden = !leading
+        trailingSlot.isHidden = !trailing
+        currentContent = contentSlot(forPage: currentSlot)
+        appliedWidth = 0
+        setNeedsLayout()
+    }
+
+    func setTransition(_ model: ChapterTransitionModel) {
+        guard model != transitionModel else { return }
+        transitionModel = model
+        leadingHost.rootView = ChapterTransitionPage(edge: .previous, model: model)
+        trailingHost.rootView = ChapterTransitionPage(edge: .next, model: model)
+    }
+
     func scrollTo(page: Int, animated: Bool) {
         guard slotCount > 0 else { return }
         currentSlot = slot(of: page)
-        guard bounds.width > 1 else { return }
-        ignoreScroll = true
-        setContentOffset(offsetFor(slot: currentSlot), animated: animated)
-        if !animated { ignoreScroll = false }
-        refreshImages()
+        scrollToContent(contentSlot(forPage: currentSlot), animated: animated)
+    }
+
+    func scrollTo(edge: ChapterEdge, animated: Bool) {
+        let index = edge == .previous ? 0 : max(0, contentCount - 1)
+        scrollToContent(index, animated: animated)
     }
 
     override func layoutSubviews() {
@@ -144,50 +216,119 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         if abs(appliedWidth - bounds.width) > 0.5 {
             appliedWidth = bounds.width
             ignoreScroll = true
-            contentOffset = offsetFor(slot: currentSlot)
+            contentOffset = offsetForContent(currentContent)
             ignoreScroll = false
             refreshImages()
         }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !ignoreScroll, bounds.width > 1, slotCount > 0 else { return }
-        let settled = slotForOffset()
-        guard settled != currentSlot else { return }
-        currentSlot = settled
-        // The slot's last page, so the final spread reports the final page (as `step` does).
-        onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: settled))
-        for (index, view) in slotViews.enumerated() where index != settled {
-            view.resetZoom()
+        guard !ignoreScroll, bounds.width > 1, contentCount > 0 else { return }
+        let settled = contentSlotForOffset()
+        guard settled != currentContent else { return }
+        currentContent = settled
+        if let pageSlot = pageSlot(for: settled) {
+            currentSlot = pageSlot
+            // The slot's last page, so the final spread reports the final page (as `step` does).
+            onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: pageSlot))
+            onEdge?(nil)
+            for (index, view) in slotViews.enumerated() where index != pageSlot {
+                view.resetZoom()
+            }
+            refreshImages()
+        } else if let edge = edge(at: settled) {
+            onEdge?(edge)
+            slotViews.forEach { $0.resetZoom() }
         }
-        refreshImages()
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         ignoreScroll = false
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        dragStartedOn = edge(at: currentContent)
+    }
+
+    /// A swipe that starts on the transition card and passes the end loads the neighbor. A swipe onto the card does not.
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        let started = dragStartedOn
+        dragStartedOn = nil
+        guard let started, bounds.width > 1 else { return }
+        let extra = visualOverscroll()
+        if started == .next, extra > 50 { onCommit?(.next) }
+        if started == .previous, extra < -50 { onCommit?(.previous) }
+    }
+
     private func layoutSlots() {
         let width = bounds.width
         let height = bounds.height
         guard width > 1, height > 1 else { return }
-        contentSize = CGSize(width: width * CGFloat(slotCount), height: height)
+        contentSize = CGSize(width: width * CGFloat(max(contentCount, 1)), height: height)
         for (index, view) in slotViews.enumerated() {
-            let visual = rtl ? (slotCount - 1 - index) : index
-            view.frame = CGRect(x: CGFloat(visual) * width, y: 0, width: width, height: height)
+            place(view, content: contentSlot(forPage: index), width: width, height: height)
         }
+        if leading { place(leadingSlot, content: 0, width: width, height: height) }
+        if trailing { place(trailingSlot, content: contentCount - 1, width: width, height: height) }
+        leadingHost.view.frame = leadingSlot.bounds
+        trailingHost.view.frame = trailingSlot.bounds
     }
 
-    private func offsetFor(slot: Int) -> CGPoint {
-        let visual = rtl ? (slotCount - 1 - slot) : slot
+    private func place(_ view: UIView, content: Int, width: CGFloat, height: CGFloat) {
+        let visual = rtl ? (contentCount - 1 - content) : content
+        view.frame = CGRect(x: CGFloat(visual) * width, y: 0, width: width, height: height)
+    }
+
+    private func offsetForContent(_ content: Int) -> CGPoint {
+        let count = max(contentCount, 1)
+        let visual = rtl ? (count - 1 - content) : content
         return CGPoint(x: CGFloat(visual) * bounds.width, y: 0)
     }
 
-    private func slotForOffset() -> Int {
+    private func contentSlotForOffset() -> Int {
         let width = bounds.width
-        guard width > 1, slotCount > 0 else { return 0 }
-        let visual = min(max(0, Int((contentOffset.x / width).rounded())), slotCount - 1)
-        return rtl ? (slotCount - 1 - visual) : visual
+        guard width > 1, contentCount > 0 else { return 0 }
+        let visual = min(max(0, Int((contentOffset.x / width).rounded())), contentCount - 1)
+        return rtl ? (contentCount - 1 - visual) : visual
+    }
+
+    private func contentSlot(forPage slot: Int) -> Int { slot + (leading ? 1 : 0) }
+
+    private func pageSlot(for content: Int) -> Int? {
+        let start = leading ? 1 : 0
+        let end = start + slotViews.count
+        guard content >= start, content < end else { return nil }
+        return content - start
+    }
+
+    /// How far the finger pulled past the last slot (positive) or before the first (negative), in reading order.
+    private func visualOverscroll() -> CGFloat {
+        let width = bounds.width
+        let maxX = width * CGFloat(max(contentCount - 1, 0))
+        let visual = rtl ? (maxX - contentOffset.x) : contentOffset.x
+        if visual < 0 { return visual }
+        if visual > maxX { return visual - maxX }
+        return 0
+    }
+
+    private func scrollToContent(_ content: Int, animated: Bool) {
+        guard contentCount > 0 else { return }
+        currentContent = min(max(0, content), contentCount - 1)
+        if let pageSlot = pageSlot(for: currentContent) { currentSlot = pageSlot }
+        guard bounds.width > 1 else { return }
+        ignoreScroll = true
+        setContentOffset(offsetForContent(currentContent), animated: animated)
+        if !animated { ignoreScroll = false }
+        refreshImages()
+    }
+
+    private func install(_ host: UIHostingController<ChapterTransitionPage>, in slot: UIView) {
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.safeAreaRegions = []
+        slot.backgroundColor = .black
+        slot.clipsToBounds = true
+        slot.addSubview(host.view)
     }
 
     @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
@@ -209,19 +350,29 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-        guard slotViews.indices.contains(currentSlot) else { return }
-        let view = slotViews[currentSlot]
+        guard let pageSlot = pageSlot(for: currentContent), slotViews.indices.contains(pageSlot) else { return }
+        let view = slotViews[pageSlot]
         view.toggleZoom(at: gesture.location(in: view))
     }
 
     private func step(visualDelta: Int) {
-        guard slotCount > 0 else { return }
-        let visual = rtl ? (slotCount - 1 - currentSlot) : currentSlot
+        guard contentCount > 0 else { return }
+        let visual = rtl ? (contentCount - 1 - currentContent) : currentContent
         let nextVisual = visual + visualDelta
-        guard nextVisual >= 0, nextVisual < slotCount else { return }
-        let nextSlot = rtl ? (slotCount - 1 - nextVisual) : nextVisual
-        scrollTo(page: nextSlot * perSlot, animated: true)
-        onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: nextSlot))
+        guard nextVisual >= 0, nextVisual < contentCount else {
+            if visualDelta > 0, edge(at: currentContent) == .next { onCommit?(.next) }
+            if visualDelta < 0, edge(at: currentContent) == .previous { onCommit?(.previous) }
+            return
+        }
+        let next = rtl ? (contentCount - 1 - nextVisual) : nextVisual
+        scrollToContent(next, animated: true)
+        if let pageSlot = pageSlot(for: next) {
+            currentSlot = pageSlot
+            onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: pageSlot))
+            onEdge?(nil)
+        } else if let edge = edge(at: next) {
+            onEdge?(edge)
+        }
     }
 
     func applyNightLight(opacity: CGFloat, multiplies: Bool) {

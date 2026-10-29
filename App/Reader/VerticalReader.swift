@@ -13,6 +13,9 @@ struct VerticalReader: View {
     var warmth = NightLight.defaultWarmth
     @Environment(\.displayScale) private var displayScale
     var onCenterTap: () -> Void
+    /// The finished/next cards and pull ring. Nil leaves the strip as it was.
+    var chapterEnd: ChapterTransitionModel? = nil
+    var onNextChapter: () -> Void = {}
     /// The sizes the stack is laid out with. Trails `pages` so a size change above the current page can be
     /// compensated: pages above are re-measured as they download, and growing them would otherwise shift
     /// what is on screen and report an earlier page.
@@ -24,6 +27,15 @@ struct VerticalReader: View {
     /// Accessibility next and previous. The tap catcher scrolls when the token changes.
     @State private var nudgeToken = 0
     @State private var nudgeForward = true
+    /// System-rubber-banded overscroll past the end, in points.
+    @State private var overscroll: CGFloat = 0
+    @State private var viewport: CGFloat = 1
+    @State private var armed = false
+    @State private var popToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+
+    private var pullProgress: CGFloat { ChapterPull.progress(overscroll: overscroll, viewport: viewport) }
 
     private struct Hold {
         var index: Int
@@ -53,6 +65,15 @@ struct VerticalReader: View {
                                 .id(index)
                                 .accessibilityLabel("Page \(index + 1) of \(pages.count)")
                         }
+                        if let chapterEnd {
+                            VerticalChapterEnd(
+                                model: chapterEnd,
+                                progress: chapterEnd.next == nil ? 0 : pullProgress,
+                                armed: armed,
+                                popToken: popToken,
+                                reduceMotion: reduceMotion
+                            )
+                        }
                     }
                     .background(alignment: .topLeading) {
                         VerticalPageTapCatcher(nudgeToken: nudgeToken, nudgeForward: nudgeForward, onMenu: onCenterTap)
@@ -62,7 +83,9 @@ struct VerticalReader: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.always, axes: .vertical)
                 .coordinateSpace(name: "vertical-reader")
+                .modifier(VerticalPull(overscroll: $overscroll, viewport: $viewport, onSample: notePull, onRelease: releasePull))
                 .onPreferenceChange(PageMinYKey.self) { tops in
                     frames.tops = tops
                     // Layout is mid-compensation: the shifted tops are not where the reader is.
@@ -83,6 +106,9 @@ struct VerticalReader: View {
             }
         }
         .background(background)
+        .sensoryFeedback(.impact(weight: .light), trigger: armed) { old, new in
+            hapticsEnabled && !old && new
+        }
         .accessibilityAction(named: Text("Reader settings")) { onCenterTap() }
         .accessibilityAction(named: Text("Next")) {
             nudgeForward = true
@@ -91,6 +117,31 @@ struct VerticalReader: View {
         .accessibilityAction(named: Text("Previous")) {
             nudgeForward = false
             nudgeToken += 1
+        }
+    }
+
+    /// Ring progress follows the finger. Crossing 80pt of damped travel arms the release; it does not load.
+    private func notePull(over: CGFloat, height: CGFloat) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if height > 1 { viewport = height }
+            let next = max(0, over)
+            if overscroll != next { overscroll = next }
+            let nowArmed = chapterEnd?.next != nil && ChapterPull.offset(overscroll: next, viewport: viewport) >= ChapterPull.threshold - 0.5
+            if nowArmed != armed {
+                armed = nowArmed
+                if nowArmed { popToken += 1 }
+            }
+        }
+    }
+
+    /// Finger up. Armed loads the next chapter; a short pull lets the scroll view spring back and the ring empties.
+    private func releasePull() {
+        guard armed, chapterEnd?.next != nil else { return }
+        armed = false
+        withAnimation(ChapterMotionStyle.animation(reduceMotion: reduceMotion)) {
+            onNextChapter()
         }
     }
 
@@ -134,6 +185,47 @@ struct VerticalReader: View {
 /// The last reported page tops, kept outside view state so scrolling does not re-render the stack.
 private final class PageFrames {
     var tops: [Int: CGFloat] = [:]
+}
+
+/// Reports overscroll past the bottom edge. iOS 18; earlier releases keep the cards without the pull.
+private struct VerticalPull: ViewModifier {
+    @Binding var overscroll: CGFloat
+    @Binding var viewport: CGFloat
+    var onSample: (CGFloat, CGFloat) -> Void
+    var onRelease: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.modifier(VerticalPullIOS18(overscroll: $overscroll, viewport: $viewport, onSample: onSample, onRelease: onRelease))
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 18, *)
+private struct VerticalPullIOS18: ViewModifier {
+    @Binding var overscroll: CGFloat
+    @Binding var viewport: CGFloat
+    var onSample: (CGFloat, CGFloat) -> Void
+    var onRelease: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                guard geo.contentSize.height > 1 else { return 0 }
+                return geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom - geo.contentSize.height
+            } action: { _, over in
+                onSample(over, viewport)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
+                onSample(overscroll, height)
+            }
+            .onScrollPhaseChange { old, new in
+                guard old == .interacting, new != .interacting else { return }
+                onRelease()
+            }
+    }
 }
 
 private struct PageMinYKey: PreferenceKey {
