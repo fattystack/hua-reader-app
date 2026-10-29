@@ -55,6 +55,11 @@ public enum ChapterNavigation {
         return "Ch. \(format(split.number)) · \(name)"
     }
 
+    /// "Riptide" from "Ch 13: Riptide". Nil when the title has no number or no name after it.
+    public static func chapterName(_ title: String) -> String? {
+        splitChapter(title.trimmingCharacters(in: .whitespacesAndNewlines))?.name
+    }
+
     /// "Ch. 12" or "Vol. 2" for the title capsule. The raw title when it has no number.
     public static func barLabel(_ title: String) -> String {
         guard let key = SeriesMigration.chapterKey(title) else { return title }
@@ -120,5 +125,11 @@ public enum ChapterPull {
 
     public static func isArmed(overscroll: CGFloat, viewport: CGFloat) -> Bool {
         offset(overscroll: overscroll, viewport: viewport) >= threshold - 0.5
+    }
+
+    /// Whether the arrow stays enlarged. Arming latches it; an eased-back pull keeps it until the pull is gone.
+    /// The reader clears it when the finger lifts.
+    public static func isHeld(_ held: Bool, armed: Bool, overscroll: CGFloat) -> Bool {
+        armed || (held && overscroll > 0)
     }
 }

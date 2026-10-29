@@ -83,6 +83,13 @@ import Testing
         #expect(ChapterNavigation.displayTitle("  Ch. 12.5 · Extra  ") == "Ch. 12.5 · Extra")
     }
 
+    @Test func chapterNameIsTheTextAfterTheNumber() {
+        #expect(ChapterNavigation.chapterName("Ch 13: Riptide") == "Riptide")
+        #expect(ChapterNavigation.chapterName("Chapter 12 - The Lighthouse") == "The Lighthouse")
+        #expect(ChapterNavigation.chapterName("Chapter 7") == nil)
+        #expect(ChapterNavigation.chapterName("The Lighthouse") == nil)
+    }
+
     @Test func barAndPullLabels() {
         #expect(ChapterNavigation.barLabel("Chapter 12 - The Lighthouse") == "Ch. 12")
         #expect(ChapterNavigation.barLabel("Fixture Volume 2") == "Vol. 2")
@@ -114,6 +121,16 @@ import Testing
         let travel = ChapterPull.fingerTravel(overscroll: overscroll, viewport: viewport)
         let rebuilt = (1 - 1 / (travel * 0.55 / viewport + 1)) * viewport
         #expect(abs(rebuilt - overscroll) < 0.5)
+    }
+
+    @Test func arrowHoldLatchesUntilThePullIsGone() {
+        #expect(ChapterPull.isHeld(false, armed: true, overscroll: 200))
+        // Eased back under the threshold with the finger still down: still held.
+        #expect(ChapterPull.isHeld(true, armed: false, overscroll: 40))
+        // Back at the edge: released.
+        #expect(!ChapterPull.isHeld(true, armed: false, overscroll: 0))
+        // Never armed: never held.
+        #expect(!ChapterPull.isHeld(false, armed: false, overscroll: 40))
     }
 
     @Test func progressIsClamped() {
