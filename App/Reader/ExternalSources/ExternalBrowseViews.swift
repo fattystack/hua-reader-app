@@ -306,7 +306,7 @@ struct ExternalSeriesView: View {
             title: series.title, author: series.author.isEmpty ? nil : series.author, artist: series.artist.isEmpty ? nil : series.artist,
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
             genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
-            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url)))
     }
 

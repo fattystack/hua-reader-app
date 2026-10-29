@@ -277,7 +277,7 @@ struct OPDSBookView: View {
         let parsed = self.parsed ?? parse()
         return SeriesAboutInfo(
             title: book.entry.title, author: book.entry.author, sourceName: book.series, summary: parsed.summary,
-            alternativeTitles: parsed.alternativeTitles,
+            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
             cover: AnyView(OPDSThumbnail(url: book.entry.thumbnail, source: book.source)))
     }
 

@@ -3,23 +3,37 @@ import Foundation
 import NaturalLanguage
 #endif
 
-/// A series description with the "Alternative Titles" block lifted out.
+/// A series description with the "Alternative Titles" block and the leading stats line lifted out.
 public struct SeriesDescription: Equatable, Sendable {
+    public struct Stat: Equatable, Sendable {
+        public var label: String
+        public var value: String
+    }
+
     public var summary: String
     public var alternativeTitles: [String]
+    /// "Rank: #3 • Rating: 9.91" at the top of the description, which is not part of the summary.
+    public var stats: [Stat] = []
 
     private static let heading = try! NSRegularExpression(
         pattern: #"^\s*(?:also known as|alternative titles?|alternative names|alternative|alt titles?|alt names|associated names|other names|other titles|aka)\s*(?::\s*|$)(.*)$"#,
         options: [.caseInsensitive])
     private static let separators = [" • ", "•", " / ", "; ", " | ", ", "]
+    private static let bullet = try! NSRegularExpression(pattern: #"^[-•*]\s+(\S.*)$"#)
+    private static let statPattern = try! NSRegularExpression(pattern: #"^([A-Za-z][A-Za-z ]{0,24}):\s*(\S.*)$"#)
 
-    /// Splits `raw` into the summary and the alternative titles listed under a heading such as
-    /// "Alternative Titles:". `extraTitles` (a source's own field) go first; `title` is dropped from the list.
+    /// Splits `raw` into the summary, the leading stats line and the alternative titles: those listed under a
+    /// heading such as "Alternative Titles:", and a closing run of bullet lines with or without a heading.
+    /// `extraTitles` (a source's own field) go first; `title` is dropped from the list.
     /// shortcut: a heading needs a colon or its own line, so "Alternative history..." stays prose.
+    /// shortcut: a closing run of 2+ bullets under 80 characters counts as titles, so a bulleted list of notes would too.
+    /// shortcut: a bullet shaped "Label: value" never joins that run, so a title with a subtitle ("Solo Leveling: Ragnarok") at
+    /// the end of a heading-less list keeps the whole list in the description; under a heading it is still a title.
     public static func parse(_ raw: String, title: String? = nil, extraTitles: [String] = []) -> SeriesDescription {
         let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var kept: [String] = []
         var listed: [String] = []
+        var stats: [Stat] = []
         var inList = false
         var found = false
         for line in lines {
@@ -28,7 +42,9 @@ public struct SeriesDescription: Equatable, Sendable {
                 found = true
                 inList = true
                 listed.append(String(trimmed[Range(match.range(at: 1), in: trimmed)!]))
-            } else if inList, trimmed.isEmpty || looksLikeProse(trimmed) {
+            } else if !inList, kept.allSatisfy(\.isEmpty), let leading = statLine(trimmed) {
+                stats += leading
+            } else if inList, trimmed.isEmpty || (bulletTitle(trimmed) == nil && looksLikeProse(trimmed)) {
                 // A blank line or a sentence ends the list: a heading can run straight into the story.
                 inList = false
                 kept.append(trimmed)
@@ -38,6 +54,18 @@ public struct SeriesDescription: Equatable, Sendable {
                 kept.append(trimmed)
             }
         }
+        var end = kept.count
+        var closing: [String] = []
+        while end > 0 {
+            let line = kept[end - 1]
+            if !line.isEmpty {
+                // "- Translator: Kim" is a credit, not a title.
+                guard let item = bulletTitle(line), labelled(item) == nil else { break }
+                closing.insert(line, at: 0)
+            }
+            end -= 1
+        }
+        if closing.count >= 2 { kept.removeSubrange(end...); listed += closing }
         var seen = Set<String>()
         let mainTitle = title?.trimmingCharacters(in: .whitespaces).lowercased()
         let titles = (extraTitles + listed.flatMap(split)).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -45,7 +73,31 @@ public struct SeriesDescription: Equatable, Sendable {
         let summary = kept.joined(separator: "\n")
             .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return SeriesDescription(summary: summary, alternativeTitles: titles)
+        return SeriesDescription(summary: summary, alternativeTitles: titles, stats: stats)
+    }
+
+    /// What follows the "- ", "• " or "* " that starts `line`, or nil when it starts with none.
+    private static func unbulleted(_ line: String) -> String? {
+        bullet.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
+            .map { String(line[Range($0.range(at: 1), in: line)!]).trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// The title in a bullet line when it is short enough to be one and does not read as a sentence, else nil.
+    private static func bulletTitle(_ line: String) -> String? {
+        unbulleted(line).flatMap { $0.count <= 80 && !$0.hasSuffix(".") ? $0 : nil }
+    }
+
+    /// "Rank: #3 • Rating: 9.91" as label and value pairs. Needs two or more, so a sentence with one colon is not a stats line.
+    private static func statLine(_ line: String) -> [Stat]? {
+        let parts = line.components(separatedBy: "•").map { $0.trimmingCharacters(in: .whitespaces) }
+        let stats = parts.compactMap(labelled)
+        return stats.count >= 2 && stats.count == parts.count ? stats : nil
+    }
+
+    /// "Rank: #3" as a label and a value, or nil when `part` is not shaped like that.
+    private static func labelled(_ part: String) -> Stat? {
+        guard let match = statPattern.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)) else { return nil }
+        return Stat(label: String(part[Range(match.range(at: 1), in: part)!]), value: String(part[Range(match.range(at: 2), in: part)!]))
     }
 
     /// A line that ends like a sentence, or runs long with no separator, is story text rather than titles.
@@ -55,7 +107,9 @@ public struct SeriesDescription: Equatable, Sendable {
     }
 
     private static func split(_ line: String) -> [String] {
-        separators.reduce([line]) { parts, separator in parts.flatMap { $0.components(separatedBy: separator) } }
+        // A bullet line is one title, whatever punctuation it holds.
+        if let title = unbulleted(line) { return [title] }
+        return separators.reduce([line]) { parts, separator in parts.flatMap { $0.components(separatedBy: separator) } }
     }
 }
 

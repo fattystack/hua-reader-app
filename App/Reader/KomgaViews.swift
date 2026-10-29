@@ -441,7 +441,7 @@ private struct KomgaBooksView: View {
         let parsed = self.parsed ?? Self.parse(series)
         return SeriesAboutInfo(
             title: series.title, author: series.authorText, status: series.statusText, sourceName: route.server.title,
-            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)))
     }
 
