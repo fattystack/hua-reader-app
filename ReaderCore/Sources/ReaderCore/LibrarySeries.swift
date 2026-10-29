@@ -103,12 +103,9 @@ public struct LibraryFilters: Equatable, Sendable {
             + (started == .any ? 0 : 1)
     }
 
-    /// Names in sheet order: status, then the tri-state rows, then sources.
+    /// Names in sheet order: the tri-state rows, then status, then sources.
     public var summaryParts: [String] {
         var parts: [String] = []
-        for status in SeriesStatus.allCases where statuses.contains(status) {
-            parts.append(status.label)
-        }
         switch unread {
         case .include: parts.append("Unread")
         case .exclude: parts.append("No unread")
@@ -123,6 +120,9 @@ public struct LibraryFilters: Equatable, Sendable {
         case .include: parts.append("Started")
         case .exclude: parts.append("Not started")
         case .any: break
+        }
+        for status in SeriesStatus.allCases where statuses.contains(status) {
+            parts.append(status.label)
         }
         for source in LibrarySourceKind.allCases where sources.contains(source) {
             parts.append(source.label)

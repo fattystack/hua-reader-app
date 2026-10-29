@@ -169,11 +169,11 @@ import Testing
         #expect(line == "1 filter · Unread")
         var several = LibraryFilters(unread: .include, statuses: [.reading], sources: [.komga, .external])
         #expect(several.activeCount == 4)
-        #expect(several.summaryLine == "4 filters · Reading, Unread, Komga, External")
+        #expect(several.summaryLine == "4 filters · Unread, Reading, Komga, External")
         several.unread = .exclude
         several.downloaded = .exclude
         several.started = .include
-        #expect(several.summaryParts == ["Reading", "No unread", "Not downloaded", "Started", "Komga", "External"])
+        #expect(several.summaryParts == ["No unread", "Not downloaded", "Started", "Reading", "Komga", "External"])
     }
 
     @Test func sortDirectionsAndReverseKeepAStableTieBreak() {
