@@ -112,5 +112,10 @@ final class KomgaTests: ReaderUITestCase {
         jump("Previous chapter")
         // Before the fix this reopened on page 1, and the next swipe PATCHed that page over the server's.
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 10))
+
+        // Leaving page 2 for another chapter saved it: the list reloads on Close and reads it back.
+        if !app.buttons["Close"].exists { revealReaderChrome() }
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Fixture Volume 1, Page 2 of 3"].waitForExistence(timeout: 10))
     }
 }
