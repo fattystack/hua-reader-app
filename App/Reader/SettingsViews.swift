@@ -153,49 +153,35 @@ struct BackupRestoreView: View {
     }
 }
 
-/// App-wide reader defaults. The open comic or series keeps its own values from the reader sheet.
+/// More > Reader: the reader defaults, plus the switches that only live here.
 struct ReaderDefaultsView: View {
-    private static let automatic = "auto"
-
-    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = Self.automatic
-    @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
-    @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
-    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
-    @AppStorage(NightLight.enabledKey) private var nightLight = false
-    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
 
     var body: some View {
-        ReaderSettingsControls(
-            mode: Binding(
-                get: { ReadingMode(rawValue: defaultModeRaw) },
-                set: { defaultModeRaw = $0?.rawValue ?? Self.automatic }
-            ),
-            showsAutomatic: true,
-            modeFooter: "Automatic follows the pages: right to left, or strip when most pages are tall. A choice in the reader is kept for that comic or series. Strip is the webtoon layout.",
-            backgroundRaw: $backgroundRaw,
-            keepAwake: $keepAwake,
-            spreads: $spreads,
-            brightness: $brightness,
-            nightLight: $nightLight,
-            warmth: $warmth,
-            sectionFooter: "Defaults. The reader settings change the comic or series you have open.",
-            hapticsEnabled: $hapticsEnabled,
-            chapterAlerts: Binding(
-                get: { chapterAlerts },
-                set: { on in
-                    guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
-                    guard pro.isPro else { showPaywall = true; return }
-                    Task { chapterAlerts = await ChapterAlerts.enable() }
+        ReaderSettingsPage {
+            Section {
+                HStack {
+                    Image(systemName: "sun.min").accessibilityHidden(true)
+                    Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+                    Image(systemName: "sun.max").accessibilityHidden(true)
                 }
-            )
-        )
-        .navigationTitle("Reader")
-        .navigationBarTitleDisplayMode(.inline)
+                Toggle("Page-turn haptics", isOn: $hapticsEnabled)
+                Toggle("New-chapter alerts (Pro)", isOn: Binding(
+                    get: { chapterAlerts },
+                    set: { on in
+                        guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
+                        guard pro.isPro else { showPaywall = true; return }
+                        Task { chapterAlerts = await ChapterAlerts.enable() }
+                    }
+                ))
+            } footer: {
+                Text("The brightness slider in the reader is kept for each comic or series.")
+            }
+        }
         .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }

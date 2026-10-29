@@ -6,6 +6,14 @@ import UIKit
 /// the right moves forward, the same way a printed manga turns.
 /// `perSlot` is 2 for iPad landscape spreads: each slot shows two pages side by side.
 struct PagedReader: UIViewRepresentable {
+    /// How each page sits in its slot. Changing it rebuilds the slots.
+    struct Fit: Equatable {
+        var scale = ReaderScale.fitScreen
+        /// Empty space on each side, as a fraction of the slot width.
+        var padding: CGFloat = 0
+        var crop = false
+    }
+
     let urls: [URL]
     let rtl: Bool
     let perSlot: Int
@@ -14,6 +22,10 @@ struct PagedReader: UIViewRepresentable {
     /// Multiply opacity of the amber wash. Zero hides it. The wash is fitted to each page image, not the letterbox.
     var nightLightOpacity: Double = 0
     var nightLightMultiplies: Bool = true
+    @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
+    @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
+    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
+    @AppStorage(ReaderTapLayout.key) private var tapLayoutRaw = ReaderTapLayout.sides.rawValue
     @Binding var page: Int
     var onCenterTap: () -> Void
     /// A leading slot that offers the previous chapter. Off unless the caller has one.
@@ -49,7 +61,9 @@ struct PagedReader: UIViewRepresentable {
         context.coordinator.parent = self
         view.maxPixel = maxPixel
         view.backgroundColor = background
-        view.setPages(urls, rtl: rtl, perSlot: perSlot, background: background)
+        view.tapLayout = ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides
+        let fit = Fit(scale: ReaderScale(rawValue: scaleRaw) ?? .fitScreen, padding: CGFloat(sidePadding) / 100, crop: cropBorders)
+        view.setPages(urls, rtl: rtl, perSlot: perSlot, fit: fit, background: background)
         view.applyNightLight(opacity: CGFloat(nightLightOpacity), multiplies: nightLightMultiplies)
         view.setEdges(leading: showsPrevious, trailing: showsNext)
         view.setTransition(transition)
@@ -88,10 +102,12 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onEdge: (@MainActor (ChapterEdge?) -> Void)?
     var onCommit: (@MainActor (ChapterEdge) -> Void)?
     var maxPixel: CGFloat = 4096
+    var tapLayout = ReaderTapLayout.sides
     private(set) var currentSlot = 0
     private(set) var currentContent = 0
     private var rtl = false
     private var perSlot = 1
+    private var fit = PagedReader.Fit()
     private var leading = false
     private var trailing = false
     private var pageURLs: [URL] = []
@@ -127,7 +143,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         addSubview(trailingSlot)
 
         // Tap zones and double-tap zoom live here, on the pager, so one recognizer sees every touch.
-        // The thirds themselves are unchanged: left goes back, the center toggles chrome, right goes forward.
+        // Which zone does what comes from ReaderTapZones and the reader's tap layout.
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
         let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
@@ -154,17 +170,18 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         return nil
     }
 
-    func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, background: UIColor) {
-        let changed = urls != pageURLs || rtl != self.rtl || perSlot != self.perSlot
+    func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, fit: PagedReader.Fit, background: UIColor) {
+        let changed = urls != pageURLs || rtl != self.rtl || perSlot != self.perSlot || fit != self.fit
         slotViews.forEach { $0.backgroundColor = background }
         guard changed else { return }
         let page = currentSlot * self.perSlot
         self.rtl = rtl
         self.perSlot = perSlot
+        self.fit = fit
         pageURLs = urls
         slotViews.forEach { $0.removeFromSuperview() }
         slotViews = stride(from: 0, to: urls.count, by: perSlot).map { start in
-            let slot = ZoomingPageView(urls: Array(urls[start..<min(start + perSlot, urls.count)]), rtl: rtl)
+            let slot = ZoomingPageView(urls: Array(urls[start..<min(start + perSlot, urls.count)]), rtl: rtl, fit: fit)
             slot.backgroundColor = background
             slot.onZoomed = { @MainActor [weak self] _ in
                 guard let self else { return }
@@ -335,11 +352,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         let width = bounds.width
         guard width > 1 else { return }
         // Position relative to the visible screen, not the scrolled content.
-        let x = gesture.location(in: self).x - contentOffset.x
+        let location = gesture.location(in: self)
         let mode: ReadingMode = rtl ? .rtl : .ltr
+        // shortcut: in Fit width a tap turns the page even when a tall page has more below; scroll first if readers ask.
         let action = ReaderTapZones.action(
-            xFraction: x / width,
+            xFraction: (location.x - contentOffset.x) / width,
+            yFraction: location.y / max(1, bounds.height),
             mode: mode,
+            layout: tapLayout,
             zoomed: slotViews.contains(where: \.isZoomed)
         )
         if let delta = ReaderTapZones.visualStep(for: action, mode: mode) {
@@ -399,6 +419,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     let urls: [URL]
     var onZoomed: (@MainActor (Bool) -> Void)?
     private let rtl: Bool
+    private let fit: PagedReader.Fit
     private let content = UIView()
     private let imageViews: [UIImageView]
     private var loading: Set<Int> = []
@@ -406,12 +427,15 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     private var maxPixel: CGFloat = 0
     /// Showing (or decoding) the zoom-sized images.
     private var sharp = false
+    /// Fit width made the page taller than the slot, so it scrolls at 1x.
+    private var tall = false
 
     var isZoomed: Bool { zoomScale > 1.01 }
 
-    init(urls: [URL], rtl: Bool) {
+    init(urls: [URL], rtl: Bool, fit: PagedReader.Fit = PagedReader.Fit()) {
         self.urls = urls
         self.rtl = rtl
+        self.fit = fit
         imageViews = urls.map { _ in FitImageView(frame: .zero) }
         super.init(frame: .zero)
         minimumZoomScale = 1
@@ -437,12 +461,23 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard zoomScale <= 1.01 else { return }
-        content.frame = bounds
-        contentSize = bounds.size
-        let cell = bounds.width / CGFloat(max(1, imageViews.count))
-        for (position, view) in content.subviews.enumerated() {
-            view.frame = CGRect(x: cell * CGFloat(position), y: 0, width: cell, height: bounds.height)
+        let inset = bounds.width * fit.padding
+        let cell = (bounds.width - inset * 2) / CGFloat(max(1, imageViews.count))
+        // Fit width: each page as wide as its cell, so a tall page runs past the slot and scrolls.
+        let heights = content.subviews.map { view -> CGFloat in
+            guard fit.scale == .fitWidth, let size = (view as? UIImageView)?.image?.size, size.width > 0 else { return bounds.height }
+            return cell * size.height / size.width
         }
+        let height = max(bounds.height, heights.max() ?? 0)
+        content.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+        contentSize = content.frame.size
+        for (position, view) in content.subviews.enumerated() {
+            let pageHeight = heights[position]
+            view.frame = CGRect(x: inset + cell * CGFloat(position), y: (height - pageHeight) / 2, width: cell, height: pageHeight)
+        }
+        tall = height > bounds.height + 0.5
+        isScrollEnabled = tall
+        panGestureRecognizer.isEnabled = tall
     }
 
     func applyNightLight(opacity: CGFloat, multiplies: Bool) {
@@ -455,8 +490,8 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         let zoomed = isZoomed
-        isScrollEnabled = zoomed
-        panGestureRecognizer.isEnabled = zoomed
+        isScrollEnabled = zoomed || tall
+        panGestureRecognizer.isEnabled = zoomed || tall
         if zoomed { loadSharp() } else { dropSharp() }
         onZoomed?(zoomed)
     }
@@ -464,22 +499,27 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     func loadIfNeeded(maxPixel: CGFloat) {
         self.maxPixel = maxPixel
         for (index, url) in urls.enumerated() where imageViews[index].image == nil && !loading.contains(index) {
-            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel) {
+            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel, crop: fit.crop) {
                 imageViews[index].image = cached
+                setNeedsLayout()
                 continue
             }
             loading.insert(index)
             let token = generation
+            let crop = fit.crop
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, maxPixel: maxPixel)
+                    PageDecoder.load(url: url, maxPixel: maxPixel, crop: crop)
                 }.value
                 guard token == generation else { return }
                 loading.remove(index)
                 guard let image = loaded?.image else { return }
-                PageImageCache.shared.store(image, for: url, maxPixel: maxPixel)
+                PageImageCache.shared.store(image, for: url, maxPixel: maxPixel, crop: crop)
                 // A zoom decode that landed first is sharper; keep it.
-                if imageViews[index].image == nil { imageViews[index].image = image }
+                if imageViews[index].image == nil {
+                    imageViews[index].image = image
+                    setNeedsLayout()
+                }
             }
         }
     }
@@ -490,10 +530,11 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         guard !sharp, pixel > maxPixel else { return }
         sharp = true
         let token = generation
+        let crop = fit.crop
         for (index, url) in urls.enumerated() {
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, maxPixel: pixel)
+                    PageDecoder.load(url: url, maxPixel: pixel, crop: crop)
                 }.value
                 guard token == generation, sharp, let image = loaded?.image else { return }
                 imageViews[index].image = image
@@ -506,7 +547,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         guard sharp else { return }
         sharp = false
         for (index, url) in urls.enumerated() {
-            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel) {
+            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel, crop: fit.crop) {
                 imageViews[index].image = cached
             }
         }
@@ -524,8 +565,9 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         if zoomScale > 1.01 {
             setZoomScale(1, animated: false)
         }
-        isScrollEnabled = false
-        panGestureRecognizer.isEnabled = false
+        contentOffset = .zero
+        isScrollEnabled = tall
+        panGestureRecognizer.isEnabled = tall
     }
 
     func toggleZoom(at point: CGPoint) {

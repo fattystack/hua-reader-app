@@ -6,12 +6,16 @@ import UIKit
 struct ReaderTapZoneHint: View {
     let mode: ReadingMode
     let onDismiss: () -> Void
+    @AppStorage(ReaderTapLayout.key) private var layoutRaw = ReaderTapLayout.sides.rawValue
+
+    private var layout: ReaderTapLayout { ReaderTapLayout(rawValue: layoutRaw) ?? .sides }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                ForEach(Array(ReaderTapZones.zones(for: mode).enumerated()), id: \.offset) { _, zone in
+                ForEach(Array(ReaderTapZones.zones(for: mode, layout: layout).enumerated()), id: \.offset) { _, zone in
                     let width = geo.size.width * (zone.maxX - zone.minX)
+                    let height = geo.size.height * (zone.maxY - zone.minY)
                     zoneColor(zone.action)
                         .overlay {
                             Text(zone.label)
@@ -22,10 +26,10 @@ struct ReaderTapZoneHint: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
                         }
-                        .frame(width: width, height: geo.size.height)
+                        .frame(width: width, height: height)
                         .position(
                             x: geo.size.width * (zone.minX + zone.maxX) / 2,
-                            y: geo.size.height / 2
+                            y: geo.size.height * (zone.minY + zone.maxY) / 2
                         )
                 }
                 VStack {
@@ -47,7 +51,7 @@ struct ReaderTapZoneHint: View {
         .onTapGesture(perform: onDismiss)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("reader-tap-hint")
-        .accessibilityLabel(ReaderTapZones.hintSummary(mode: mode))
+        .accessibilityLabel(ReaderTapZones.hintSummary(mode: mode, layout: layout))
         .accessibilityHint("Closes the hint")
         .accessibilityAddTraits([.isButton, .isModal])
     }
@@ -67,6 +71,7 @@ struct ReaderTapZoneHint: View {
 struct VerticalPageTapCatcher: UIViewRepresentable {
     var nudgeToken: Int
     var nudgeForward: Bool
+    var layout = ReaderTapLayout.sides
     var onMenu: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -86,6 +91,7 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
     func updateUIView(_ uiView: AnchorView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onMenu = onMenu
+        coordinator.layout = layout
         coordinator.nudgeToken = nudgeToken
         coordinator.nudgeForward = nudgeForward
         coordinator.attach(from: uiView)
@@ -94,6 +100,7 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onMenu: () -> Void = {}
+        var layout = ReaderTapLayout.sides
         var nudgeToken = 0
         var nudgeForward = true
         private weak var scrollView: UIScrollView?
@@ -140,8 +147,14 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
             guard gesture.state == .ended, let scroll = gesture.view as? UIScrollView else { return }
             let width = scroll.bounds.width
             guard width > 1 else { return }
-            let x = gesture.location(in: scroll).x - scroll.contentOffset.x
-            switch ReaderTapZones.action(xFraction: x / width, mode: .vertical) {
+            // Position on the visible screen, not in the scrolled strip.
+            let location = gesture.location(in: scroll)
+            switch ReaderTapZones.action(
+                xFraction: (location.x - scroll.contentOffset.x) / width,
+                yFraction: (location.y - scroll.contentOffset.y) / max(1, scroll.bounds.height),
+                mode: .vertical,
+                layout: layout
+            ) {
             case .menu:
                 onMenu()
             case .next:

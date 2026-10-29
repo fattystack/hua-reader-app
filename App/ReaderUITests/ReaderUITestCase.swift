@@ -79,17 +79,22 @@ class ReaderUITestCase: XCTestCase {
         named.tap()
     }
 
-    /// Done closes the full reader settings page. The quick sheet dismisses by dragging it down.
+    /// The reader settings sheet has no Done button. It closes by dragging down, from the quick sheet or
+    /// from the navigation bar of the All reader settings page.
     func dismissReaderSheet() {
-        let done = app.buttons["Done"]
-        if done.waitForExistence(timeout: 1), done.isHittable {
-            done.tap()
-            return
+        let page = app.navigationBars["Reader"]
+        let fromPage = page.waitForExistence(timeout: 1)
+        if fromPage {
+            // A quick swipe on the expanded page sometimes doesn't count as a dismiss; a full drag does.
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            _ = page.waitForNonExistence(timeout: 3)
         }
+        // Classic drops the full page back to the quick sheet, so it takes a second swipe.
         let sheet = app.descendants(matching: .any)["reader-quick-sheet"].firstMatch
-        if sheet.exists {
+        if sheet.waitForExistence(timeout: 1) {
             sheet.swipeDown()
-        } else {
+        } else if !fromPage {
             app.swipeDown()
         }
     }

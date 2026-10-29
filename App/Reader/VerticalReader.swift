@@ -11,6 +11,9 @@ struct VerticalReader: View {
     /// Resolved night light for this comic or series. The wash sits on the page image.
     var nightLight = false
     var warmth = NightLight.defaultWarmth
+    /// Percent of the screen width left empty on each side of the strip.
+    @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
+    @AppStorage(ReaderTapLayout.key) private var tapLayoutRaw = ReaderTapLayout.sides.rawValue
     @Environment(\.displayScale) private var displayScale
     var onCenterTap: () -> Void
     /// The finished/next cards and pull ring. Nil leaves the strip as it was.
@@ -54,13 +57,14 @@ struct VerticalReader: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.offset) { index, stored in
-                            let height = displayHeight(stored, width: geo.size.width)
+                            let width = geo.size.width * (1 - CGFloat(sidePadding) / 50)
+                            let height = displayHeight(stored, width: width)
                             FileImage(
                                 url: urls[index],
-                                maxPixel: min(8192, max(geo.size.width, height) * displayScale),
+                                maxPixel: min(8192, max(width, height) * displayScale),
                                 contentMode: .fit
                             )
-                                .frame(width: geo.size.width, height: height)
+                                .frame(width: width, height: height)
                                 .overlay { NightLightOverlay(enabled: nightLight, warmth: warmth) }
                                 .background(alignmentReader(index: index))
                                 .overlay(alignment: .top) { marker(index: index) }
@@ -79,7 +83,9 @@ struct VerticalReader: View {
                         }
                     }
                     .background(alignment: .topLeading) {
-                        VerticalPageTapCatcher(nudgeToken: nudgeToken, nudgeForward: nudgeForward, onMenu: onCenterTap)
+                        VerticalPageTapCatcher(
+                            nudgeToken: nudgeToken, nudgeForward: nudgeForward, layout: ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides, onMenu: onCenterTap
+                        )
                             .frame(width: 1, height: 1)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)

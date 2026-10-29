@@ -508,6 +508,7 @@ struct RemoteReaderView: View {
     @State private var chapterPresented = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
@@ -670,13 +671,8 @@ struct RemoteReaderView: View {
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
-                modeScope: modeKey == nil ? nil : "this series",
-                backgroundRaw: readerOverrideBinding($settings, scope: modeKey, keyPath: \.background, fallback: backgroundRaw),
                 brightness: readerOverrideBinding($settings, scope: modeKey, keyPath: \.brightness, fallback: brightness),
-                keepAwake: readerOverrideBinding($settings, scope: modeKey, keyPath: \.keepAwake, fallback: keepAwake),
-                spreads: readerOverrideBinding($settings, scope: modeKey, keyPath: \.spreads, fallback: spreads),
-                nightLight: readerOverrideBinding($settings, scope: modeKey, keyPath: \.nightLight, fallback: nightLight),
-                warmth: readerOverrideBinding($settings, scope: modeKey, keyPath: \.warmth, fallback: warmth),
+                appScheme: colorScheme,
                 onPreviousChapter: { if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) } },
                 onNextChapter: { if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) } },
                 previousChapterEnabled: previousChapter != nil,
@@ -712,8 +708,9 @@ struct RemoteReaderView: View {
         }
     }
 
+    /// Only brightness is kept for each series. The rest follows More > Reader, which "All reader settings" edits too.
     private var display: ReaderDisplaySettings {
-        settings.display(
+        ReaderSessionSettings(brightness: settings.brightness).display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth
         )
@@ -801,7 +798,9 @@ struct RemoteReaderView: View {
                 next: nextChapter.map { link in { openNeighbor(link.id, motion: .forward) } }
             ))
             Spacer()
-            ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo)
+            if !showDisplay {
+                ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

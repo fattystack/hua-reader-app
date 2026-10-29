@@ -22,6 +22,7 @@ struct ReaderView: View {
     @Bindable var comic: ComicRecord
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(Trackers.self) private var tracking
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -53,6 +54,7 @@ struct ReaderView: View {
     @Query private var library: [ComicRecord]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
+    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
 
     init(comic: ComicRecord) {
         _comic = Bindable(wrappedValue: comic)
@@ -135,13 +137,8 @@ struct ReaderView: View {
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
                 mode: Binding(get: { current.mode }, set: { current.mode = $0; try? modelContext.save() }),
-                modeScope: "this comic",
-                backgroundRaw: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.background, fallback: backgroundRaw),
                 brightness: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.brightness, fallback: brightness),
-                keepAwake: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.keepAwake, fallback: keepAwake),
-                spreads: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.spreads, fallback: spreads),
-                nightLight: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.nightLight, fallback: nightLight),
-                warmth: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.warmth, fallback: warmth),
+                appScheme: colorScheme,
                 bookmarks: current.bookmarks,
                 jump: { goTo($0); showDisplay = false },
                 pageBookmarked: current.bookmarks.contains(page),
@@ -180,8 +177,9 @@ struct ReaderView: View {
         }
     }
 
+    /// Only brightness is kept for each comic. The rest follows More > Reader, which "All reader settings" edits too.
     private var display: ReaderDisplaySettings {
-        settings.display(
+        ReaderSessionSettings(brightness: settings.brightness).display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth
         )
@@ -233,7 +231,9 @@ struct ReaderView: View {
                 next: nextChapter.map { link in { openChapter(link.id, motion: .forward) } }
             ))
             Spacer()
-            ReaderBottomBar(page: page, count: pages.count, rtl: current.mode == .rtl, goTo: goTo)
+            if !showDisplay {
+                ReaderBottomBar(page: page, count: pages.count, rtl: current.mode == .rtl, goTo: goTo)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -429,7 +429,7 @@ struct ReaderView: View {
         guard preloadPixel > 0, current.mode != .vertical else { return }
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
         let urls = neighbors.compactMap { LibraryFiles.pageURL(id: current.id, file: pages[$0].file) }
-        PageImageCache.shared.preload(urls, maxPixel: preloadPixel)
+        PageImageCache.shared.preload(urls, maxPixel: preloadPixel, crop: cropBorders)
     }
 }
 

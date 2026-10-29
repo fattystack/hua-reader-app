@@ -9,7 +9,7 @@ struct LoadedImage: @unchecked Sendable {
 }
 
 enum PageDecoder {
-    nonisolated static func load(url: URL, maxPixel: CGFloat) -> LoadedImage? {
+    nonisolated static func load(url: URL, maxPixel: CGFloat, crop: Bool = false) -> LoadedImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
         let options: [CFString: Any] = [
@@ -19,7 +19,31 @@ enum PageDecoder {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return LoadedImage(image: UIImage(cgImage: image))
+        return LoadedImage(image: UIImage(cgImage: crop ? trimmed(image) : image))
+    }
+
+    /// Cuts plain scan margins. The margins are found on a small grayscale copy so the scan stays cheap.
+    private nonisolated static func trimmed(_ image: CGImage) -> CGImage {
+        let scale = min(1, 256 / CGFloat(max(image.width, image.height)))
+        let width = max(1, Int(CGFloat(image.width) * scale))
+        let height = max(1, Int(CGFloat(image.height) * scale))
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn, let insets = PageBorders.insets(luminance: pixels, width: width, height: height) else { return image }
+        let sx = CGFloat(image.width) / CGFloat(width)
+        let sy = CGFloat(image.height) / CGFloat(height)
+        // Rounded inward, so the cut never reaches into the art.
+        let left = floor(CGFloat(insets.left) * sx), top = floor(CGFloat(insets.top) * sy)
+        let right = floor(CGFloat(insets.right) * sx), bottom = floor(CGFloat(insets.bottom) * sy)
+        let rect = CGRect(x: left, y: top, width: CGFloat(image.width) - left - right, height: CGFloat(image.height) - top - bottom)
+        return image.cropping(to: rect) ?? image
     }
 
     nonisolated static func pixelSize(at url: URL) -> PixelSize? {
@@ -68,13 +92,13 @@ final class PageImageCache: @unchecked Sendable {
         images.totalCostLimit = 150_000_000
     }
 
-    func image(for url: URL, maxPixel: CGFloat) -> UIImage? {
-        images.object(forKey: key(url, maxPixel))
+    func image(for url: URL, maxPixel: CGFloat, crop: Bool = false) -> UIImage? {
+        images.object(forKey: key(url, maxPixel, crop))
     }
 
-    func store(_ image: UIImage, for url: URL, maxPixel: CGFloat) {
+    func store(_ image: UIImage, for url: URL, maxPixel: CGFloat, crop: Bool = false) {
         let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
-        images.setObject(image, forKey: key(url, maxPixel), cost: cost)
+        images.setObject(image, forKey: key(url, maxPixel, crop), cost: cost)
     }
 
     func removeAll() {
@@ -82,18 +106,18 @@ final class PageImageCache: @unchecked Sendable {
     }
 
     /// Decodes off the main thread; ImageIO downsamples to `maxPixel`.
-    func preload(_ urls: [URL], maxPixel: CGFloat) {
-        let missing = urls.filter { image(for: $0, maxPixel: maxPixel) == nil }
+    func preload(_ urls: [URL], maxPixel: CGFloat, crop: Bool = false) {
+        let missing = urls.filter { image(for: $0, maxPixel: maxPixel, crop: crop) == nil }
         guard !missing.isEmpty else { return }
         Task.detached(priority: .utility) {
             for url in missing {
-                guard let loaded = PageDecoder.load(url: url, maxPixel: maxPixel) else { continue }
-                PageImageCache.shared.store(loaded.image, for: url, maxPixel: maxPixel)
+                guard let loaded = PageDecoder.load(url: url, maxPixel: maxPixel, crop: crop) else { continue }
+                PageImageCache.shared.store(loaded.image, for: url, maxPixel: maxPixel, crop: crop)
             }
         }
     }
 
-    private func key(_ url: URL, _ maxPixel: CGFloat) -> NSString {
-        "\(url.path)|\(Int(maxPixel.rounded()))" as NSString
+    private func key(_ url: URL, _ maxPixel: CGFloat, _ crop: Bool) -> NSString {
+        "\(url.path)|\(Int(maxPixel.rounded()))\(crop ? "|crop" : "")" as NSString
     }
 }
