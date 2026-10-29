@@ -56,7 +56,7 @@ final class SmokeTests: ReaderUITestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         snap("06-reader-webtoon")
 
-        // Tapping a webtoon page shows the reader controls. Reading mode lives in the settings sheet.
+        // A center tap is the menu zone and shows the reader controls. Reading mode lives in the settings sheet.
         first.tap()
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))

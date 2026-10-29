@@ -28,6 +28,10 @@ enum UITestSeed {
     @MainActor
     static func applyIfRequested(to container: ModelContainer) {
         let arguments = ProcessInfo.processInfo.arguments
+        // UI tests know the zones. A real launch still shows the hint the first time.
+        if arguments.contains(where: { $0.hasPrefix("-UITest") }) {
+            UserDefaults.standard.set(true, forKey: ReaderTapHint.seenKey)
+        }
         let history = arguments.contains("-UITestSeedHistory")
         let large = arguments.contains("-UITestSeedLarge")
         let seed = history || arguments.contains("-UITestSeedLibrary")

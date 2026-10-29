@@ -524,8 +524,8 @@ private struct ChapterRow: View {
 }
 
 /// Streams the pages of a server book or source chapter into the caches folder, opens at `start` and reports page turns through `save`.
-/// Reads like the library reader: a tap in the middle shows the controls, the reading mode (comics, manga or webtoon) is
-/// remembered per series under `modeKey`, and the display settings are the shared ones.
+/// Reads like the library reader: the same tap zones turn the page or open the menu, the bars start hidden, the reading
+/// mode (comics, manga or webtoon) is remembered per series under `modeKey`, and the display settings are the shared ones.
 struct RemoteReaderView: View {
     /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
     let cache: String?
@@ -551,13 +551,14 @@ struct RemoteReaderView: View {
     @AppStorage("readerBrightness") private var brightness = 1.0
     @AppStorage("readerKeepAwake") private var keepAwake = true
     @AppStorage("readerSpreads") private var spreads = true
+    @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
     @State private var urls: [URL] = []
     /// Pages that are in the cache, and the sizes of those whose header was readable.
     @State private var have: Set<Int> = []
     @State private var sizes: [Int: PixelSize] = [:]
     @State private var mode = ReadingMode.ltr
-    /// Starts shown: the close button is the only way out of the cover.
-    @State private var chrome = true
+    /// Hidden when the chapter opens. A center tap shows the bars. The loading cover keeps its own close button.
+    @State private var chrome = false
     @State private var showDisplay = false
     @State private var seekToken = 0
     @State private var page = 0
@@ -618,6 +619,10 @@ struct RemoteReaderView: View {
                     } else {
                         ReaderPagePill(page: page, count: count)
                     }
+                    if !tapHintSeen {
+                        ReaderTapZoneHint(mode: mode) { tapHintSeen = true }
+                            .transition(.opacity)
+                    }
                 }
                 if let downloadError {
                     VStack(spacing: 8) {
@@ -635,6 +640,7 @@ struct RemoteReaderView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: chrome)
+            .animation(.easeInOut(duration: 0.2), value: tapHintSeen)
         }
         .statusBarHidden(!chrome)
         .task { await open() }

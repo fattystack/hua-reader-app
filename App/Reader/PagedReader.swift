@@ -188,12 +188,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         guard width > 1 else { return }
         // Position relative to the visible screen, not the scrolled content.
         let x = gesture.location(in: self).x - contentOffset.x
-        if slotViews.contains(where: \.isZoomed) {
-            onCenterTap?()
-        } else if x < width / 3 {
-            step(visualDelta: -1)
-        } else if x > width * 2 / 3 {
-            step(visualDelta: 1)
+        let mode: ReadingMode = rtl ? .rtl : .ltr
+        let action = ReaderTapZones.action(
+            xFraction: x / width,
+            mode: mode,
+            zoomed: slotViews.contains(where: \.isZoomed)
+        )
+        if let delta = ReaderTapZones.visualStep(for: action, mode: mode) {
+            step(visualDelta: delta)
         } else {
             onCenterTap?()
         }

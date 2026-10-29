@@ -26,6 +26,7 @@ final class KomgaTests: ReaderUITestCase {
         // Server progress opens the reader on the saved page.
         book("Fixture Volume 2, Page 2 of 3").tap()
         XCTAssertTrue(page(2, of: 3).waitForExistence(timeout: 15))
+        revealReaderChrome()
         app.buttons["Close"].tap()
 
         // Turning a page is PATCHed to the server; the list reads it back.
@@ -35,6 +36,7 @@ final class KomgaTests: ReaderUITestCase {
         snap("32-komga-reader")
         one.swipeLeft()
         XCTAssertTrue(page(2, of: 3).waitForExistence(timeout: 5))
+        revealReaderChrome()
         app.buttons["Close"].tap()
         XCTAssertTrue(book("Fixture Volume 1, Page 2 of 3").waitForExistence(timeout: 10))
     }
@@ -55,6 +57,7 @@ final class KomgaTests: ReaderUITestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         read.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        revealReaderChrome()
         app.buttons["Close"].tap()
         // A stray PATCH would have stored {page: 1, completed: false} and the row would read "Page 1 of 3".
         XCTAssertTrue(read.waitForExistence(timeout: 10))

@@ -39,6 +39,7 @@ struct ReaderView: View {
     @State private var preloadPixel: CGFloat = 0
     @State private var ready = false
     @AppStorage("readerSpreads") private var spreads = true
+    @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
 
     var body: some View {
         GeometryReader { geo in
@@ -67,9 +68,14 @@ struct ReaderView: View {
                     } else {
                         pagePill
                     }
+                    if !tapHintSeen {
+                        ReaderTapZoneHint(mode: comic.mode) { tapHintSeen = true }
+                            .transition(.opacity)
+                    }
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: chrome)
+            .animation(.easeInOut(duration: 0.2), value: tapHintSeen)
         }
         .statusBarHidden(!chrome)
         .task { load() }

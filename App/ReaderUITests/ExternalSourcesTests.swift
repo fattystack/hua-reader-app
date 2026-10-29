@@ -165,6 +165,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         chapter.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
         snap("101-external-reader")
+        revealReaderChrome()
         app.buttons["Close"].tap()
 
         // The reading mode is picked in the reader and remembered for the series.
@@ -172,7 +173,9 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let first = page(1, of: 3)
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         let settings = app.buttons["Reader settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5), "controls show when the reader opens")
+        XCTAssertFalse(settings.exists, "controls start hidden")
+        revealReaderChrome()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
         let webtoon = app.buttons["Vertical, Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
@@ -187,6 +190,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Close"].tap()
         chapter.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
+        revealReaderChrome()
         XCTAssertTrue(app.buttons["Reader settings"].waitForExistence(timeout: 5))
         app.buttons["Reader settings"].tap()
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
