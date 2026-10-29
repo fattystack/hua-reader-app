@@ -12,6 +12,8 @@ enum ChapterMotion: Equatable {
 /// What the transition card needs to draw one neighboring chapter.
 struct ChapterNeighborInfo: Equatable {
     var title: String
+    /// "Riptide" from "Ch. 13 · Riptide". Nil when the title has no separate name.
+    var name: String?
     var pageCount: Int
     var dateText: String?
     var downloaded: Bool
@@ -25,6 +27,8 @@ struct ChapterTransitionModel: Equatable {
     var previous: ChapterNeighborInfo?
     /// "Ch 13" for the pull ring. Empty when there is no next chapter.
     var pull: String = ""
+    /// "Ch. 13" for the vertical hint. Empty when there is no next chapter.
+    var nextLabel: String = ""
 
     static let empty = ChapterTransitionModel()
 }
@@ -94,7 +98,8 @@ enum ChapterCatalog {
             tracked: tracked && Privacy.recordsProgress,
             next: next.map(info),
             previous: previous.map(info),
-            pull: next.map { ChapterNavigation.pullLabel($0.title) } ?? ""
+            pull: next.map { ChapterNavigation.pullLabel($0.title) } ?? "",
+            nextLabel: next.map { ChapterNavigation.barLabel($0.title) } ?? ""
         )
     }
 
@@ -119,6 +124,7 @@ enum ChapterCatalog {
     static func info(_ link: ReaderChapterLink) -> ChapterNeighborInfo {
         ChapterNeighborInfo(
             title: ChapterNavigation.displayTitle(link.title),
+            name: ChapterNavigation.chapterName(link.title),
             pageCount: link.pageCount,
             dateText: link.dateText,
             downloaded: link.downloaded,
@@ -183,15 +189,26 @@ private enum ChapterPalette {
     static let ring = Color(red: 0.490, green: 0.478, blue: 1)
 }
 
+/// Glass: r26 with a black 60% edge, the drop shadow and the two inner highlights. Classic: flat #161618 at 95%, r12.
 private struct ChapterCardSurface: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        if #available(iOS 26, *), ReaderGlass.isOn {
+            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+            content
+                .glassEffect(.regular, in: shape)
+                .overlay { shape.strokeBorder(.black.opacity(0.6), lineWidth: 1) }
+                .overlay {
+                    shape.inset(by: 1).strokeBorder(.white.opacity(0.07), lineWidth: 1)
+                }
+                .overlay {
+                    shape.inset(by: 1).strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center),
+                        lineWidth: 1
+                    )
+                }
+                .shadow(color: .black.opacity(0.4), radius: 14, y: 10)
         } else {
-            content.background(
-                Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            content.background(ReaderGlass.classicFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 }
@@ -231,6 +248,7 @@ struct ChapterTransitionCards: View {
             kicker("Finished")
             Text(model.finishedTitle)
                 .font(.system(size: 20, weight: .bold))
+                .tracking(-0.2)
                 .foregroundStyle(.white)
                 .padding(.top, 4)
             if model.tracked {
@@ -255,6 +273,7 @@ struct ChapterTransitionCards: View {
             kicker("Next")
             Text("No next chapter")
                 .font(.system(size: 20, weight: .bold))
+                .tracking(-0.2)
                 .foregroundStyle(.white)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,6 +289,7 @@ struct ChapterTransitionCards: View {
                 kicker(label)
                 Text(info.title)
                     .font(.system(size: titleSize, weight: .bold))
+                    .tracking(-0.2)
                     .foregroundStyle(.white)
                     .padding(.top, 4)
                 meta(info)
@@ -292,7 +312,7 @@ struct ChapterTransitionCards: View {
     @ViewBuilder
     private func meta(_ info: ChapterNeighborInfo) -> some View {
         let line = metaLine(info)
-        HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             if !line.isEmpty {
                 Text(line)
                     .font(.system(size: 13))
@@ -315,13 +335,10 @@ struct ChapterTransitionCards: View {
     fileprivate func downloadTag(_ downloaded: Bool) -> some View {
         Text(downloaded ? "Downloaded" : "Not downloaded · streams")
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(downloaded ? ChapterPalette.ok : ChapterPalette.warn)
+            .foregroundStyle(ChapterPalette.warn)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(
-                (downloaded ? ChapterPalette.ok : ChapterPalette.warn).opacity(0.18),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
+            .background(ChapterPalette.warn.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -331,9 +348,9 @@ private struct ChapterThumb: View {
 
     var body: some View {
         FileImage(url: url, maxPixel: 200, contentMode: .fill)
-            .frame(width: 56, height: 84)
+            .frame(width: 44, height: 62)
             .background(gradient)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -374,6 +391,8 @@ struct VerticalChapterEnd: View {
     var model: ChapterTransitionModel
     var progress: CGFloat
     var armed: Bool
+    /// Latched when the pull arms and cleared when the finger lifts, so the arrow stays big if the pull eases back.
+    var held: Bool
     var popToken: Int
     var reduceMotion: Bool
 
@@ -384,28 +403,40 @@ struct VerticalChapterEnd: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            ChapterTransitionCards(edge: .next, model: model, hint: nil)
-            if model.next != nil, canPull {
-                ring
-                pullLabel
-                if let next = model.next {
-                    Text(ringSubtitle(next))
-                        .font(.system(size: 13))
-                        .foregroundStyle(ChapterPalette.label2)
+        VStack(spacing: 28) {
+            ChapterTransitionCards(
+                edge: .next,
+                model: model,
+                hint: model.next != nil && canPull ? "Keep scrolling to start \(model.nextLabel)" : nil
+            )
+            if let next = model.next, canPull {
+                VStack(spacing: 12) {
+                    ring
+                    Text("End of \(model.finishedTitle)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
+                    VStack(spacing: 0) {
+                        pullLabel
+                        Text(ringSubtitle(next))
+                            .font(.system(size: 13))
+                            .foregroundStyle(ChapterPalette.label2)
+                            .multilineTextAlignment(.center)
+                    }
                 }
             }
         }
         .padding(.top, 28)
         .padding(.horizontal, 22)
+        // Clears the page pill and home indicator at rest, so the pull label is not under them.
+        .padding(.bottom, 96)
         .frame(maxWidth: .infinity, minHeight: 360, alignment: .top)
         .background(.black)
         .environment(\.colorScheme, .dark)
     }
 
     /// Two layers. The strokes pop once when the pull arms, then settle at 1. The arrow is separate:
-    /// at a full ring it scales to 1.3× and stays there until progress drops (chapter.html L371).
+    /// once armed it scales to 1.3× and stays there until the finger lifts or the pull is gone (chapter.html L371).
     private var ring: some View {
         ZStack {
             ringMark
@@ -416,10 +447,10 @@ struct VerticalChapterEnd: View {
                     SpringKeyframe(1.0, spring: .init(duration: 0.25, bounce: 0.3))
                 }
             Text("↓")
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(.white)
-                .scaleEffect(reduceMotion || progress < 1 ? 1 : 1.3)
-                .animation(nil, value: progress >= 1)
+                .scaleEffect(reduceMotion || !held ? 1 : 1.3)
+                .animation(nil, value: held)
         }
         .frame(width: 52, height: 52)
         .accessibilityHidden(true)
@@ -441,22 +472,18 @@ struct VerticalChapterEnd: View {
     private var pullLabel: some View {
         let name = model.pull.isEmpty ? "the next chapter" : model.pull
         return ZStack {
-            line("Pull for ", name).opacity(armed ? 0 : 1)
-            line("Release for ", name).opacity(armed ? 1 : 0)
+            Text("Pull for \(name)").opacity(armed ? 0 : 1)
+            Text("Release for \(name)").opacity(armed ? 1 : 0)
         }
-        .font(.system(size: 13))
-        .foregroundStyle(ChapterPalette.label2)
+        .font(.system(size: 13, weight: .bold))
+        .foregroundStyle(.white)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : nil, value: armed)
         .accessibilityLabel(armed ? "Release for \(name)" : "Pull for \(name)")
     }
 
-    private func line(_ prefix: String, _ name: String) -> Text {
-        Text(prefix).foregroundStyle(ChapterPalette.label2)
-            + Text(name).fontWeight(.bold).foregroundStyle(.white)
-    }
-
     private func ringSubtitle(_ info: ChapterNeighborInfo) -> String {
         var parts: [String] = []
+        if let name = info.name { parts.append(name) }
         if info.pageCount > 0 {
             parts.append("\(info.pageCount) \(info.pageCount == 1 ? "page" : "pages")")
         }
@@ -475,11 +502,11 @@ struct ChapterChevronButton: View {
         Button(action: action) {
             Image(systemName: forward ? "chevron.right" : "chevron.left")
                 .font(.body.weight(.semibold))
-                .frame(width: 36, height: 44)
+                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .chromeGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .topBarGlass(Circle())
         .opacity(enabled ? 1 : 0.3)
         .disabled(!enabled)
         .accessibilityLabel(forward ? "Next chapter" : "Previous chapter")

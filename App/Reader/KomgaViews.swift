@@ -780,7 +780,7 @@ struct RemoteReaderView: View {
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                ChromeIconButton(symbol: "xmark", label: "Close") { close() }
+                ChromeIconButton(symbol: "xmark", label: "Close", bar: true) { close() }
                 ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
                     if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) }
                 }
@@ -789,14 +789,14 @@ struct RemoteReaderView: View {
                     let subtitle = ChapterCatalog.subtitle(currentTitle: title, sequence: sequence, currentID: chapterID, edge: edge)
                         ?? heading.subtitle
                     VStack(spacing: 1) {
-                        Text(heading.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(heading.title).barTitleFont().lineLimit(1)
                         if let subtitle {
-                            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(subtitle).barSubtitleFont().lineLimit(1)
                         }
                     }
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .chromeGlass(Capsule())
+                    .topBarGlass(Capsule())
                     .accessibilityElement(children: .combine)
                 } else {
                     Spacer()
