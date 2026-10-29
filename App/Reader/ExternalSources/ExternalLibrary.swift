@@ -145,6 +145,23 @@ private struct ExternalLibraryDialogs: ViewModifier {
     }
 }
 
+/// The button style for a Browse cover that long-press adds: it shrinks to 0.97 while held, then springs back. Reduce Motion skips the scale.
+/// A style, not a gesture callback: a state change on the long-press gesture claims the touch and drops plain taps.
+struct CoverPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let animation: Animation = configuration.isPressed ? .easeOut(duration: 0.5) : .spring(duration: 0.3, bounce: 0.3)
+        return configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(animation, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == CoverPressStyle {
+    static var coverPress: CoverPressStyle { CoverPressStyle() }
+}
+
 private struct ExternalLibraryActions: ViewModifier {
     let controller: ExternalLibraryController
     let pkg: String
@@ -155,18 +172,12 @@ private struct ExternalLibraryActions: ViewModifier {
     @Environment(\.modelContext) private var context
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @State private var longPresses = 0
-    @GestureState private var pressing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var pressAnimation: Animation { pressing ? .easeOut(duration: 0.5) : .spring(duration: 0.3, bounce: 0.3) }
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(pressing && !reduceMotion ? 0.97 : 1)
-            .animation(pressAnimation, value: pressing)
             // High priority so the cover's own tap does not fire on release; off once saved, where the context menu takes the press.
             .highPriorityGesture(
-                LongPressGesture(minimumDuration: 0.5).updating($pressing) { _, state, _ in state = true }.onEnded { _ in
+                LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                     longPresses += 1
                     controller.add(series, pkg: pkg, source: source, context: context)
                 },

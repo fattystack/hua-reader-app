@@ -212,7 +212,7 @@ struct BrowseView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.coverPress)
                 .externalLibraryActions(library, pkg: group.package.pkg, source: group.source, series: series, saved: entry)
             }
         }
