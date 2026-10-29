@@ -1,0 +1,219 @@
+import ReaderCore
+import SwiftData
+import SwiftUI
+
+/// Series from an installed extension, kept in the Library as a SavedSeries (serverID nil, no download).
+extension SavedSeries {
+    var isExternal: Bool { externalPkg != nil }
+
+    /// Where this entry opens; nil when it is not an external series or the stored copy cannot be read.
+    var externalRoute: ExternalSeriesRoute? {
+        guard let externalPkg, let externalSeries,
+              let series = try? JSONDecoder().decode(ExternalSeries.self, from: externalSeries) else { return nil }
+        return ExternalSeriesRoute(pkg: externalPkg, source: externalSource, series: series)
+    }
+
+    static func externalKey(pkg: String, source: Int, url: String) -> String { "\(pkg)|\(source)|\(url)" }
+
+    var externalKey: String? { externalPkg.map { Self.externalKey(pkg: $0, source: externalSource, url: seriesID) } }
+
+    static func findExternal(_ context: ModelContext, pkg: String, source: Int, url: String) -> SavedSeries? {
+        let all = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.seriesID == url }))) ?? []
+        return all.first { $0.externalPkg == pkg && $0.externalSource == source }
+    }
+
+    /// Saves the series to the Library, or brings back one that was removed; nothing is downloaded.
+    @discardableResult
+    static func addExternal(
+        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries, chapterCount: Int = 0, categoryID: String? = nil
+    ) -> SavedSeries {
+        let entry = findExternal(context, pkg: pkg, source: source, url: series.url) ?? {
+            let new = SavedSeries(serverID: UUID(), seriesID: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
+            new.serverID = nil
+            new.externalPkg = pkg
+            new.externalSource = source
+            context.insert(new)
+            return new
+        }()
+        entry.inLibrary = true
+        entry.addedAt = .now
+        entry.categoryID = categoryID
+        entry.refreshExternal(series, chapterCount: chapterCount)
+        try? context.save()
+        return entry
+    }
+
+    /// Keeps the stored copy current: the source wants the latest memo back, and the Library shows the latest title and cover.
+    func refreshExternal(_ series: ExternalSeries, chapterCount: Int = 0) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys // a memo is a dictionary; a stable order keeps an unchanged copy unchanged
+        guard let data = try? encoder.encode(series) else { return }
+        guard data != externalSeries || (chapterCount > 0 && chapterCount != self.chapterCount) else { return }
+        externalSeries = data
+        title = series.title
+        thumbnailURL = series.thumbnail_url
+        if chapterCount > 0 { self.chapterCount = chapterCount }
+        alternativeTitles = SeriesDescription.parse(series.description, title: series.title).alternativeTitles
+    }
+
+    /// A series that has been read stays behind for History; one that never was is deleted.
+    func removeFromLibrary(_ context: ModelContext) {
+        if lastReadAt == nil { context.delete(self) } else { inLibrary = false }
+        try? context.save()
+    }
+}
+
+/// The add flow shared by the series page and the Browse screens: asks for a category when the Library has any, then
+/// shows the toast. Attach `externalLibraryDialogs` once per screen.
+@MainActor @Observable
+final class ExternalLibraryController {
+    struct Pending: Identifiable {
+        let pkg: String
+        let source: Int
+        let series: ExternalSeries
+        let chapterCount: Int
+        var id: String { series.url }
+    }
+
+    var toast: String?
+    var pending: Pending?
+    var categories: [CategoryRecord] = []
+
+    func add(_ series: ExternalSeries, pkg: String, source: Int, chapterCount: Int = 0, context: ModelContext) {
+        let pending = Pending(pkg: pkg, source: source, series: series, chapterCount: chapterCount)
+        let all = (try? context.fetch(FetchDescriptor<CategoryRecord>(sortBy: [SortDescriptor(\.name)]))) ?? []
+        guard !all.isEmpty else { return confirm(pending, category: nil, context: context) }
+        categories = all
+        self.pending = pending
+    }
+
+    func confirm(_ pending: Pending, category: String?, context: ModelContext) {
+        SavedSeries.addExternal(
+            context, pkg: pending.pkg, source: pending.source, series: pending.series,
+            chapterCount: pending.chapterCount, categoryID: category
+        )
+        toast = "Added to Library"
+        AccessibilityNotification.Announcement("Added to Library").post()
+    }
+
+    func remove(_ saved: SavedSeries, context: ModelContext) {
+        saved.removeFromLibrary(context)
+        AccessibilityNotification.Announcement("Removed from Library").post()
+    }
+}
+
+private struct ExternalLibraryDialogs: ViewModifier {
+    @Bindable var controller: ExternalLibraryController
+    @Environment(\.modelContext) private var context
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                "Add to Library",
+                isPresented: Binding(get: { controller.pending != nil }, set: { if !$0 { controller.pending = nil } }),
+                titleVisibility: .visible,
+                presenting: controller.pending
+            ) { pending in
+                ForEach(controller.categories) { category in
+                    Button(category.name) { controller.confirm(pending, category: category.id.uuidString, context: context) }
+                }
+                Button("None") { controller.confirm(pending, category: nil, context: context) }
+            } message: { pending in
+                Text("Choose a category for “\(pending.series.title)”.")
+            }
+            .overlay(alignment: .bottom) {
+                if let message = controller.toast {
+                    Text(message)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .chromeGlass(Capsule())
+                        .padding(.bottom, 16)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityIdentifier("library-toast")
+                }
+            }
+            .animation(reduceMotion ? nil : .default, value: controller.toast)
+            .task(id: controller.toast) {
+                guard controller.toast != nil else { return }
+                try? await Task.sleep(for: .seconds(2))
+                controller.toast = nil
+            }
+    }
+}
+
+private struct ExternalLibraryActions: ViewModifier {
+    let controller: ExternalLibraryController
+    let pkg: String
+    let source: Int
+    let series: ExternalSeries
+    /// The Library entry; nil when the series is not in the Library.
+    let saved: SavedSeries?
+    @Environment(\.modelContext) private var context
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @State private var longPresses = 0
+
+    func body(content: Content) -> some View {
+        content
+            // High priority so the cover's own tap does not fire on release; off once saved, where the context menu takes the press.
+            .highPriorityGesture(
+                LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                    longPresses += 1
+                    controller.add(series, pkg: pkg, source: source, context: context)
+                },
+                including: saved == nil ? .all : .subviews
+            )
+            .contextMenu {
+                if let saved {
+                    NavigationLink(value: ExternalSeriesRoute(pkg: pkg, source: source, series: series)) {
+                        Label("Open", systemImage: "book")
+                    }
+                    Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
+                        controller.remove(saved, context: context)
+                    }
+                }
+            }
+            .sensoryFeedback(.impact(weight: .medium), trigger: longPresses) { _, _ in hapticsEnabled }
+            .accessibilityValue(saved == nil ? "" : "In Library")
+            .accessibilityAction(named: saved == nil ? "Add to Library" : "Remove from Library") {
+                if let saved { controller.remove(saved, context: context) } else { controller.add(series, pkg: pkg, source: source, context: context) }
+            }
+    }
+}
+
+extension View {
+    func externalLibraryDialogs(_ controller: ExternalLibraryController) -> some View {
+        modifier(ExternalLibraryDialogs(controller: controller))
+    }
+
+    /// Long-press adds the series to the Library; a saved one gets a menu to open or remove it instead.
+    func externalLibraryActions(
+        _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?
+    ) -> some View {
+        modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved))
+    }
+
+    /// A saved cover is dimmed a little and carries a heart in its corner.
+    func libraryBadge(_ saved: Bool) -> some View {
+        opacity(saved ? 0.6 : 1)
+            .overlay(alignment: .topLeading) {
+                if saved {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.7), in: Circle()) // dark like CoverBadge: an accent circle vanishes on indigo covers
+                        .padding(4)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+extension [SavedSeries] {
+    /// External entries by `SavedSeries.externalKey`, so a grid finds each cover's entry in one lookup.
+    var externalByKey: [String: SavedSeries] {
+        Dictionary(compactMap { entry in entry.externalKey.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
+    }
+}

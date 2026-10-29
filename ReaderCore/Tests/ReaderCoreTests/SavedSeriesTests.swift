@@ -16,6 +16,16 @@ import Testing
         #expect(ChapterProgress.number(of: "z", in: ["a"]) == 0)
     }
 
+    @Test func categoryFilterIncludesItemsByCategory() {
+        #expect(CategoryFilter.all.includes(categoryID: nil))
+        #expect(CategoryFilter.all.includes(categoryID: "a"))
+        #expect(CategoryFilter.uncategorized.includes(categoryID: nil))
+        #expect(!CategoryFilter.uncategorized.includes(categoryID: "a"))
+        #expect(CategoryFilter.category("a").includes(categoryID: "a"))
+        #expect(!CategoryFilter.category("a").includes(categoryID: "b"))
+        #expect(!CategoryFilter.category("a").includes(categoryID: nil))
+    }
+
     @Test func historyInterleavesStreamedSeriesWithComics() {
         func item(_ id: String, _ read: TimeInterval?) -> LibraryItem {
             LibraryItem(id: id, title: id, addedAt: .distantPast, lastReadAt: read.map(Date.init(timeIntervalSince1970:)), categoryID: nil)
