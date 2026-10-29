@@ -180,6 +180,7 @@ private struct KomgaBooksView: View {
     @State private var newestFirst = false
     @State private var errorMessage: String?
     @State private var reading: KomgaBook?
+    @Namespace private var zoom
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
@@ -249,7 +250,8 @@ private struct KomgaBooksView: View {
             isLoading: !loaded,
             isEmpty: loaded && books.isEmpty && errorMessage == nil,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
-            footer: AnyView(moreLikeThis)
+            footer: AnyView(moreLikeThis),
+            zoom: zoom
         )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -289,6 +291,7 @@ private struct KomgaBooksView: View {
                 visit: { [book = $0] page in recordVisit(book, page: page) },
                 title: $0.title, series: route.series.title, modeKey: "komga:\(server.source.id):\(route.series.id)"
             )
+            .readerZoom(in: zoom)
         }
     }
 

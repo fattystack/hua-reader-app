@@ -286,6 +286,7 @@ struct ExternalSeriesView: View {
     @State private var oldestFirst = false
     @State private var opening: ExternalChapter?
     @State private var reading: ExternalReading?
+    @Namespace private var zoom
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -392,7 +393,8 @@ struct ExternalSeriesView: View {
             isLoading: false,
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)),
-            banner: AnyView(failureBanner)
+            banner: AnyView(failureBanner),
+            zoom: zoom
         )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {
@@ -432,6 +434,7 @@ struct ExternalSeriesView: View {
                 title: item.chapter.name, series: route.series.title,
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)"
             )
+            .readerZoom(in: zoom)
         }
         .inAppBrowser($browser) {
             let chapter = failedChapter
