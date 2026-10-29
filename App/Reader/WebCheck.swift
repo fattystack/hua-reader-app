@@ -15,16 +15,16 @@ enum WebCheck {
 
     private static let lock = NSLock()
     /// Private jars. Never `HTTPCookieStorage.shared`, so a source never sees the app's own server cookies, or another source's.
-    private static var jars: [String: HTTPCookieStorage] = [:]
-    private static var sessions: [String: URLSession] = [:]
+    nonisolated(unsafe) private static var jars: [String: HTTPCookieStorage] = [:]
+    nonisolated(unsafe) private static var sessions: [String: URLSession] = [:]
     /// User agent the browser already used, per package and host. Engine requests for that host keep using it.
-    private static var bound: [String: [String: String]] = [:]
+    nonisolated(unsafe) private static var bound: [String: [String: String]] = [:]
     /// User agent a source put on a request before the browser was opened.
-    private static var suggestedAgents: [String: [String: String]] = [:]
+    nonisolated(unsafe) private static var suggestedAgents: [String: [String: String]] = [:]
     private static let suggestedLimit = 32
     private static let io = DispatchQueue(label: "reader.external-source-cookies", qos: .utility)
     /// Bumped by Clear cookies so a write already queued does not recreate the files.
-    private static var cookieGeneration = 0
+    nonisolated(unsafe) private static var cookieGeneration = 0
 
     /// This package's jar. A new private store, loaded from that package's file.
     static func jar(for packageID: String) -> HTTPCookieStorage {
@@ -76,7 +76,7 @@ enum WebCheck {
 
     /// This package's web cookies. Not the shared default store.
     static func websiteDataStore(for packageID: String) -> WKWebsiteDataStore {
-        WKWebsiteDataStore.dataStore(forIdentifier: dataStoreIdentifier(for: packageID))
+        WKWebsiteDataStore(forIdentifier: dataStoreIdentifier(for: packageID))
     }
 
     /// The agent for an engine request to `host`. A bound browser agent wins, then the source's own header.
@@ -146,7 +146,7 @@ enum WebCheck {
     }
 
     /// Reads this package's web store and transfers the opener's host into `storage`.
-    static func pullCookies(scopeHost: String, userAgent: String, packageID: String, into storage: HTTPCookieStorage, done: @escaping () -> Void = {}) {
+    static func pullCookies(scopeHost: String, userAgent: String, packageID: String, into storage: HTTPCookieStorage, done: @escaping @MainActor () -> Void = {}) {
         let read = {
             websiteDataStore(for: packageID).httpCookieStore.getAllCookies { found in
                 transfer(found, scopeHost: scopeHost, userAgent: userAgent, packageID: packageID, into: storage)
@@ -398,7 +398,7 @@ private struct WebCheckWeb: UIViewRepresentable {
         actions.webView = view
         let pending = storage.cookies ?? []
         let load = {
-            if let html { view.loadHTMLString(html, baseURL: url) } else { view.load(URLRequest(url: url)) }
+            if let html { _ = view.loadHTMLString(html, baseURL: url) } else { _ = view.load(URLRequest(url: url)) }
         }
         guard !pending.isEmpty else { load(); return view }
         let group = DispatchGroup()
@@ -460,9 +460,7 @@ private struct WebCheckWeb: UIViewRepresentable {
         func finish() {
             guard !finished else { return }
             finished = true
-            WebCheck.pullCookies(scopeHost: scopeHost, userAgent: userAgent, packageID: packageID, into: storage) { [onClose] in
-                Task { @MainActor in onClose() }
-            }
+            WebCheck.pullCookies(scopeHost: scopeHost, userAgent: userAgent, packageID: packageID, into: storage) { [onClose] in onClose() }
         }
 
         private func note(_ webView: WKWebView) {
