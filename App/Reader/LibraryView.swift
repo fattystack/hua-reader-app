@@ -50,11 +50,13 @@ struct LibraryView: View {
         ).compactMap { byID[$0.id] }.filter { status == nil || ReadingStatus($0) == status }
     }
 
-    /// Saved series have no category, status or source, so any filter hides them; the search box still applies.
+    /// Saved series have a category only when they were added with one, and no status or source, so those filters hide them; the search box still applies.
     private var visibleSaved: [SavedSeries] {
-        guard filter == .all, status == nil, !unreadOnly, sourceRaw.isEmpty else { return [] }
+        guard status == nil, !unreadOnly, sourceRaw.isEmpty else { return [] }
+        let known = Set(categories.map { $0.id.uuidString })
+        let shown = savedSeries.filter { resolvedFilter.includes(categoryID: $0.categoryID.flatMap { known.contains($0) ? $0 : nil }) }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? savedSeries : savedSeries.filter { TitlePreferences.matches(term, title: $0.title, alternativeTitles: $0.alternativeTitles) }
+        return term.isEmpty ? shown : shown.filter { TitlePreferences.matches(term, title: $0.title, alternativeTitles: $0.alternativeTitles) }
     }
 
     private var resolvedFilter: CategoryFilter {
@@ -93,6 +95,7 @@ struct LibraryView: View {
             }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .komgaDestinations()
+            .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             .confirmationDialog(
                 "Delete from library?",
                 isPresented: Binding(

@@ -124,28 +124,34 @@ struct ExternalSourceView: View {
     @State private var text = ""
     @State private var term = ""
     @State private var generation = 0
+    @State private var library = ExternalLibraryController()
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
 
     var body: some View {
+        let saved = savedSeries.externalByKey
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { series in
+                    let entry = saved[SavedSeries.externalKey(pkg: route.pkg, source: selected, url: series.url)]
                     NavigationLink(value: ExternalSeriesRoute(pkg: route.pkg, source: selected, series: series)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            ExternalCover(pkg: route.pkg, source: selected, url: series.thumbnail_url)
+                            ExternalCover(pkg: route.pkg, source: selected, url: series.thumbnail_url).libraryBadge(entry != nil)
                             Text(series.title).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
                         }
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
+                    .externalLibraryActions(library, pkg: route.pkg, source: selected, series: series, saved: entry)
                     .onAppear { if series == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
             }
             .padding(.horizontal, 16)
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
+        .externalLibraryDialogs(library)
         .overlay { status }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -250,6 +256,11 @@ struct ExternalSeriesView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query(filter: #Predicate<SavedSeries> { $0.externalPkg != nil }) private var savedExternal: [SavedSeries]
+    @State private var library = ExternalLibraryController()
+    @State private var confirmingRemove = false
+    @State private var libraryTaps = 0
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
 
     init(route: ExternalSeriesRoute) {
         self.route = route
@@ -275,6 +286,38 @@ struct ExternalSeriesView: View {
 
     private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
 
+    /// The Library entry while the series is in the Library.
+    private var saved: SavedSeries? {
+        let key = SavedSeries.externalKey(pkg: route.pkg, source: route.source, url: route.series.url)
+        return savedExternal.first { $0.inLibrary && $0.externalKey == key }
+    }
+
+    private var libraryButton: some View {
+        let inLibrary = saved != nil
+        return Button {
+            libraryTaps += 1
+            if inLibrary { confirmingRemove = true } else {
+                library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
+            }
+        } label: {
+            Label(inLibrary ? "In Library" : "Add to Library", systemImage: inLibrary ? "heart.fill" : "heart")
+                .frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .tint(inLibrary ? Color.accentColor : .secondary)
+        .accessibilityLabel(inLibrary ? "In Library" : "Add to Library")
+        .accessibilityHint(inLibrary ? "Removes the series from your Library" : "Saves the series without downloading it")
+        .sensoryFeedback(.impact(weight: .light), trigger: libraryTaps) { _, _ in hapticsEnabled }
+        .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove from Library", role: .destructive) {
+                if let saved { library.remove(saved, context: modelContext) }
+            }
+        } message: {
+            Text("“\(series.title)” will no longer be in your Library. Downloaded chapters stay on this device.")
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -285,6 +328,7 @@ struct ExternalSeriesView: View {
                         if !series.author.isEmpty { Text(series.author).foregroundStyle(.secondary) }
                     }
                 }
+                libraryButton
                 if let failure {
                     HStack {
                         Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -311,6 +355,7 @@ struct ExternalSeriesView: View {
                 .accessibilityLabel("Download options")
             }
         }
+        .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(
@@ -407,6 +452,7 @@ struct ExternalSeriesView: View {
             let result = try await adapter.update(source: route.source, series: route.series, chapters: chapters)
             series = result.manga
             chapters = result.chapters
+            saved?.refreshExternal(result.manga, chapterCount: result.chapters.count)
             failure = nil
         } catch { failure = .of(error) }
     }

@@ -18,6 +18,8 @@ struct BrowseView: View {
     @State private var externalResults: [ExternalSearchGroup] = []
     @State private var searching = false
     @State private var migrating = false
+    @State private var library = ExternalLibraryController()
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -47,6 +49,7 @@ struct BrowseView: View {
             #endif
             .sheet(isPresented: $showAddServer) { AddServerView() }
             .sheet(isPresented: $showPaywall) { PaywallView() }
+            .externalLibraryDialogs(library)
         }
     }
 
@@ -133,15 +136,19 @@ struct BrowseView: View {
             if let error = group.error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
+            let saved = savedSeries.externalByKey
             ForEach(group.items) { series in
+                let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
                 Button { path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series)) } label: {
                     HStack(spacing: 12) {
-                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url).frame(width: 44)
+                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url)
+                            .libraryBadge(entry != nil).frame(width: 44)
                         Text(series.title).lineLimit(2)
                     }
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.plain)
+                .externalLibraryActions(library, pkg: group.package.pkg, source: group.source, series: series, saved: entry)
             }
         }
     }

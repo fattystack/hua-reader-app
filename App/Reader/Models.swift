@@ -151,6 +151,14 @@ final class SavedSeries {
     var hiddenFromHistoryAt: Date?
     /// Kept so the Library search finds the series by a title that is hidden on its page.
     var alternativeTitles: [String] = []
+    /// Set for a series from an installed extension (serverID is nil then, seriesID is its URL); nil for Komga, OPDS and Kavita.
+    var externalPkg: String?
+    /// The source inside the package.
+    var externalSource: Int = 0
+    /// The series as the source gave it, memo included: later calls to the source need it back verbatim.
+    var externalSeries: Data?
+    /// CategoryRecord.id of the Library category; nil when uncategorised.
+    var categoryID: String?
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID

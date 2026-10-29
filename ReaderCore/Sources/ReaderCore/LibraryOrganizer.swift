@@ -55,6 +55,15 @@ public enum CategoryFilter: Equatable, Sendable {
         }
     }
 
+    /// Whether something in `categoryID` (nil: no category) shows under this filter.
+    public func includes(categoryID: String?) -> Bool {
+        switch self {
+        case .all: true
+        case .uncategorized: categoryID == nil
+        case .category(let id): categoryID == id
+        }
+    }
+
     public static func from(storageKey: String) -> CategoryFilter {
         if storageKey == "uncategorized" { return .uncategorized }
         if storageKey.hasPrefix("category:") {
@@ -95,16 +104,7 @@ public enum LibraryOrganizer {
     ) -> [LibraryItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { item in
-            let categoryMatches: Bool
-            switch filter {
-            case .all:
-                categoryMatches = true
-            case .uncategorized:
-                categoryMatches = item.categoryID == nil
-            case .category(let id):
-                categoryMatches = item.categoryID == id
-            }
-            guard categoryMatches else { return false }
+            guard filter.includes(categoryID: item.categoryID) else { return false }
             if unreadOnly, !item.isUnread { return false }
             if let source, item.source != source { return false }
             guard !trimmed.isEmpty else { return true }
