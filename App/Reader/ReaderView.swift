@@ -60,6 +60,7 @@ struct ReaderView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
+                    NightLightOverlay()
                     if chrome {
                         chromeOverlay(perSlot: perSlot(geo.size))
                             .transition(.opacity)
@@ -75,9 +76,14 @@ struct ReaderView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
-            ReaderSettingsSheet(bookmarks: comic.bookmarks) { goTo($0); showDisplay = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            ReaderSettingsSheet(
+                mode: Binding(get: { comic.mode }, set: { comic.mode = $0; try? modelContext.save() }),
+                modeScope: "this comic",
+                bookmarks: comic.bookmarks,
+                jump: { goTo($0); showDisplay = false }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection, trigger: comic.mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && ready, page: page))
@@ -156,10 +162,9 @@ struct ReaderView: View {
                 .sensoryFeedback(.selection, trigger: marked) { _, _ in hapticsEnabled }
             }
             Spacer()
-            if pages.count > 1 {
-                ReaderPageSlider(page: page, count: pages.count, perSlot: perSlot, rtl: comic.mode == .rtl, goTo: goTo)
-            }
-            ReaderModeBar(mode: Binding(get: { comic.mode }, set: { comic.mode = $0; try? modelContext.save() })) { showDisplay = true }
+            ReaderBottomBar(
+                page: page, count: pages.count, perSlot: perSlot, rtl: comic.mode == .rtl, goTo: goTo
+            ) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -269,42 +274,3 @@ struct ReaderView: View {
     }
 }
 
-struct ReaderSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
-    @AppStorage("readerBrightness") private var brightness = 1.0
-    @AppStorage("readerKeepAwake") private var keepAwake = true
-    @AppStorage("readerSpreads") private var spreads = true
-    var bookmarks: [Int] = []
-    var jump: (Int) -> Void = { _ in }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                HStack {
-                    Image(systemName: "sun.min").accessibilityHidden(true)
-                    Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
-                    Image(systemName: "sun.max").accessibilityHidden(true)
-                }
-                Picker("Background", selection: $backgroundRaw) {
-                    ForEach(ReaderBackground.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                Toggle("Keep screen on", isOn: $keepAwake)
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    Toggle("Two-page spreads in landscape", isOn: $spreads)
-                }
-                if !bookmarks.isEmpty {
-                    Section("Bookmarks") {
-                        ForEach(bookmarks, id: \.self) { index in
-                            Button("Page \(index + 1)") { jump(index) }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Display")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-}

@@ -612,6 +612,7 @@ struct RemoteReaderView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
+                    NightLightOverlay()
                     if chrome {
                         chromeOverlay(perSlot: readerPerSlot(spreads: spreads, size: geo.size)).transition(.opacity)
                     } else {
@@ -641,9 +642,16 @@ struct RemoteReaderView: View {
         .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $showDisplay) {
-            ReaderSettingsSheet()
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            ReaderSettingsSheet(
+                mode: Binding(get: { mode }, set: { pick in
+                    mode = pick
+                    // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
+                    if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
+                }),
+                modeScope: modeKey == nil ? nil : "this series"
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
@@ -698,14 +706,9 @@ struct RemoteReaderView: View {
                 }
             }
             Spacer()
-            if count > 1 {
-                ReaderPageSlider(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo)
+            ReaderBottomBar(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo) {
+                showDisplay = true
             }
-            // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
-            ReaderModeBar(mode: Binding(get: { mode }, set: { pick in
-                mode = pick
-                if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
-            })) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
