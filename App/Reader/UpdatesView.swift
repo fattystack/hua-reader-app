@@ -7,48 +7,49 @@ struct UpdatesView: View {
     @Query(sort: \UpdateRecord.foundAt, order: .reverse) private var updates: [UpdateRecord]
     @Query private var servers: [ServerRecord]
     @AppStorage(ChapterAlerts.checkedAtKey) private var checkedAt = 0.0
+    @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if updates.isEmpty {
-                    ScrollView {
-                        ContentUnavailableView {
-                            Label { Text("No updates") } icon: { Image(systemName: "bell").foregroundStyle(Theme.indigo) }
-                        } description: {
-                            Text("New chapters from your servers will appear here. Pull down to check now.")
-                        }
-                        .containerRelativeFrame(.vertical)
+        Group {
+            if updates.isEmpty {
+                ScrollView {
+                    ContentUnavailableView {
+                        Label { Text("No updates") } icon: { Image(systemName: "bell").foregroundStyle(Theme.indigo) }
+                    } description: {
+                        Text("New chapters from your servers will appear here. Pull down to check now.")
                     }
-                } else {
-                    List {
-                        if checkedAt > 0 {
-                            Text(checkedText)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                        }
-                        ForEach(UpdateFeed.groupByDay(updates, date: \.foundAt), id: \.day) { group in
-                            Section {
-                                ForEach(group.items) { row($0) }
-                            } header: {
-                                Text(dayTitle(group.day))
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
+                    .containerRelativeFrame(.vertical)
                 }
+            } else {
+                List {
+                    if checkedAt > 0 {
+                        Text(checkedText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    }
+                    ForEach(UpdateFeed.groupByDay(updates, date: \.foundAt), id: \.day) { group in
+                        Section {
+                            ForEach(group.items) { row($0) }
+                        } header: {
+                            Text(dayTitle(group.day))
+                        }
+                    }
+                }
+                .listStyle(.plain)
             }
-            .refreshable { _ = await ChapterAlerts.refresh(container: modelContext.container, notify: false) }
-            .navigationTitle("Updates")
-            .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
-            .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
-            .komgaDestinations()
         }
+        .refreshable { _ = await ChapterAlerts.refresh(container: modelContext.container, notify: false) }
+        .navigationTitle("Updates")
+        .navigationBarTitleDisplayMode(.large)
+        .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
+        .onAppear(perform: markSeen)
+        .onDisappear(perform: markSeen)
     }
+
+    private func markSeen() { updatesSeenAt = Date.now.timeIntervalSince1970 }
 
     private var checkedText: String {
         let date = Date(timeIntervalSince1970: checkedAt)

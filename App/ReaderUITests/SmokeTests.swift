@@ -83,9 +83,10 @@ final class SmokeTests: ReaderUITestCase {
         launch(.seeded)
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
 
-        tab("Updates").tap()
+        openUpdates()
         XCTAssertTrue(app.staticTexts["No updates"].waitForExistence(timeout: 5))
         snap("09-updates")
+        closeUpdates()
 
         tab("History").tap()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))

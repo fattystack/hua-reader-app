@@ -39,6 +39,7 @@ enum ChapterAlertsDebug {
         }
         try? context.save()
         UserDefaults.standard.set(Date.now.timeIntervalSince1970 - 300, forKey: ChapterAlerts.checkedAtKey)
+        UserDefaults.standard.removeObject(forKey: ChapterAlerts.seenAtKey)
     }
 }
 #endif
