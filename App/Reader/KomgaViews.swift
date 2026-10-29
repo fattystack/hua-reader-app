@@ -567,6 +567,7 @@ struct RemoteReaderView: View {
     @State private var errorMessage: String?
     @State private var downloadError: String?
     @State private var botCheckURL: URL?
+    @State private var botCheckPackage = ""
     @State private var browser: BrowserRequest?
 
     init(
@@ -633,7 +634,7 @@ struct RemoteReaderView: View {
                     SourceLoadFailure(error: .botCheck(url: url), prominent: urls.isEmpty, retry: {
                         botCheckURL = nil
                         Task { await open() }
-                    }, browse: { browser = BrowserRequest(url: $0) })
+                    }, browse: { browser = BrowserRequest(url: $0, packageID: botCheckPackage) })
                     .padding(urls.isEmpty ? 0 : 16)
                     .background {
                         if !urls.isEmpty {
@@ -789,8 +790,9 @@ struct RemoteReaderView: View {
             }
         } catch {
             guard let reason = LoadFailure.reason(error) else { return } // a replaced or dismissed load is not a failure
-            if let url = (error as? ExternalSourceError)?.checkURL {
+            if let source = error as? ExternalSourceError, let url = source.checkURL {
                 botCheckURL = url
+                botCheckPackage = source.packageID ?? ""
                 return
             }
             if urls.isEmpty { errorMessage = reason } else { downloadError = "Couldn't download more pages. \(reason)" }

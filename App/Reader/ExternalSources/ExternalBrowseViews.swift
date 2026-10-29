@@ -179,7 +179,7 @@ struct ExternalSourceView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let url = sourceBaseURL {
-                    Button { browser = BrowserRequest(url: url) } label: { Image(systemName: "globe") }
+                    Button { browser = BrowserRequest(url: url, packageID: route.pkg) } label: { Image(systemName: "globe") }
                         .accessibilityLabel("Open in Browser")
                 }
                 Picker("List", selection: $feed) {
@@ -210,7 +210,7 @@ struct ExternalSourceView: View {
         if let failure {
             SourceLoadFailure(error: failure, prominent: true, blockingURL: sourceBaseURL) {
                 Task { await load(reset: true) }
-            } browse: { browser = BrowserRequest(url: $0) }
+            } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
         } else if !loading && items.isEmpty && generation > 0 {
             if term.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
         }
@@ -365,7 +365,7 @@ struct ExternalSeriesView: View {
                     if failure.checkURL != nil {
                         SourceLoadFailure(error: failure, prominent: false) {
                             if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
-                        } browse: { browser = BrowserRequest(url: $0) }
+                        } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
                     } else {
                         HStack {
                             Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -384,7 +384,7 @@ struct ExternalSeriesView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if let url = seriesBrowserURL {
-                        Button("Open in Browser", systemImage: "globe") { browser = BrowserRequest(url: url) }
+                        Button("Open in Browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
                     }
                     Button("Download All Chapters") {
                         downloads.add(missing, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)

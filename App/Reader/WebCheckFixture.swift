@@ -6,6 +6,7 @@ import WebKit
 /// that sets `cf_clearance` through `document.cookie` after a short delay. A label shows whether the cookie landed.
 enum WebCheckFixture {
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("-UITestWebCheckFixture") }
+    static let packageID = "webcheck-fixture"
     static let url = URL(string: "https://webcheck.test/")!
     static let page = """
     <html><head><meta name="viewport" content="width=device-width"><title>Just a moment...</title></head>
@@ -22,12 +23,17 @@ struct WebCheckFixtureRow: View {
         Section {
             Button("Web check fixture") {
                 landed = false
-                WebCheck.cookies.cookies(for: WebCheckFixture.url)?.forEach(WebCheck.cookies.deleteCookie)
+                let jar = WebCheck.jar(for: WebCheckFixture.packageID)
+                jar.cookies(for: WebCheckFixture.url)?.forEach(jar.deleteCookie)
                 showing = true
             }
             .sheet(isPresented: $showing) {
-                WebCheckView(url: WebCheckFixture.url, html: WebCheckFixture.page) { _ in
-                    landed = WebCheck.cookies.cookies(for: WebCheckFixture.url)?.contains { $0.name == "cf_clearance" } == true
+                WebCheckView(
+                    url: WebCheckFixture.url, packageID: WebCheckFixture.packageID, html: WebCheckFixture.page,
+                    storage: WebCheck.jar(for: WebCheckFixture.packageID)
+                ) { _ in
+                    let jar = WebCheck.jar(for: WebCheckFixture.packageID)
+                    landed = jar.cookies(for: WebCheckFixture.url)?.contains { $0.name == "cf_clearance" } == true
                 }
             }
             Text(landed ? "cookie: yes" : "cookie: no").accessibilityIdentifier("webcheck-cookie")

@@ -59,6 +59,64 @@ import Testing
         #expect(clearance.value == "v")
     }
 
+    @Test func concurrentPackagesKeepTheirOwnChallenges() async {
+        let challenged = EngineCallTrace()
+        let fine = EngineCallTrace()
+        let blocked = URL(string: "https://blocked.example/a")!
+        let results = await withTaskGroup(of: URL?.self) { group in
+            group.addTask {
+                challenged.begin()
+                challenged.note(blocked)
+                try? await Task.sleep(for: .milliseconds(30))
+                // The other package starting its call must not wipe this one.
+                return EngineCallResult.botCheckURL(callFailed: true, challenge: challenged.take())
+            }
+            group.addTask {
+                fine.begin()
+                try? await Task.sleep(for: .milliseconds(10))
+                return EngineCallResult.botCheckURL(callFailed: false, challenge: fine.take())
+            }
+            var found: [URL?] = []
+            for await value in group { found.append(value) }
+            return found
+        }
+        #expect(results.contains(blocked))
+        #expect(results.contains(nil))
+        #expect(results.count == 2)
+    }
+
+    @Test func beginOnOnePackageDoesNotClearAnother() {
+        let a = EngineCallTrace()
+        let b = EngineCallTrace()
+        let url = URL(string: "https://a.example/")!
+        a.begin()
+        a.note(url)
+        b.begin()
+        #expect(a.take() == url)
+        #expect(b.take() == nil)
+    }
+
+    @Test func recoveredCallIsNotABotCheck() {
+        let url = URL(string: "https://a.example/page")!
+        #expect(EngineCallResult.botCheckURL(callFailed: false, challenge: url) == nil)
+        #expect(EngineCallResult.botCheckURL(callFailed: true, challenge: url) == url)
+        #expect(EngineCallResult.botCheckURL(callFailed: true, challenge: nil) == nil)
+    }
+
+    @Test func onlyTheSourcesRegistrableDomainIsTransferred() throws {
+        let all = [
+            try cookie("cf_clearance", ".example.com"),
+            try cookie("__cf_bm", "www.example.com"),
+            try cookie("SID", "accounts.google.com"),
+            try cookie("other", "other.com"),
+        ]
+        let picked = EngineCookies.forRegistrableDomain(of: "www.example.com", in: all).map(\.name)
+        #expect(picked == ["cf_clearance", "__cf_bm"])
+        #expect(RegistrableDomain.of(host: "accounts.google.com") == "google.com")
+        #expect(RegistrableDomain.of(host: "www.bbc.co.uk") == "bbc.co.uk")
+        #expect(RegistrableDomain.of(host: ".Example.com") == "example.com")
+    }
+
     @Test func expiredClearanceIsDropped() throws {
         let stale = EngineCookieRecord(
             name: "cf_clearance", value: "old", domain: ".example.com", path: "/",
@@ -67,6 +125,16 @@ import Testing
         let archive = EngineCookieArchive(cookies: [stale], userAgents: ["example.com": "BrowserUA"]).valid()
         #expect(archive.cookies.isEmpty)
         #expect(archive.userAgents["example.com"] == "BrowserUA")
+
+        let session = EngineCookieRecord(
+            name: "login", value: "now", domain: ".example.com", path: "/", expires: nil, secure: true
+        )
+        let lasting = EngineCookieRecord(
+            name: "cf_clearance", value: "ok", domain: ".example.com", path: "/",
+            expires: Date(timeIntervalSinceNow: 3_600), secure: true
+        )
+        let kept = EngineCookieArchive(cookies: [session, lasting], userAgents: [:]).valid()
+        #expect(kept.cookies.map(\.name) == ["cf_clearance"])
 
         let storage = URLSessionConfiguration.ephemeral.httpCookieStorage!
         EngineCookies.install([stale], into: storage)

@@ -139,7 +139,7 @@ struct BrowseView: View {
                 if failure.checkURL != nil {
                     SourceLoadFailure(error: failure, prominent: false) {
                         Task { await search() }
-                    } browse: { browser = BrowserRequest(url: $0) }
+                    } browse: { browser = BrowserRequest(url: $0, packageID: group.package.pkg) }
                 } else {
                     Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                 }

@@ -15,7 +15,73 @@ public enum EngineUserAgent {
     }
 }
 
-/// Cookies copied from the in-app browser into the engine's jar.
+/// One engine call's challenge, kept apart from every other call.
+/// Two packages searching at once each hold one of these, so a `begin` on one cannot wipe the other.
+public final class EngineCallTrace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var challenge: URL?
+
+    public init() {}
+
+    public func begin() {
+        lock.lock()
+        challenge = nil
+        lock.unlock()
+    }
+
+    /// Remembers the first challenge this call saw.
+    public func note(_ url: URL) {
+        lock.lock()
+        if challenge == nil { challenge = url }
+        lock.unlock()
+    }
+
+    /// The challenge for this call, then forgets it. Safe to call only on the worker that owns the call.
+    public func take() -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = challenge
+        challenge = nil
+        return url
+    }
+}
+
+/// Whether a finished engine call should surface a bot check.
+public enum EngineCallResult {
+    /// A challenge counts only when the call failed. A source that recovered (a mirror that answered) stays a success.
+    public static func botCheckURL(callFailed: Bool, challenge: URL?) -> URL? {
+        callFailed ? challenge : nil
+    }
+}
+
+/// The site a cookie belongs to: the registrable domain (example.com, bbc.co.uk), not every host visited.
+public enum RegistrableDomain {
+    /// Suffixes of more than one label. Anything else uses the last two labels.
+    private static let multiPart: Set<String> = [
+        "co.uk", "org.uk", "ac.uk", "gov.uk", "ltd.uk", "plc.uk", "me.uk", "net.uk",
+        "co.jp", "ne.jp", "or.jp", "ac.jp",
+        "com.au", "net.au", "org.au", "edu.au",
+        "co.nz", "org.nz", "net.nz",
+        "com.br", "com.mx", "com.ar", "com.tr", "com.hk", "com.sg",
+        "co.kr", "co.in", "co.za", "co.id", "com.cn",
+    ]
+
+    public static func of(host: String) -> String {
+        var host = host.lowercased()
+        while host.hasPrefix(".") { host.removeFirst() }
+        if host.isEmpty { return host }
+        let labels = host.split(separator: ".").map(String.init)
+        if labels.count <= 1 { return host }
+        if labels.allSatisfy({ Int($0) != nil }) { return host }
+        let lastTwo = labels.suffix(2).joined(separator: ".")
+        if labels.count >= 3, multiPart.contains(lastTwo) {
+            return labels.suffix(3).joined(separator: ".")
+        }
+        return lastTwo
+    }
+}
+
+/// Cookies copied from the in-app browser into one package's jar.
 public enum EngineCookies {
     /// A leading dot covers subdomains. Without one the cookie is host-only.
     public static func matches(domain: String, host: String) -> Bool {
@@ -29,6 +95,13 @@ public enum EngineCookies {
     /// Every cookie the browser holds for `host`, clearance cookies included.
     public static func forHost(_ host: String, in cookies: [HTTPCookie]) -> [HTTPCookie] {
         cookies.filter { matches(domain: $0.domain, host: host) }
+    }
+
+    /// Cookies whose registrable domain is `host`'s. A login on another site is left out.
+    public static func forRegistrableDomain(of host: String, in cookies: [HTTPCookie]) -> [HTTPCookie] {
+        let want = RegistrableDomain.of(host: host)
+        guard !want.isEmpty else { return [] }
+        return cookies.filter { RegistrableDomain.of(host: $0.domain) == want }
     }
 
     /// Puts `records` into `storage`, skipping any that have already expired.
@@ -100,10 +173,14 @@ public struct EngineCookieArchive: Codable, Equatable, Sendable {
         return try decoder.decode(EngineCookieArchive.self, from: data)
     }
 
-    /// Drops cookies whose expiry has passed. The user agent stays, so the next check uses the same one.
+    /// What may be written to disk. Session cookies (no expiry) die with the process. Expired ones are dropped.
+    /// The user agent stays, so the next check uses the same one.
     public func valid(at date: Date = Date()) -> EngineCookieArchive {
         EngineCookieArchive(
-            cookies: cookies.filter { $0.expires.map { $0 > date } ?? true },
+            cookies: cookies.filter { record in
+                guard let expires = record.expires else { return false }
+                return expires > date
+            },
             userAgents: userAgents
         )
     }
