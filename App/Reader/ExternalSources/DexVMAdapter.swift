@@ -1,5 +1,6 @@
 import DexVM
 import Foundation
+import ReaderCore
 import os
 
 /// The job queue the dexvm thread owns, so the thread never touches a freed engine.
@@ -31,12 +32,16 @@ private final class Worker: @unchecked Sendable {
 /// big-stack thread; the APK is opened on that thread by the first call.
 final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let apkPath: String
+    /// This package's challenge trace and cookie jar. The HTTP callback receives it, not a process-wide trace.
+    private let bridge: EngineBridge
     private let worker = Worker()
     private var engine: OpaquePointer? // worker thread only
     private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
 
-    init(apkPath: String) {
+    init(apkPath: String, packageID: String? = nil) {
         self.apkPath = apkPath
+        let id = packageID ?? URL(fileURLWithPath: apkPath).deletingPathExtension().lastPathComponent
+        bridge = EngineBridge(packageID: id)
         let worker = worker
         let t = Thread { worker.loop() }
         // shortcut: 64 MB stack guessed for the interpreter's recursion depth, measure before shipping.
@@ -59,7 +64,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
             err.map { dex_free_string($0) }
             return .failure(.failed("couldn't open it (\(msg))"))
         }
-        dex_set_http(e, httpCallback, nil)
+        dex_set_http(e, httpCallback, Unmanaged.passUnretained(bridge).toOpaque())
         // A fresh engine knows no sources yet; the indexes the app holds stay valid because this answers the same way each time.
         dex_sources_json(e).map { dex_free_string($0) }
         engine = e
@@ -83,6 +88,16 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         }
     }
 
+    /// True when the engine's answer is a failure. A payload with no `error` field is a success, even if a mirror was challenged on the way.
+    private static func callFailed(_ answer: Result<String, ExternalSourceError>) -> Bool {
+        switch answer {
+        case .failure: return true
+        case .success(let raw):
+            guard let data = raw.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) else { return true }
+            return (obj as? [String: Any])?["error"] is String
+        }
+    }
+
     private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let job = Once<String>()
         let raw = try await withTaskCancellationHandler {
@@ -91,6 +106,8 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                 worker.add(background: background) {
                     // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
                     guard !job.isFinished else { return }
+                    // This call's trace only. Another package's worker has its own.
+                    self.bridge.trace.begin()
                     Task {
                         try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
                         job.finish(.failure(ExternalSourceError.timeout))
@@ -98,6 +115,11 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                     var answer = self.ask(f)
                     // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
                     if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
+                    // Read the trace here, before the caller resumes. A recovered success is left alone.
+                    let challenge = self.bridge.trace.take()
+                    if let blocked = EngineCallResult.botCheckURL(callFailed: Self.callFailed(answer), challenge: challenge) {
+                        answer = .failure(.botCheck(url: blocked, packageID: self.bridge.packageID))
+                    }
                     // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
                     let abandoned = job.isFinished
                     job.finish(answer.mapError { $0 as Error })
@@ -162,37 +184,50 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
 // shortcut: checked after the download finishes; stream with a delegate if large responses ever hurt memory.
 private let maxBody = 32 << 20
 
-/// Engine HTTP: the web check's cookies and user agent, so a passed check clears the retry. A source's own User-Agent wins.
-let engineSession: URLSession = {
-    let c = URLSessionConfiguration.ephemeral
-    c.timeoutIntervalForRequest = 30
-    c.httpCookieStorage = WebCheck.cookies
-    c.httpAdditionalHeaders = ["User-Agent": WebCheck.userAgent]
-    return URLSession(configuration: c)
-}()
+/// The pointer `dex_set_http` hands back to the callback: this package's jar and this call's trace.
+final class EngineBridge: @unchecked Sendable {
+    let packageID: String
+    let trace = EngineCallTrace()
+    init(packageID: String) { self.packageID = packageID }
+}
 
 /// Runs on the dexvm thread, which is never the main thread.
 // shortcut: blocks the dexvm thread with a semaphore per request; replace with an async bridge if the interpreter ever supports suspension.
-// shortcut: one cookie store shared by every package; give each its own session if a source's cookies clash with another's.
-private let httpCallback: DexHttpCallback = { _, reqJSON in
+private let httpCallback: DexHttpCallback = { user, reqJSON in
+    let bridge = user.map { Unmanaged<EngineBridge>.fromOpaque($0).takeUnretainedValue() }
     let req = (try? JSONSerialization.jsonObject(with: Data(String(cString: reqJSON!).utf8))) as? [String: Any] ?? [:]
     nonisolated(unsafe) var out: [String: Any] = ["code": 0, "message": "bad request", "headers": [], "body_b64": NSNull()]
     // Only web requests; file:, data: and custom schemes stay off limits.
     if let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) {
         var r = URLRequest(url: url)
         r.httpMethod = req["method"] as? String ?? "GET"
-        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+        var suggestedUA: String?
+        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 {
+            // One User-Agent only: this package's browser agent, once a check has bound this host, otherwise the source's own.
+            if h[0].caseInsensitiveCompare("User-Agent") == .orderedSame { suggestedUA = h[1] }
+            else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+        }
+        let packageID = bridge?.packageID ?? ""
+        r.setValue(WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA), forHTTPHeaderField: "User-Agent")
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)
-        engineSession.dataTask(with: r) { data, resp, error in
+        WebCheck.session(for: packageID).dataTask(with: r) { data, resp, error in
             if let data, data.count > maxBody {
                 out["message"] = "response too large"
             } else if let http = resp as? HTTPURLResponse {
+                let pairs: [(String, String)] = http.allHeaderFields.compactMap { k, v in
+                    guard let name = k as? String, let value = v as? String else { return nil }
+                    return (name, value)
+                }
+                let body = data ?? Data()
+                if CloudflareChallenge.isChallenge(status: http.statusCode, headers: Dictionary(pairs, uniquingKeysWith: { a, _ in a }), body: body) {
+                    bridge?.trace.note(url)
+                }
                 out = [
                     "code": http.statusCode,
                     "message": HTTPURLResponse.localizedString(forStatusCode: http.statusCode),
-                    "headers": http.allHeaderFields.compactMap { k, v in (k as? String).flatMap { k in (v as? String).map { [k, $0] } } },
-                    "body_b64": (data ?? Data()).base64EncodedString(),
+                    "headers": pairs.map { [$0.0, $0.1] },
+                    "body_b64": body.base64EncodedString(),
                 ]
             } else {
                 out["message"] = error?.localizedDescription ?? "no response"

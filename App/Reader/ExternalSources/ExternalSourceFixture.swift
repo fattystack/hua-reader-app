@@ -64,7 +64,9 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
                               url: "/series/\(title.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
 
-    func sources() async throws -> [ExternalSourceInfo] { [ExternalSourceInfo(index: 0, name: "Fixture Source", lang: "en")] }
+    func sources() async throws -> [ExternalSourceInfo] {
+        [ExternalSourceInfo(index: 0, name: "Fixture Source", lang: "en", baseURL: "https://fixture.example")]
+    }
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage {
         ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.map(series) : [])
     }

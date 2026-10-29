@@ -31,6 +31,7 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
     let index: Int
     let name: String
     let lang: String
+    /// The source's own site, when the engine reported one.
     var baseURL: String = ""
     var id: Int { index }
 
@@ -95,6 +96,10 @@ struct ExternalSourceError: LocalizedError, Sendable {
     let message: String
     /// The engine's technical message, shown behind a Details button.
     var detail: String?
+    /// The page to open when the source is behind a bot check. Nil for every other failure.
+    var checkURL: URL?
+    /// The package whose jar should receive the clearance. Nil for every other failure.
+    var packageID: String?
     var errorDescription: String? { message }
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
@@ -138,6 +143,11 @@ struct ExternalSourceError: LocalizedError, Sendable {
             return false
         }
         return lower.contains("graphql") || lower.contains("unexpected json") || lower.contains("serializationexception")
+    }
+    static func botCheck(url: URL, packageID: String) -> ExternalSourceError {
+        ExternalSourceError(
+            message: "This site wants to check you're human", detail: url.absoluteString, checkURL: url, packageID: packageID
+        )
     }
     static func of(_ error: Error) -> ExternalSourceError {
         error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
@@ -265,7 +275,7 @@ actor ExternalSourceRegistry {
         if ExternalSourceFixture.isActive { made = TimedAdapter(base: ExternalSourceFixture()); adapters[pkg] = made; return made }
         #endif
         // DexVMAdapter applies the time limit itself, from when its worker starts a call rather than when it was queued.
-        made = DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
+        made = DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path, packageID: pkg)
         adapters[pkg] = made
         return made
     }
