@@ -39,6 +39,8 @@ struct ReaderApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, UserDefaults.standard.bool(forKey: ChapterAlerts.enabledKey) { ChapterAlerts.schedule() }
         }
+        // Downloads finished while the app was suspended: their results reach the queue through the session's delegate.
+        .backgroundTask(.urlSession(BackgroundDownloads.identifier)) { await BackgroundDownloads.shared.eventsDelivered() }
         .modelContainer(container)
     }
 

@@ -165,6 +165,13 @@ protocol ExternalSourceAdapter: Sendable {
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage]
     /// Image bytes fetched the way the source wants them (its own headers).
     func image(source: Int, page: ExternalPage) async throws -> Data
+    /// The one plain request `image` would make, for a download that keeps going while the app is suspended.
+    /// Nil when the source needs to run to get the bytes; callers then use `image`.
+    func imageRequest(source: Int, page: ExternalPage) async -> URLRequest?
+}
+
+extension ExternalSourceAdapter {
+    func imageRequest(source: Int, page: ExternalPage) async -> URLRequest? { nil }
 }
 
 /// Installed packages, reduced to plain values for use off the main actor.
@@ -209,6 +216,9 @@ struct TimedAdapter: ExternalSourceAdapter {
     }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] { try await run { try await $0.pages(source: source, chapter: chapter) } }
     func image(source: Int, page: ExternalPage) async throws -> Data { try await run { try await $0.image(source: source, page: page) } }
+    func imageRequest(source: Int, page: ExternalPage) async -> URLRequest? {
+        (try? await run { await $0.imageRequest(source: source, page: page) }) ?? nil
+    }
 }
 
 extension ExternalSources {

@@ -164,15 +164,11 @@ enum ServerClient {
         }
     }
 
-    /// Downloads to a temporary file named `name`, ready for the importer.
-    static func download(_ url: URL, source: ServerSource, name: String) async throws -> URL {
+    /// Downloads to a file named `name` in `folder`, ready for the importer. It keeps going while the app is suspended.
+    static func download(_ url: URL, source: ServerSource, name: String, into folder: URL) async throws -> URL {
         do {
-            let (file, response) = try await URLSession.shared.download(for: request(url, source: source))
-            try check(response)
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let destination = folder.appendingPathComponent(name)
-            try FileManager.default.moveItem(at: file, to: destination)
+            try check(await BackgroundDownloads.shared.download(request(url, source: source), to: destination))
             return destination
         } catch let error as ServerError {
             throw error

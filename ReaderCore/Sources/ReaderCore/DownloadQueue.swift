@@ -34,7 +34,7 @@ public struct DownloadItem: Identifiable, Equatable, Sendable {
 
 public enum ChapterDownloadStatus: Equatable, Sendable { case notDownloaded, inProgress, downloaded }
 
-/// Queue order and state for downloads, one at a time. No networking.
+/// Queue order and state for downloads. No networking.
 public struct DownloadQueueState: Equatable, Sendable {
     public private(set) var items: [DownloadItem] = []
     public private(set) var isPaused = false
@@ -56,10 +56,10 @@ public struct DownloadQueueState: Equatable, Sendable {
         }
     }
 
-    /// The next waiting item, marked as downloading. Nil while paused or while one is already running.
+    /// The next waiting item, marked as downloading. Nil while paused or when nothing is waiting.
+    /// Several can run at once: the downloader decides how many transfers are active.
     public mutating func startNext() -> DownloadItem? {
-        guard !isPaused, !items.contains(where: { $0.state == .downloading }),
-              let index = items.firstIndex(where: { $0.state == .waiting }) else { return nil }
+        guard !isPaused, let index = items.firstIndex(where: { $0.state == .waiting }) else { return nil }
         items[index].state = .downloading
         return items[index]
     }

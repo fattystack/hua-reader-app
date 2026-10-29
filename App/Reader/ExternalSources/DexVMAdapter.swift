@@ -178,7 +178,36 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         guard let d = Data(base64Encoded: r.body_b64) else { throw ExternalSourceError.failed("unreadable image") }
         return d
     }
+    /// Runs the source's image call with its HTTP recorded and answered by a marker, then keeps the request only if the source
+    /// made exactly one plain GET and handed the marker back unchanged. Anything else (a page fetch first, bytes it unscrambles) is nil.
+    func imageRequest(source: Int, page: ExternalPage) async -> URLRequest? {
+        struct R: Decodable { let body_b64: String }
+        let bridge = bridge
+        let seen = Recorded()
+        guard let r: R = try? await call(background: true, { e in
+            bridge.recorded = []
+            let answer = dex_image_json(e, Int32(source), page.url, page.image_url)
+            seen.requests = bridge.recorded ?? []
+            bridge.recorded = nil
+            return answer
+        }), r.body_b64 == markerImage.base64EncodedString(), seen.requests.count == 1, var request = seen.requests.first,
+              request.httpMethod == "GET", request.httpBody == nil, let url = request.url else { return nil }
+        // The download runs outside the package's session, so its cookies travel in the header.
+        for (name, value) in HTTPCookie.requestHeaderFields(with: WebCheck.jar(for: bridge.packageID).cookies(for: url) ?? []) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        request.httpShouldHandleCookies = false
+        return request
+    }
 }
+
+/// Requests one recording call saw. Written on the dexvm thread, read after the call returns.
+private final class Recorded: @unchecked Sendable {
+    var requests: [URLRequest] = []
+}
+
+/// A 1x1 PNG: what a recorded request answers, so a source that reads the bytes still gets an image.
+private let markerImage = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
 
 /// Largest response handed to a source, so a huge body never reaches the interpreter.
 // shortcut: checked after the download finishes; stream with a delegate if large responses ever hurt memory.
@@ -188,6 +217,8 @@ private let maxBody = 32 << 20
 final class EngineBridge: @unchecked Sendable {
     let packageID: String
     let trace = EngineCallTrace()
+    /// Set while `imageRequest` records: requests are kept here and answered with the marker instead of going out. Dexvm thread only.
+    var recorded: [URLRequest]?
     init(packageID: String) { self.packageID = packageID }
 }
 
@@ -197,19 +228,12 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
     let bridge = user.map { Unmanaged<EngineBridge>.fromOpaque($0).takeUnretainedValue() }
     let req = (try? JSONSerialization.jsonObject(with: Data(String(cString: reqJSON!).utf8))) as? [String: Any] ?? [:]
     nonisolated(unsafe) var out: [String: Any] = ["code": 0, "message": "bad request", "headers": [], "body_b64": NSNull()]
-    // Only web requests; file:, data: and custom schemes stay off limits.
-    if let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) {
-        var r = URLRequest(url: url)
-        r.httpMethod = req["method"] as? String ?? "GET"
-        var suggestedUA: String?
-        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 {
-            // One User-Agent only: this package's browser agent, once a check has bound this host, otherwise the source's own.
-            if h[0].caseInsensitiveCompare("User-Agent") == .orderedSame { suggestedUA = h[1] }
-            else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
-        }
-        let packageID = bridge?.packageID ?? ""
-        r.setValue(WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA), forHTTPHeaderField: "User-Agent")
-        if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
+    let packageID = bridge?.packageID ?? ""
+    let request = engineRequest(req, packageID: packageID)
+    if let request, bridge?.recorded != nil {
+        bridge?.recorded?.append(request)
+        out = ["code": 200, "message": "OK", "headers": [["Content-Type", "image/png"]], "body_b64": markerImage.base64EncodedString()]
+    } else if let r = request, let url = r.url {
         let sem = DispatchSemaphore(value: 0)
         WebCheck.session(for: packageID).dataTask(with: r) { data, resp, error in
             if let data, data.count > maxBody {
@@ -238,4 +262,20 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
     }
     let data = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8)
     return strdup(String(decoding: data, as: UTF8.self))
+}
+
+/// The request the engine asked for. Only web requests; file:, data: and custom schemes stay off limits.
+private func engineRequest(_ req: [String: Any], packageID: String) -> URLRequest? {
+    guard let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+    var r = URLRequest(url: url)
+    r.httpMethod = req["method"] as? String ?? "GET"
+    var suggestedUA: String?
+    for h in req["headers"] as? [[String]] ?? [] where h.count == 2 {
+        // One User-Agent only: this package's browser agent, once a check has bound this host, otherwise the source's own.
+        if h[0].caseInsensitiveCompare("User-Agent") == .orderedSame { suggestedUA = h[1] }
+        else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+    }
+    r.setValue(WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA), forHTTPHeaderField: "User-Agent")
+    if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
+    return r
 }

@@ -19,13 +19,15 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(DownloadQueueState.status(of: nil, stem: "a", library: ["a"]), .downloaded)
     }
 
-    func testRunsOneAtATimeInOrder() {
+    func testStartsEveryWaitingItemInOrder() {
         var queue = DownloadQueueState()
         queue.add([item("a"), item("b")])
         XCTAssertEqual(queue.startNext()?.id, "a")
+        XCTAssertEqual(queue.startNext()?.id, "b")
         XCTAssertNil(queue.startNext())
         queue.finish("a")
-        XCTAssertEqual(queue.startNext()?.id, "b")
+        XCTAssertNil(queue.startNext())
+        XCTAssertEqual(queue.items.map(\.state), [.done, .downloading])
     }
 
     func testAddSkipsKnownItemsAndRequeuesFailed() {

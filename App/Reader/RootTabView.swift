@@ -35,9 +35,7 @@ struct RootTabView: View {
         .environment(downloads)
         .environment(tracking)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { downloads.enteredBackground() }
             if phase == .active {
-                downloads.enteredForeground()
                 Task { await tracking.retryPending() }
                 Task { await ExternalSources.checkForUpdates(in: modelContext) }
             }
