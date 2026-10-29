@@ -93,6 +93,8 @@ struct BrowseView: View {
                     ForEach(ordered) { entry in
                         if let row = byID[entry.id] { listRow(row) }
                     }
+                    // v3: 16pt sides; two-line rows reach the 58pt minimum instead of growing past it.
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     if !downloadedOnly, searchTerm.isEmpty { addServerRow }
                 } header: {
                     ListHeader("Your sources")
@@ -103,6 +105,7 @@ struct BrowseView: View {
                 }
             }
         }
+        .environment(\.defaultMinListRowHeight, 58) // v3 source rows
         .overlay {
             if searching, results?.isEmpty ?? true, externalResults.isEmpty {
                 ProgressView()
@@ -372,17 +375,20 @@ struct SourceLine: View {
     var showsChevron = true
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             SourceInitialTile(name: name)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(name)
+                    .font(.callout)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.subheadline)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Separator starts under the name, not under the tile's letter.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
