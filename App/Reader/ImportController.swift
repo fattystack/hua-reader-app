@@ -107,6 +107,9 @@ final class ImportController {
         defer { try? FileManager.default.removeItem(at: inbox) }
         let libraryRoot = LibraryFiles.root()
         let fallbackDate = Date.now.formatted(date: .abbreviated, time: .omitted)
+        // PDF pages render at this screen's real pixel size, so they match Files at 1x.
+        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.nativeBounds.size ?? .zero
+        let pdfLongSide = max(ComicImporter.pdfPageLongSide, screen.width, screen.height)
 
         let batch: ImportBatch
         do {
@@ -127,7 +130,8 @@ final class ImportController {
                 let result = ComicImporter.build(
                     staged: staged,
                     libraryRoot: libraryRoot,
-                    fallbackDate: fallbackDate
+                    fallbackDate: fallbackDate,
+                    pdfLongSide: pdfLongSide
                 ) { event in
                     continuation.yield(event)
                 }
