@@ -22,10 +22,7 @@ struct ChapterNeighborInfo: Equatable {
 
 struct ChapterTransitionModel: Equatable {
     var finishedTitle: String = ""
-    /// The source marks a finished chapter read. Shown even in Incognito, where only the sync line below is hidden.
-    var markedRead: Bool = false
-    /// A finished chapter is also sent to tracking, which Incognito never does.
-    var synced: Bool = false
+    var tracked: Bool = false
     var next: ChapterNeighborInfo?
     var previous: ChapterNeighborInfo?
     /// "Ch 13" for the pull ring. Empty when there is no next chapter.
@@ -98,8 +95,7 @@ enum ChapterCatalog {
         let previous = sequence.previous(of: currentID)
         return ChapterTransitionModel(
             finishedTitle: ChapterNavigation.displayTitle(currentTitle),
-            markedRead: tracked,
-            synced: tracked && Privacy.recordsProgress,
+            tracked: tracked && Privacy.recordsProgress,
             next: next.map(info),
             previous: previous.map(info),
             pull: next.map { ChapterNavigation.pullLabel($0.title) } ?? "",
@@ -255,11 +251,11 @@ struct ChapterTransitionCards: View {
                 .tracking(-0.2)
                 .foregroundStyle(.white)
                 .padding(.top, 4)
-            if model.markedRead {
+            if model.tracked {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 12, weight: .bold))
-                    Text(model.synced ? "Marked as read · synced to tracking" : "Marked as read")
+                    Text("Marked as read · synced to tracking")
                         .font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(ChapterPalette.ok)
