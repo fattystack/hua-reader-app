@@ -96,13 +96,12 @@ struct ExternalCover: View {
     let pkg: String
     let source: Int
     let url: String
+    /// The series page supplies its own 112×168 clip. Grids keep the small corner radius.
+    var fills = false
     @State private var image: UIImage?
 
     var body: some View {
-        Rectangle().fill(.quaternary)
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        coverShape
             .task {
                 guard !url.isEmpty else { return }
                 let adapter = await ExternalSources.adapter(pkg)
@@ -111,6 +110,19 @@ struct ExternalCover: View {
                 image = UIImage(data: data)
             }
             .accessibilityHidden(true)
+    }
+
+    private var coverShape: some View {
+        let tile = Rectangle().fill(.quaternary)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+        return Group {
+            if fills {
+                tile.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                tile.aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+        }
     }
 }
 
@@ -265,7 +277,7 @@ private struct ExternalReading: Identifiable {
 }
 
 /// Series details and chapters: tap one to stream it from the source, or download it into the library.
-// shortcut: reading leaves no History or progress yet; a series has no library identity until it gets one (F19 3b).
+/// Start opens the oldest chapter. This source does not store reading progress, so there is no Continue yet.
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
     @State private var series: ExternalSeries
@@ -286,8 +298,6 @@ struct ExternalSeriesView: View {
     @State private var resolvedBase = ""
     @State private var failedChapter: ExternalChapter?
     @State private var confirmingRemove = false
-    @State private var libraryTaps = 0
-    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
 
     init(route: ExternalSeriesRoute) {
         self.route = route
@@ -308,7 +318,7 @@ struct ExternalSeriesView: View {
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
             genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
             summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url)))
+            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)))
     }
 
     private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
@@ -324,59 +334,71 @@ struct ExternalSeriesView: View {
         return savedExternal.first { $0.inLibrary && $0.externalKey == key }
     }
 
-    private var libraryButton: some View {
-        let inLibrary = saved != nil
-        return Button {
-            libraryTaps += 1
-            if inLibrary { confirmingRemove = true } else {
-                library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
-            }
-        } label: {
-            Label(inLibrary ? "In Library" : "Add to Library", systemImage: inLibrary ? "heart.fill" : "heart")
-                .frame(maxWidth: .infinity, minHeight: 28)
+    private func changeLibrary() {
+        if saved != nil { confirmingRemove = true } else {
+            library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .tint(inLibrary ? Color.accentColor : .secondary)
-        .accessibilityLabel(inLibrary ? "In Library" : "Add to Library")
-        .accessibilityHint(inLibrary ? "Removes the series from your Library" : "Saves the series without downloading it")
-        .sensoryFeedback(.impact(weight: .light), trigger: libraryTaps) { _, _ in hapticsEnabled }
+    }
+
+    private var headerMeta: String? {
+        let parts = [about.status, about.sourceName].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let shown = SeriesChapterOrder.displayed(
+            chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst, showNewestFirst: !oldestFirst
+        )
+        let resumeChapter = SeriesResume.target(
+            in: chapters.map { UnreadSeriesChapter(chapterID: $0.url) },
+            storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst,
+            readAgain: SeriesDetailCapabilities.external.readAgainWhenFinished
+        ).flatMap { target in chapters.first { $0.url == target.id } }
+        SeriesDetailView(
+            title: series.title,
+            author: series.author.isEmpty ? nil : series.author,
+            meta: headerMeta,
+            about: about,
+            chapters: shown.map { chapter in
+                SeriesChapterItem(
+                    id: chapter.url,
+                    label: AnyView(ExternalChapterRow(chapter: chapter, opening: opening == chapter)),
+                    trailing: AnyView(downloadButton(chapter, library: seriesComics)),
+                    enabled: opening == nil,
+                    open: { open(chapter) }
+                )
+            },
+            heading: SeriesDetailCopy.heading(count: chapters.count),
+            showsChapters: !chapters.isEmpty,
+            sort: SeriesDetailCapabilities.external.sort
+                ? SeriesSortControl(newestFirst: !oldestFirst) { oldestFirst.toggle() } : nil,
+            resume: resumeChapter.map { chapter in
+                SeriesResumeControl(
+                    title: SeriesResumeTitles.streaming.start,
+                    accessibilityLabel: "Start \(chapter.name)",
+                    busy: opening != nil
+                ) { open(chapter) }
+            },
+            library: SeriesLibraryControl(
+                inLibrary: saved != nil,
+                hint: SeriesDetailCopy.libraryHint(inLibrary: saved != nil),
+                haptics: true,
+                action: changeLibrary,
+                longPress: SeriesDetailCapabilities.external.libraryLongPress ? changeLibrary : nil
+            ),
+            share: nil,
+            tracking: nil,
+            isLoading: false,
+            isEmpty: false,
+            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)),
+            banner: AnyView(failureBanner)
+        )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {
                 if let saved { library.remove(saved, context: modelContext) }
             }
         } message: {
             Text("“\(series.title)” will no longer be in your Library. Downloaded chapters stay on this device.")
-        }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 16) {
-                    ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url).frame(width: 110)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(series.title).font(.title3.bold())
-                        if !series.author.isEmpty { Text(series.author).foregroundStyle(.secondary) }
-                    }
-                }
-                libraryButton
-                if let failure {
-                    if failure.checkURL != nil {
-                        SourceLoadFailure(error: failure, prominent: false) {
-                            if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
-                        } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
-                    } else {
-                        HStack {
-                            Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                            ExternalErrorDetailsButton(error: failure)
-                        }
-                    }
-                }
-                SeriesAboutSection(info: about).padding(.horizontal, -16)
-                if !chapters.isEmpty { chapterList }
-            }
-            .padding()
         }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -426,32 +448,22 @@ struct ExternalSeriesView: View {
         .refreshable { await load() }
     }
 
-    private var chapterList: some View {
-        let shown = oldestFirst ? Array(chapters.reversed()) : chapters
-        let library = seriesComics
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("\(chapters.count) \(chapters.count == 1 ? "Chapter" : "Chapters")").font(.headline)
-                Spacer()
-                Button { oldestFirst.toggle() } label: {
-                    Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Sort chapters")
-                .accessibilityValue(oldestFirst ? "Oldest first" : "Newest first")
-            }
-            LazyVStack(spacing: 0) {
-                ForEach(shown, id: \.url) { chapter in
-                    HStack(spacing: 0) {
-                        Button { open(chapter) } label: {
-                            ExternalChapterRow(chapter: chapter, opening: opening == chapter)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(opening != nil)
-                        downloadButton(chapter, library: library)
+    @ViewBuilder private var failureBanner: some View {
+        if let failure {
+            Group {
+                if failure.checkURL != nil {
+                    SourceLoadFailure(error: failure, prominent: false) {
+                        if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
+                    } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
+                } else {
+                    HStack {
+                        Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        ExternalErrorDetailsButton(error: failure)
                     }
-                    Divider()
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
         }
     }
 
@@ -481,28 +493,20 @@ struct ExternalSeriesView: View {
         return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: chapter.name), library: Set(library.keys))
     }
 
-    @ViewBuilder
     private func downloadButton(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> some View {
-        switch status(of: chapter, library: library) {
-        case .notDownloaded:
-            Button {
+        let status = status(of: chapter, library: library)
+        let comic = library[DownloadItem.stem(of: chapter.name)]
+        return SeriesDownloadButton(
+            title: chapter.name,
+            offer: SeriesDownloadOffer.offer(
+                sourceDownloads: SeriesDetailCapabilities.external.downloads, canFetch: true, status: status
+            ),
+            download: {
                 downloads.add([chapter], series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
-            } label: {
-                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Download \(chapter.name)")
-        case .inProgress:
-            ProgressView().frame(width: 44, height: 44)
-                .accessibilityLabel("Downloading \(chapter.name)")
-        case .downloaded:
-            let comic = library[DownloadItem.stem(of: chapter.name)]
-            Button { openComic = comic?.id } label: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
-            }
-            .disabled(comic == nil)
-            .accessibilityLabel("Downloaded \(chapter.name)")
-            .accessibilityHint("Opens the downloaded copy")
-        }
+            },
+            open: { openComic = comic?.id },
+            canOpen: comic != nil
+        )
     }
 
     private func load() async {
@@ -538,12 +542,14 @@ private struct ExternalChapterRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(chapter.name).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                Text(chapter.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
             if opening { ProgressView() }
         }
+        .padding(.leading, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 44)
         .contentShape(Rectangle())

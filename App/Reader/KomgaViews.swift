@@ -202,69 +202,54 @@ private struct KomgaBooksView: View {
         Dictionary(comics.filter { $0.seriesName == route.series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The book in progress, else the first unread one.
-    private var resumeBook: KomgaBook? {
-        books.last { $0.readProgress.map { !$0.completed } ?? false } ?? books.first { $0.readProgress == nil }
+    private var resumeTarget: SeriesResumeTarget? {
+        SeriesResume.target(
+            in: books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst,
+            readAgain: SeriesDetailCapabilities.komga.readAgainWhenFinished
+        )
     }
 
     var body: some View {
         let server = route.server
-        let shown = newestFirst ? Array(books.reversed()) : books
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                hero
-                actionRow
-                SeriesAboutSection(info: about)
-                HStack {
-                    Text("\(books.count) \(books.count == 1 ? "Chapter" : "Chapters")")
-                        .font(.title3.bold())
-                    Spacer()
-                    Button { newestFirst.toggle() } label: {
-                        Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Sort chapters")
-                    .accessibilityValue(newestFirst ? "Newest first" : "Oldest first")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 20)
-                ForEach(shown) { book in
-                    HStack(spacing: 0) {
-                        Button { reading = book } label: {
-                            ChapterRow(book: book)
-                        }
-                        .buttonStyle(.plain)
-                        downloadButton(book)
-                    }
-                    Divider().padding(.leading, 16)
-                }
-                moreLikeThis
-            }
-            .padding(.bottom, 96)
-        }
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 360).ignoresSafeArea()
-        }
-        .overlay {
-            if !loaded { ProgressView() } else if books.isEmpty && errorMessage == nil {
-                ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if let book = resumeBook {
-                Button { reading = book } label: {
-                    Label(book.readProgress == nil ? "Start" : "Resume", systemImage: "book.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 22)
-                        .frame(minHeight: 50)
-                        .foregroundStyle(.white)
-                        .background(Color.accentColor, in: Capsule())
-                        .shadow(color: Color.accentColor.opacity(0.4), radius: 12, y: 6)
-                }
-                .padding(.bottom, 12)
-                .accessibilityLabel("\(book.readProgress == nil ? "Start" : "Resume") \(book.title)")
-            }
-        }
+        let shown = SeriesChapterOrder.displayed(
+            books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst, showNewestFirst: newestFirst
+        )
+        let resumeBook = resumeTarget.flatMap { target in books.first { $0.id == target.id } }
+        SeriesDetailView(
+            title: series.title,
+            author: series.authorText,
+            meta: [series.statusText, route.server.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            about: about,
+            chapters: shown.map { book in
+                SeriesChapterItem(
+                    id: book.id,
+                    label: AnyView(ChapterRow(book: book)),
+                    trailing: AnyView(downloadButton(book)),
+                    open: { reading = book }
+                )
+            },
+            heading: SeriesDetailCopy.heading(count: books.count),
+            showsChapters: true,
+            sort: SeriesDetailCapabilities.komga.sort
+                ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
+            resume: resumeBook.map { book in
+                let label = (resumeTarget?.title(.komga)) ?? "Resume"
+                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { reading = book }
+            },
+            library: SeriesLibraryControl(
+                inLibrary: saved?.inLibrary == true,
+                hint: SeriesDetailCopy.libraryHint(inLibrary: saved?.inLibrary == true),
+                haptics: false,
+                action: toggleSaved,
+                longPress: SeriesDetailCapabilities.komga.libraryLongPress ? toggleSaved : nil
+            ),
+            share: SeriesShareControl(title: route.series.title, url: route.server.api.seriesPage(route.series.id)),
+            tracking: SeriesTrackingControl(linked: trackingController.isLinked(series: route.series.title)) { tracking = true },
+            isLoading: !loaded,
+            isEmpty: loaded && books.isEmpty && errorMessage == nil,
+            cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
+            footer: AnyView(moreLikeThis)
+        )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -332,55 +317,22 @@ private struct KomgaBooksView: View {
         try? modelContext.save()
     }
 
-    @ViewBuilder
     private func downloadButton(_ book: KomgaBook) -> some View {
         let stem = DownloadItem.stem(of: book.title)
         let url = route.server.api.file(book: book.id)
         let item = url.flatMap { downloads.item($0) }
         let library = seriesComics
-        switch DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys)) {
-        case .notDownloaded:
-            Button {
+        let status = DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys))
+        return SeriesDownloadButton(
+            title: book.title,
+            offer: SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.komga.downloads, canFetch: true, status: status),
+            download: {
                 downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
                               importer: importer, context: modelContext)
-            } label: {
-                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Download \(book.title)")
-        case .inProgress:
-            ProgressView().frame(width: 44, height: 44)
-                .accessibilityLabel("Downloading \(book.title)")
-        case .downloaded:
-            Button { openComic = library[stem]?.id } label: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
-            }
-            .disabled(library[stem] == nil)
-            .accessibilityLabel("Downloaded \(book.title)")
-            .accessibilityHint("Opens the downloaded copy")
-        }
-    }
-
-    private var hero: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            OPDSThumbnail(url: route.server.api.seriesThumbnail(route.series.id), source: route.server.source)
-                .frame(width: 112, height: 168)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(series.title).font(.title2.bold())
-                if let author = series.authorText {
-                    Text(author).font(.body).foregroundStyle(.secondary)
-                }
-                Text([series.statusText, route.server.title].compactMap { $0 }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+            },
+            open: { openComic = library[stem]?.id },
+            canOpen: library[stem] != nil
+        )
     }
 
     /// Chapters that are neither downloaded nor downloading.
@@ -390,48 +342,6 @@ private struct KomgaBooksView: View {
             let item = route.server.api.file(book: $0.id).flatMap { downloads.item($0) }
             return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: $0.title), library: library) == .notDownloaded
         }
-    }
-
-    private var actionRow: some View {
-        let inLibrary = saved?.inLibrary == true
-        return HStack(spacing: 0) {
-            actionButton(inLibrary ? "In Library" : "Add to Library", inLibrary ? "heart.fill" : "heart", highlighted: inLibrary) {
-                toggleSaved()
-            }
-            .accessibilityLabel(inLibrary ? "In Library" : "Add to Library")
-            .accessibilityHint(inLibrary ? "Removes the series from your Library" : "Saves the series without downloading it")
-            // shortcut: follow-per-series for Chapter Alerts doesn't exist (all server series are followed).
-            Group {
-                if let url = route.server.api.seriesPage(route.series.id) {
-                    ShareLink(item: url, subject: Text(route.series.title)) { actionLabel("Share", "square.and.arrow.up") }
-                } else {
-                    ShareLink(item: route.series.title) { actionLabel("Share", "square.and.arrow.up") }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Share \(route.series.title)")
-            actionButton("Tracking", "chart.line.uptrend.xyaxis", highlighted: trackingController.isLinked(series: route.series.title)) {
-                tracking = true
-            }
-            .accessibilityLabel("Tracking")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    private func actionButton(_ title: String, _ symbol: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(title, symbol, highlighted: highlighted) }
-            .frame(maxWidth: .infinity)
-    }
-
-    private func actionLabel(_ title: String, _ symbol: String, highlighted: Bool = false) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).font(.title3).frame(height: 28)
-            Text(title).font(.caption.weight(.medium))
-        }
-        .foregroundStyle(highlighted ? Color.accentColor : .secondary)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .contentShape(Rectangle())
     }
 
     private var series: KomgaSeries { fetched ?? route.series }

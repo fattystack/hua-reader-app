@@ -1,81 +1,80 @@
-import SwiftData
+import ReaderCore
 import SwiftUI
 
-/// Series-style screen for an imported comic: cover, progress and a Read button (same look as the Komga series screen).
+/// A file already in the library, shown on the shared series page. One file is one chapter.
+/// Page position stays inside the reader; this page only says whether that chapter is unread, in progress, or read.
 struct ComicDetailView: View {
     let comic: ComicRecord
+    @Environment(Trackers.self) private var trackingController
     @State private var reading = false
     @State private var tracking = false
 
     private var series: String { comic.seriesName ?? comic.title }
 
-    private var buttonTitle: String {
-        switch comic.progress {
-        case .unread: "Read"
-        case .reading: "Continue"
-        case .finished: "Read again"
-        }
-    }
+    private var chapter: LocalSeriesChapter { LocalSeriesChapter(id: comic.id.uuidString, progress: comic.progress) }
 
-    private var progressText: String {
-        switch comic.progress {
-        case .unread: "Not started"
-        case .reading: "Page \(comic.lastPage + 1) of \(comic.pageCount)"
-        case .finished: "Finished"
+    private var resume: SeriesResumeControl? {
+        guard let target = SeriesResume.target(
+            in: [chapter], storedNewestFirst: SeriesDetailCapabilities.local.storedNewestFirst,
+            readAgain: SeriesDetailCapabilities.local.readAgainWhenFinished
+        ) else { return nil }
+        let title = target.title(.local)
+        return SeriesResumeControl(title: title, accessibilityLabel: "\(title) \(comic.title)", identifier: "read-button") {
+            reading = true
         }
     }
 
     var body: some View {
-        ScrollView {
-            HStack(alignment: .bottom, spacing: 16) {
-                FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720)
-                    .frame(width: 112, height: 168)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                    .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(comic.title).font(.title2.bold())
-                    Text("\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Text(progressText)
-                        .font(.subheadline)
-                        .foregroundStyle(comic.progress == .unread || comic.progress == .finished ? Color.secondary : Color.accentColor)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 96)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-        }
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 360).ignoresSafeArea()
-        }
-        .overlay(alignment: .bottom) {
-            Button { reading = true } label: {
-                Label(buttonTitle, systemImage: "book.fill")
-                    .font(.headline)
-                    .padding(.horizontal, 22)
-                    .frame(minHeight: 50)
-                    .foregroundStyle(.white)
-                    .background(Color.accentColor, in: Capsule())
-                    .shadow(color: Color.accentColor.opacity(0.4), radius: 12, y: 6)
-            }
-            .padding(.bottom, 12)
-            .accessibilityIdentifier("read-button")
-            .accessibilityLabel("\(buttonTitle) \(comic.title)")
-        }
+        SeriesDetailView(
+            title: comic.title,
+            author: nil,
+            meta: "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
+            about: SeriesAboutInfo(title: comic.title),
+            chapters: [
+                SeriesChapterItem(
+                    id: chapter.chapterID,
+                    label: AnyView(LocalChapterLabel(title: comic.title, state: chapter.seriesReadState)),
+                    trailing: AnyView(EmptyView()),
+                    open: { reading = true }
+                ),
+            ],
+            heading: SeriesDetailCopy.heading(count: 1),
+            showsChapters: true,
+            sort: nil,
+            resume: resume,
+            library: nil,
+            share: nil,
+            tracking: SeriesDetailCapabilities.local.tracking
+                ? SeriesTrackingControl(linked: trackingController.isLinked(series: series)) { tracking = true } : nil,
+            isLoading: false,
+            isEmpty: false,
+            cover: AnyView(FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720))
+        )
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { tracking = true } label: { Image(systemName: "chart.line.uptrend.xyaxis") }
-                    .accessibilityLabel("Tracking")
-            }
-        }
         .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
         .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic) }
+    }
+}
+
+private struct LocalChapterLabel: View {
+    let title: String
+    let state: SeriesReadState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                Text(state.label)
+                    .font(.footnote)
+                    .foregroundStyle(state == .inProgress ? Color.accentColor : .secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
