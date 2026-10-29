@@ -44,7 +44,7 @@ struct SeriesTrackingControl {
 }
 
 /// The series page every source uses: cover and title, About, Add to Library, Continue/Start, and the chapter list.
-/// The cover is one view, 112 by 168, clipped to `Theme.coverRadius`, so a later change can mark it as the reader zoom's source.
+/// The cover is one view, 112 by 168, clipped to `Theme.coverRadius`. It is the source of the reader zoom when the caller passes `zoom`.
 struct SeriesDetailView: View {
     var title: String
     var author: String?
@@ -63,6 +63,8 @@ struct SeriesDetailView: View {
     var cover: AnyView
     var banner: AnyView = AnyView(EmptyView())
     var footer: AnyView = AnyView(EmptyView())
+    /// The caller's namespace; its reader presentation adds `readerZoom(in:)` with the same one.
+    var zoom: Namespace.ID?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -99,12 +101,13 @@ struct SeriesDetailView: View {
         }
     }
 
-    /// A single cover view. Do not wrap it, and do not attach the reader zoom transition here.
+    /// A single cover view. Do not wrap it: it is the zoom source, so it has to be the view that is 112 by 168.
     private var header: some View {
         HStack(alignment: .bottom, spacing: 16) {
             cover
                 .frame(width: 112, height: 168)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                .readerZoomSource(in: zoom)
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -305,6 +308,35 @@ private struct ResumeIdentifier: ViewModifier {
     func body(content: Content) -> some View {
         if let identifier {
             content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
+    }
+}
+
+/// The reader opens as a zoom out of the series cover on iOS 18+. iOS 17 and Reduce Motion keep the full-screen slide-up.
+/// Attach `readerZoomSource` to the cover and `readerZoom` to the view a `fullScreenCover` presents, with the same namespace.
+extension View {
+    @ViewBuilder func readerZoomSource(in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let namespace {
+            matchedTransitionSource(id: "series-cover", in: namespace) {
+                $0.clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            }
+        } else {
+            self
+        }
+    }
+
+    func readerZoom(in namespace: Namespace.ID) -> some View { modifier(ReaderZoom(namespace: namespace)) }
+}
+
+private struct ReaderZoom: ViewModifier {
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18, *), !reduceMotion {
+            content.navigationTransition(.zoom(sourceID: "series-cover", in: namespace))
         } else {
             content
         }

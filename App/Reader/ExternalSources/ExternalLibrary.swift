@@ -107,6 +107,8 @@ private struct ExternalLibraryDialogs: ViewModifier {
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var toastAnimation: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.15) }
+
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
@@ -134,13 +136,30 @@ private struct ExternalLibraryDialogs: ViewModifier {
                         .accessibilityIdentifier("library-toast")
                 }
             }
-            .animation(reduceMotion ? nil : .default, value: controller.toast)
+            .animation(toastAnimation, value: controller.toast)
             .task(id: controller.toast) {
                 guard controller.toast != nil else { return }
                 try? await Task.sleep(for: .seconds(2))
                 controller.toast = nil
             }
     }
+}
+
+/// The button style for a Browse cover that long-press adds: it shrinks to 0.97 while held, then springs back. Reduce Motion skips the scale.
+/// A style, not a gesture callback: a state change on the long-press gesture claims the touch and drops plain taps.
+struct CoverPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let animation: Animation = configuration.isPressed ? .easeOut(duration: 0.5) : .spring(duration: 0.3, bounce: 0.3)
+        return configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(animation, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == CoverPressStyle {
+    static var coverPress: CoverPressStyle { CoverPressStyle() }
 }
 
 private struct ExternalLibraryActions: ViewModifier {
@@ -194,9 +213,20 @@ extension View {
         modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved))
     }
 
-    /// A saved cover is dimmed a little and carries a heart in its corner.
-    func libraryBadge(_ saved: Bool) -> some View {
-        opacity(saved ? 0.6 : 1)
+    /// A saved cover is dimmed a little and carries a heart in its corner; both ease in when the series is added.
+    func libraryBadge(_ saved: Bool) -> some View { modifier(LibraryBadge(saved: saved)) }
+}
+
+private struct LibraryBadge: ViewModifier {
+    let saved: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var popAnimation: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0.4) }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(saved ? 0.6 : 1)
+            .animation(.easeOut(duration: 0.2), value: saved)
             .overlay(alignment: .topLeading) {
                 if saved {
                     Image(systemName: "heart.fill")
@@ -206,8 +236,10 @@ extension View {
                         .background(.black.opacity(0.7), in: Circle()) // dark like CoverBadge: an accent circle vanishes on indigo covers
                         .padding(4)
                         .accessibilityHidden(true)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0))
                 }
             }
+            .animation(popAnimation, value: saved)
     }
 }
 
