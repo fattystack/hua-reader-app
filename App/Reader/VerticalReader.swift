@@ -8,6 +8,9 @@ struct VerticalReader: View {
     @Binding var page: Int
     var seekToken: Int
     var background: Color
+    /// Resolved night light for this comic or series. The wash sits on the page image.
+    var nightLight = false
+    var warmth = NightLight.defaultWarmth
     @Environment(\.displayScale) private var displayScale
     var onCenterTap: () -> Void
     /// The sizes the stack is laid out with. Trails `pages` so a size change above the current page can be
@@ -44,6 +47,7 @@ struct VerticalReader: View {
                                 contentMode: .fit
                             )
                                 .frame(width: geo.size.width, height: height)
+                                .overlay { NightLightOverlay(enabled: nightLight, warmth: warmth) }
                                 .background(alignmentReader(index: index))
                                 .overlay(alignment: .top) { marker(index: index) }
                                 .id(index)

@@ -11,6 +11,9 @@ struct PagedReader: UIViewRepresentable {
     let perSlot: Int
     let maxPixel: CGFloat
     let background: UIColor
+    /// Multiply opacity of the amber wash. Zero hides it. The wash is fitted to each page image, not the letterbox.
+    var nightLightOpacity: Double = 0
+    var nightLightMultiplies: Bool = true
     @Binding var page: Int
     var onCenterTap: () -> Void
 
@@ -33,6 +36,7 @@ struct PagedReader: UIViewRepresentable {
         view.maxPixel = maxPixel
         view.backgroundColor = background
         view.setPages(urls, rtl: rtl, perSlot: perSlot, background: background)
+        view.applyNightLight(opacity: CGFloat(nightLightOpacity), multiplies: nightLightMultiplies)
         if view.currentSlot != view.slot(of: page) {
             view.scrollTo(page: page, animated: false)
         }
@@ -62,6 +66,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var slotViews: [ZoomingPageView] = []
     private var ignoreScroll = false
     private var appliedWidth: CGFloat = 0
+    private var nightLightOpacity: CGFloat = 0
+    private var nightLightMultiplies = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -117,6 +123,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         }
         currentSlot = min(page / perSlot, max(0, slotViews.count - 1))
         appliedWidth = 0
+        applyNightLight(opacity: nightLightOpacity, multiplies: nightLightMultiplies)
         setNeedsLayout()
     }
 
@@ -217,6 +224,12 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: nextSlot))
     }
 
+    func applyNightLight(opacity: CGFloat, multiplies: Bool) {
+        nightLightOpacity = opacity
+        nightLightMultiplies = multiplies
+        slotViews.forEach { $0.applyNightLight(opacity: opacity, multiplies: multiplies) }
+    }
+
     /// Current slot plus the next three are decoded; the rest are released.
     private func refreshImages() {
         for (index, view) in slotViews.enumerated() {
@@ -245,11 +258,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     init(urls: [URL], rtl: Bool) {
         self.urls = urls
         self.rtl = rtl
-        imageViews = urls.map { _ in
-            let view = UIImageView()
-            view.contentMode = .scaleAspectFit
-            return view
-        }
+        imageViews = urls.map { _ in FitImageView() }
         super.init(frame: .zero)
         minimumZoomScale = 1
         maximumZoomScale = 2.5
@@ -279,6 +288,12 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         let cell = bounds.width / CGFloat(max(1, imageViews.count))
         for (position, view) in content.subviews.enumerated() {
             view.frame = CGRect(x: cell * CGFloat(position), y: 0, width: cell, height: bounds.height)
+        }
+    }
+
+    func applyNightLight(opacity: CGFloat, multiplies: Bool) {
+        for case let image as FitImageView in imageViews {
+            image.applyNightLight(opacity: opacity, multiplies: multiplies)
         }
     }
 
@@ -336,5 +351,58 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         let width = bounds.width / scale
         let height = bounds.height / scale
         zoom(to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height), animated: true)
+    }
+}
+
+/// Aspect-fit page image with the night-light wash fitted to the drawn image, not the letterbox.
+@MainActor
+fileprivate final class FitImageView: UIImageView {
+    private let nightLight = UIView()
+    private var nightOpacity: CGFloat = 0
+    private var nightMultiplies = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentMode = .scaleAspectFit
+        isUserInteractionEnabled = false
+        nightLight.isUserInteractionEnabled = false
+        nightLight.isAccessibilityElement = false
+        nightLight.backgroundColor = .clear
+        nightLight.isHidden = true
+        addSubview(nightLight)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var image: UIImage? {
+        didSet { setNeedsLayout() }
+    }
+
+    func applyNightLight(opacity: CGFloat, multiplies: Bool) {
+        nightOpacity = opacity
+        nightMultiplies = multiplies
+        let shown = opacity > 0
+        nightLight.isHidden = !shown
+        nightLight.backgroundColor = UIColor(
+            red: NightLight.red, green: NightLight.green, blue: NightLight.blue, alpha: opacity
+        )
+        nightLight.layer.compositingFilter = multiplies ? "multiplyBlendMode" : nil
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        nightLight.frame = fittedImageFrame
+    }
+
+    /// The rect `scaleAspectFit` uses for `image` inside `bounds`. Empty until a page is decoded.
+    private var fittedImageFrame: CGRect {
+        guard let image, image.size.width > 0, image.size.height > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
+        let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
     }
 }

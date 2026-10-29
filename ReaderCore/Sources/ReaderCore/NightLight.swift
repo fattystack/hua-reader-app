@@ -1,13 +1,14 @@
 import Foundation
 
-/// App-wide amber page tint. Keys match the reader sheet's `@AppStorage` so a value written
-/// here is the one the overlay reads.
+/// App-wide amber page tint. These keys are the defaults. A comic or series can override them;
+/// the page image is given the value that wins.
 public enum NightLight: Sendable {
     public static let enabledKey = "readerNightLight"
     public static let warmthKey = "readerNightLightWarmth"
     /// About 40% when the reader has never stored a warmth.
     public static let defaultWarmth = 0.4
-    /// Full warmth. The wash stays translucent so line art still reads.
+    /// Full warmth. Multiply at this opacity turns white paper a clear peach and leaves black ink black.
+    /// The default warmth (40%) is a warm cream, so the top of the slider does not need to go higher.
     public static let maxOpacity = 0.45
     /// #FF9A3C
     public static let red = 1.0
@@ -24,32 +25,20 @@ public enum NightLight: Sendable {
         return clampedWarmth(warmth) * maxOpacity
     }
 
-    /// Soft light still colors a black page. Multiply would leave the default background unchanged.
+    /// Multiply turns white paper amber and leaves black ink black. Soft light leaves both unchanged.
     /// Reduce Transparency asks for a flat wash instead of a blend.
-    public static func usesSoftLight(reduceTransparency: Bool) -> Bool {
+    public static func usesMultiply(reduceTransparency: Bool) -> Bool {
         !reduceTransparency
     }
-}
 
-public struct NightLightSettings: Equatable, Sendable {
-    public var enabled: Bool
-    public var warmth: Double
-
-    public init(enabled: Bool, warmth: Double) {
-        self.enabled = enabled
-        self.warmth = warmth
-    }
-
-    public static let `default` = NightLightSettings(enabled: false, warmth: NightLight.defaultWarmth)
-
-    public func save(to defaults: UserDefaults) {
-        defaults.set(enabled, forKey: NightLight.enabledKey)
-        defaults.set(NightLight.clampedWarmth(warmth), forKey: NightLight.warmthKey)
-    }
-
-    public static func load(from defaults: UserDefaults) -> NightLightSettings {
-        let enabled = (defaults.object(forKey: NightLight.enabledKey) as? Bool) ?? false
-        let warmth = (defaults.object(forKey: NightLight.warmthKey) as? Double) ?? NightLight.defaultWarmth
-        return NightLightSettings(enabled: enabled, warmth: NightLight.clampedWarmth(warmth))
+    /// Multiply of this tint over an opaque page channel, composited by `opacity`.
+    /// White (`base` 1) warms toward amber. Black (`base` 0) stays black.
+    public static func composited(base: Double, opacity: Double) -> (red: Double, green: Double, blue: Double) {
+        let alpha = min(1, max(0, opacity))
+        func channel(_ base: Double, _ source: Double) -> Double {
+            let multiplied = base * source
+            return (1 - alpha) * base + alpha * multiplied
+        }
+        return (channel(base, red), channel(base, green), channel(base, blue))
     }
 }

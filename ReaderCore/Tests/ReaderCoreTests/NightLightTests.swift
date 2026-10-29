@@ -4,9 +4,7 @@ import Testing
 
 @Suite struct NightLightTests {
     @Test func defaultsAreOffAtFortyPercent() {
-        let settings = NightLightSettings.default
-        #expect(settings.enabled == false)
-        #expect(settings.warmth == 0.4)
+        #expect(NightLight.defaultWarmth == 0.4)
         #expect(NightLight.opacity(enabled: false, warmth: 1) == 0)
         #expect(NightLight.opacity(enabled: true, warmth: NightLight.defaultWarmth) == NightLight.defaultWarmth * NightLight.maxOpacity)
         #expect(NightLight.opacity(enabled: true, warmth: 1) == NightLight.maxOpacity)
@@ -26,18 +24,23 @@ import Testing
     }
 
     @Test func reduceTransparencyDropsTheBlend() {
-        #expect(NightLight.usesSoftLight(reduceTransparency: false))
-        #expect(!NightLight.usesSoftLight(reduceTransparency: true))
+        #expect(NightLight.usesMultiply(reduceTransparency: false))
+        #expect(!NightLight.usesMultiply(reduceTransparency: true))
     }
 
-    @Test func settingsRoundTrip() {
-        let name = "NightLightTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
-        #expect(NightLightSettings.load(from: defaults) == .default)
-        NightLightSettings(enabled: true, warmth: 1.5).save(to: defaults)
-        #expect(NightLightSettings.load(from: defaults) == NightLightSettings(enabled: true, warmth: 1))
-        NightLightSettings(enabled: false, warmth: 0.2).save(to: defaults)
-        #expect(NightLightSettings.load(from: defaults) == NightLightSettings(enabled: false, warmth: 0.2))
+    @Test func multiplyWarmsWhitePaperAndKeepsInkBlack() {
+        let paper = NightLight.composited(base: 1, opacity: NightLight.opacity(enabled: true, warmth: NightLight.defaultWarmth))
+        // Warmth 40% must read as warm paper, not untouched white. Red stays 1; blue drops.
+        #expect(abs(paper.red - 1) < 0.0001)
+        #expect(paper.blue < 0.90)
+        #expect(paper.blue < paper.green)
+        #expect(paper.green < paper.red)
+        let full = NightLight.composited(base: 1, opacity: NightLight.opacity(enabled: true, warmth: 1))
+        // Full warmth stays a light peach, not a solid #FF9A3C.
+        #expect(full.blue > 0.55)
+        let ink = NightLight.composited(base: 0, opacity: NightLight.opacity(enabled: true, warmth: 1))
+        #expect(ink.red == 0)
+        #expect(ink.green == 0)
+        #expect(ink.blue == 0)
     }
 }

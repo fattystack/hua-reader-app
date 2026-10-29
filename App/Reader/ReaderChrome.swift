@@ -48,19 +48,6 @@ struct ChromeIconButton: View {
     }
 }
 
-extension View {
-    /// The bottom control bar. Liquid Glass on iOS 26, the system toolbar material on earlier releases.
-    /// `glassEffect` is iOS 26 only; the deployment target is older, so the call stays inside the check.
-    @ViewBuilder
-    func readerBarChrome() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: Capsule())
-        } else {
-            background(.bar, in: Capsule())
-        }
-    }
-}
-
 /// Previous page, the page slider and next page, plus the one settings button.
 /// Right-to-left flips only the page controls. The gear stays on the trailing edge, and the whole row is one
 /// bar so it cannot clip the way the old full-width mode capsule did.
@@ -81,7 +68,7 @@ struct ReaderBottomBar: View {
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .readerBarChrome()
+            .chromeGlass(Capsule())
         } else {
             HStack {
                 Spacer(minLength: 0)
@@ -194,10 +181,11 @@ enum ReaderSettingsTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Amber wash over the page image only. The chrome is drawn above this, and the view does not take taps.
+/// Amber wash sized by whoever places it. Put it on the page image, not the screen, so the letterbox stays untinted.
+/// It does not take taps.
 struct NightLightOverlay: View {
-    @AppStorage(NightLight.enabledKey) private var enabled = false
-    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    var enabled: Bool
+    var warmth: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
@@ -205,106 +193,165 @@ struct NightLightOverlay: View {
         if amount > 0 {
             Color(red: NightLight.red, green: NightLight.green, blue: NightLight.blue)
                 .opacity(amount)
-                .blendMode(NightLight.usesSoftLight(reduceTransparency: reduceTransparency) ? .softLight : .normal)
-                .ignoresSafeArea()
+                .blendMode(NightLight.usesMultiply(reduceTransparency: reduceTransparency) ? .multiply : .normal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 }
 
-/// Mihon-style reader settings. Reading mode, the old display options, and the night-light filter.
-/// Writes go straight to the same storage the reader watches, so the pages update behind the sheet.
+/// Mihon-style reader settings for the open comic or series. The controls are `ReaderSettingsControls`;
+/// Settings > Reader uses that same view for the app defaults. Bindings are what the reader is showing,
+/// so the pages update behind the sheet.
 struct ReaderSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var mode: ReadingMode
     /// "this comic" or "this series" when a pick is stored. Nil when it lasts only for this opening.
     var modeScope: String? = nil
+    @Binding var backgroundRaw: String
+    @Binding var brightness: Double
+    @Binding var keepAwake: Bool
+    @Binding var spreads: Bool
+    @Binding var nightLight: Bool
+    @Binding var warmth: Double
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
 
-    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
-    @AppStorage("readerBrightness") private var brightness = 1.0
-    @AppStorage("readerKeepAwake") private var keepAwake = true
-    @AppStorage("readerSpreads") private var spreads = true
-    @AppStorage(NightLight.enabledKey) private var nightLight = false
-    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
-    @State private var tab = ReaderSettingsTab.reading
+    private var modeFooter: String {
+        if let modeScope {
+            "Saved for \(modeScope). Vertical is the webtoon layout."
+        } else {
+            "Vertical is the webtoon layout."
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Settings section", selection: $tab) {
-                    ForEach(ReaderSettingsTab.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-                List {
-                    switch tab {
-                    case .reading: readingMode
-                    case .general: general
-                    case .filter: filter
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            ReaderSettingsControls(
+                mode: Binding(get: { mode }, set: { if let picked = $0 { mode = picked } }),
+                modeFooter: modeFooter,
+                backgroundRaw: $backgroundRaw,
+                keepAwake: $keepAwake,
+                spreads: $spreads,
+                brightness: $brightness,
+                nightLight: $nightLight,
+                warmth: $warmth,
+                bookmarks: bookmarks,
+                jump: jump
+            )
             .navigationTitle("Reader settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
     }
+}
+
+/// Reading mode, General, and Filter. The in-reader sheet and Settings > Reader both use this.
+struct ReaderSettingsControls: View {
+    /// Nil is Automatic, and only Settings offers that row.
+    @Binding var mode: ReadingMode?
+    var showsAutomatic = false
+    var modeFooter: String
+    @Binding var backgroundRaw: String
+    @Binding var keepAwake: Bool
+    @Binding var spreads: Bool
+    @Binding var brightness: Double
+    @Binding var nightLight: Bool
+    @Binding var warmth: Double
+    var bookmarks: [Int] = []
+    var jump: (Int) -> Void = { _ in }
+    /// Shown under General and Filter. The sheet leaves this nil so those sections stay as they are.
+    var sectionFooter: String? = nil
+
+    @State private var tab = ReaderSettingsTab.reading
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Settings section", selection: $tab) {
+                ForEach(ReaderSettingsTab.allCases) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            List {
+                switch tab {
+                case .reading: readingMode
+                case .general: general
+                case .filter: filter
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 
     private var readingMode: some View {
         Section {
-            ForEach(ReadingMode.allCases) { item in
-                Button { mode = item } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: item.symbol)
-                            .frame(width: 24)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.label)
-                            Text(item.hint)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        if mode == item {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.accentColor)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(item.label), \(item.hint)")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(mode == item ? .isSelected : AccessibilityTraits())
+            if showsAutomatic {
+                modeRow(value: nil, symbol: "wand.and.stars", label: "Automatic", hint: "Follows the pages")
+                modeChoices
+            } else {
+                modeChoices
             }
         } footer: {
-            if let modeScope {
-                Text("Saved for \(modeScope). Vertical is the webtoon layout.")
-            } else {
-                Text("Vertical is the webtoon layout.")
-            }
+            Text(modeFooter)
         }
+    }
+
+    private var modeChoices: some View {
+        ForEach(ReadingMode.allCases) { item in
+            modeRow(value: item, symbol: item.symbol, label: item.label, hint: item.hint)
+        }
+    }
+
+    private func modeRow(value: ReadingMode?, symbol: String, label: String, hint: String) -> some View {
+        Button { mode = value } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if mode == value {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(label), \(hint)")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(mode == value ? .isSelected : AccessibilityTraits())
     }
 
     @ViewBuilder
     private var general: some View {
-        Section {
-            Picker("Background", selection: $backgroundRaw) {
-                ForEach(ReaderBackground.allCases) { Text($0.label).tag($0.rawValue) }
+        if let sectionFooter {
+            Section {
+                backgroundPicker
+                keepAwakeToggle
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Toggle("Two-page spreads in landscape", isOn: $spreads)
+                }
+            } footer: {
+                Text(sectionFooter)
             }
-            .pickerStyle(.segmented)
-            Toggle("Keep screen on", isOn: $keepAwake)
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                Toggle("Two-page spreads in landscape", isOn: $spreads)
+        } else {
+            Section {
+                backgroundPicker
+                keepAwakeToggle
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Toggle("Two-page spreads in landscape", isOn: $spreads)
+                }
             }
         }
         if !bookmarks.isEmpty {
@@ -316,23 +363,55 @@ struct ReaderSettingsSheet: View {
         }
     }
 
+    private var backgroundPicker: some View {
+        Picker("Background", selection: $backgroundRaw) {
+            ForEach(ReaderBackground.allCases) { Text($0.label).tag($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var keepAwakeToggle: some View {
+        Toggle("Keep screen on", isOn: $keepAwake)
+    }
+
+    @ViewBuilder
     private var filter: some View {
-        Section {
-            HStack {
-                Image(systemName: "sun.min").accessibilityHidden(true)
-                Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
-                Image(systemName: "sun.max").accessibilityHidden(true)
+        if let sectionFooter {
+            Section {
+                brightnessRow
+                nightLightToggle
+                if nightLight { warmthSlider }
+            } footer: {
+                Text(sectionFooter)
             }
-            Toggle("Night light", isOn: $nightLight)
-                .accessibilityLabel("Night light")
-            if nightLight {
-                HStack {
-                    Image(systemName: "sun.max").accessibilityHidden(true)
-                    Slider(value: $warmth, in: 0...1) { Text("Warmth") }
-                        .accessibilityValue("\(Int((NightLight.clampedWarmth(warmth) * 100).rounded())) percent")
-                    Image(systemName: "moon.fill").accessibilityHidden(true)
-                }
+        } else {
+            Section {
+                brightnessRow
+                nightLightToggle
+                if nightLight { warmthSlider }
             }
+        }
+    }
+
+    private var brightnessRow: some View {
+        HStack {
+            Image(systemName: "sun.min").accessibilityHidden(true)
+            Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+            Image(systemName: "sun.max").accessibilityHidden(true)
+        }
+    }
+
+    private var nightLightToggle: some View {
+        Toggle("Night light", isOn: $nightLight)
+            .accessibilityLabel("Night light")
+    }
+
+    private var warmthSlider: some View {
+        HStack {
+            Image(systemName: "sun.max").accessibilityHidden(true)
+            Slider(value: $warmth, in: 0...1) { Text("Warmth") }
+                .accessibilityValue("\(Int((NightLight.clampedWarmth(warmth) * 100).rounded())) percent")
+            Image(systemName: "moon.fill").accessibilityHidden(true)
         }
     }
 }

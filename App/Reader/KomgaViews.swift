@@ -435,8 +435,9 @@ private struct ChapterRow: View {
 }
 
 /// Streams the pages of a server book or source chapter into the caches folder, opens at `start` and reports page turns through `save`.
-/// Reads like the library reader: the same tap zones turn the page or open the menu, the bars start hidden, the reading
-/// mode (comics, manga or webtoon) is remembered per series under `modeKey`, and the display settings are the shared ones.
+/// Reads like the library reader: the same tap zones turn the page or open the menu, and the bars start hidden.
+/// Reading mode and display settings picked here are kept for the series under `modeKey`, or for this opening when there is no key.
+/// Otherwise the Settings defaults apply.
 struct RemoteReaderView: View {
     /// Folder below the caches directory; nil when the server sent an id that is not safe to use in a path.
     let cache: String?
@@ -458,10 +459,15 @@ struct RemoteReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @AppStorage("readerBackground") private var backgroundRaw = ReaderBackground.black.rawValue
-    @AppStorage("readerBrightness") private var brightness = 1.0
-    @AppStorage("readerKeepAwake") private var keepAwake = true
-    @AppStorage("readerSpreads") private var spreads = true
+    @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
+    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    /// Display overrides for this series. Nil fields use the Settings defaults. Unsaved when `modeKey` is nil.
+    @State private var settings: ReaderSessionSettings
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
     @State private var urls: [URL] = []
     /// Pages that are in the cache, and the sizes of those whose header was readable.
@@ -497,6 +503,7 @@ struct RemoteReaderView: View {
         self.title = title
         self.series = series
         self.modeKey = modeKey
+        _settings = State(initialValue: modeKey.map { ReaderSessionSettings.load(from: .standard, scope: $0) } ?? ReaderSessionSettings())
     }
 
     /// A server book: `pageURL` gives the 0-based page's address, fetched with the server's credentials.
@@ -523,13 +530,12 @@ struct RemoteReaderView: View {
                         .accessibilityLabel("Opening book")
                 } else {
                     reader(size: geo.size).ignoresSafeArea()
-                    Color.black.opacity(1 - brightness)
+                    Color.black.opacity(1 - display.brightness)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                    NightLightOverlay()
                     if chrome {
-                        chromeOverlay(perSlot: readerPerSlot(spreads: spreads, size: geo.size)).transition(.opacity)
+                        chromeOverlay(perSlot: readerPerSlot(spreads: display.spreads, size: geo.size)).transition(.opacity)
                     } else {
                         ReaderPagePill(page: page, count: count)
                     }
@@ -573,8 +579,8 @@ struct RemoteReaderView: View {
         }
         .statusBarHidden(!chrome)
         .task { await open() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
-        .onChange(of: keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
+        .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
@@ -583,7 +589,13 @@ struct RemoteReaderView: View {
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
-                modeScope: modeKey == nil ? nil : "this series"
+                modeScope: modeKey == nil ? nil : "this series",
+                backgroundRaw: readerOverrideBinding($settings, scope: modeKey, keyPath: \.background, fallback: backgroundRaw),
+                brightness: readerOverrideBinding($settings, scope: modeKey, keyPath: \.brightness, fallback: brightness),
+                keepAwake: readerOverrideBinding($settings, scope: modeKey, keyPath: \.keepAwake, fallback: keepAwake),
+                spreads: readerOverrideBinding($settings, scope: modeKey, keyPath: \.spreads, fallback: spreads),
+                nightLight: readerOverrideBinding($settings, scope: modeKey, keyPath: \.nightLight, fallback: nightLight),
+                warmth: readerOverrideBinding($settings, scope: modeKey, keyPath: \.warmth, fallback: warmth)
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -602,7 +614,14 @@ struct RemoteReaderView: View {
         }
     }
 
-    private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
+    private var display: ReaderDisplaySettings {
+        settings.display(
+            background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
+            nightLight: nightLight, warmth: warmth
+        )
+    }
+
+    private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
 
     @ViewBuilder
     private func reader(size: CGSize) -> some View {
@@ -610,13 +629,17 @@ struct RemoteReaderView: View {
             VerticalReader(
                 pages: (0..<count).map { StoredPage(file: "", width: sizes[$0]?.width ?? 0, height: sizes[$0]?.height ?? 0) },
                 urls: urls.indices.map { have.contains($0) ? urls[$0] : nil },
-                page: $page, seekToken: seekToken, background: background.color, onCenterTap: { chrome.toggle() }
+                page: $page, seekToken: seekToken, background: background.color,
+                nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() }
             )
         } else {
             PagedReader(
-                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: spreads, size: size),
+                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: display.spreads, size: size),
                 maxPixel: min(8192, max(size.width, size.height) * displayScale * 4),
-                background: background.uiColor, page: $page, onCenterTap: { chrome.toggle() }
+                background: background.uiColor,
+                nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
+                nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
+                page: $page, onCenterTap: { chrome.toggle() }
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Page \(page + 1) of \(urls.count)")

@@ -5,7 +5,6 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = Self.automatic
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
@@ -17,8 +16,6 @@ struct SettingsView: View {
     @State private var pickingFolder = false
     @State private var confirmClearCookies = false
     @State private var cookiesCleared = false
-
-    private static let automatic = "auto"
 
     var body: some View {
         Form {
@@ -49,13 +46,8 @@ struct SettingsView: View {
                 .foregroundStyle(.primary)
             }
 
-            Section("Reader") {
-                Picker("Default reading mode", selection: $defaultModeRaw) {
-                    Text("Automatic").tag(Self.automatic)
-                    ForEach(ReadingMode.allCases) { mode in
-                        Text(mode.label).tag(mode.rawValue)
-                    }
-                }
+            Section {
+                NavigationLink("Reader") { ReaderDefaultsView() }
                 Toggle("Page-turn haptics", isOn: $hapticsEnabled)
                 Toggle("New-chapter alerts (Pro)", isOn: Binding(
                     get: { chapterAlerts },
@@ -71,18 +63,17 @@ struct SettingsView: View {
                 NavigationLink("Title Languages") { TitleLanguagesView() }
             }
 
-            Section {
-                Toggle("iCloud Sync (Pro)", isOn: Binding(
-                    get: { iCloudSync && CloudSync.isAvailable },
-                    set: { on in
-                        if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
-                    }
-                ))
-                .disabled(!CloudSync.isAvailable)
-            } footer: {
-                Text(CloudSync.isAvailable
-                    ? "Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader."
-                    : "Available in a future update.")
+            if CloudSync.isAvailable {
+                Section {
+                    Toggle("iCloud Sync (Pro)", isOn: Binding(
+                        get: { iCloudSync },
+                        set: { on in
+                            if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
+                        }
+                    ))
+                } footer: {
+                    Text("Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader.")
+                }
             }
 
             Section {
@@ -92,7 +83,7 @@ struct SettingsView: View {
                     Label("Storage", systemImage: "internaldrive")
                 }
             } footer: {
-                Text("The default reading mode applies to comics you import from now on. Automatic picks right to left, or vertical for tall webtoon pages. Each comic remembers its own mode. Reader stores comics on this device and doesn’t upload them.")
+                Text("Reader stores comics on this device and doesn’t upload them.")
             }
 
             BackupSection()
@@ -155,6 +146,39 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPaywall) { PaywallView() }
+    }
+}
+
+/// App-wide reader defaults. The open comic or series keeps its own values from the reader sheet.
+struct ReaderDefaultsView: View {
+    private static let automatic = "auto"
+
+    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = Self.automatic
+    @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
+    @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+
+    var body: some View {
+        ReaderSettingsControls(
+            mode: Binding(
+                get: { ReadingMode(rawValue: defaultModeRaw) },
+                set: { defaultModeRaw = $0?.rawValue ?? Self.automatic }
+            ),
+            showsAutomatic: true,
+            modeFooter: "Automatic follows the pages: right to left, or vertical when most pages are tall. A choice in the reader is kept for that comic or series. Vertical is the webtoon layout.",
+            backgroundRaw: $backgroundRaw,
+            keepAwake: $keepAwake,
+            spreads: $spreads,
+            brightness: $brightness,
+            nightLight: $nightLight,
+            warmth: $warmth,
+            sectionFooter: "Defaults. The reader settings change the comic or series you have open."
+        )
+        .navigationTitle("Reader")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
