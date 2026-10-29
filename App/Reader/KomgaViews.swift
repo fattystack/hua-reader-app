@@ -180,6 +180,9 @@ private struct KomgaBooksView: View {
     @State private var newestFirst = false
     @State private var errorMessage: String?
     @State private var reading: KomgaBook?
+    /// The chapter on screen. Kept separate from `reading` so changing it does not dismiss the cover.
+    @State private var readingChapter: KomgaBook?
+    @State private var chapterShift: ChapterMotion?
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
     @State private var openComic: UUID?
@@ -196,6 +199,17 @@ private struct KomgaBooksView: View {
     @Query private var savedSeries: [SavedSeries]
 
     private var saved: SavedSeries? { savedSeries.first { $0.serverID == route.server.source.id && $0.seriesID == route.series.id } }
+
+    private var komgaChapterLinks: [ReaderChapterLink] {
+        books.map { book in
+            let local = seriesComics[DownloadItem.stem(of: book.title)]
+            return ReaderChapterLink(
+                id: book.id, title: book.title, pageCount: book.media.pagesCount, dateText: nil,
+                downloaded: local != nil,
+                coverURL: local.flatMap { LibraryFiles.pageURL(id: $0.id, file: $0.coverFileName) }
+            )
+        }
+    }
 
     /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
     private var seriesComics: [String: ComicRecord] {
@@ -271,23 +285,32 @@ private struct KomgaBooksView: View {
         .task(id: reload) { await load() }
         .task { await loadSimilar() }
         .komgaAlert($errorMessage)
-        .fullScreenCover(item: $reading, onDismiss: { reload += 1 }) {
+        .fullScreenCover(item: $reading, onDismiss: { reload += 1; readingChapter = nil; chapterShift = nil }) { original in
+            let book = readingChapter ?? original
             RemoteReaderView(
-                cache: server.api.cacheKey(book: $0.id).map { "komga/" + $0 }, count: $0.media.pagesCount, start: $0.startIndex, source: server.source,
-                pageURL: { [api = server.api, id = $0.id] in api.page(book: id, number: $0 + 1) },
-                save: { [api = server.api, id = $0.id, count = $0.media.pagesCount, source = server.source] index in
+                cache: server.api.cacheKey(book: book.id).map { "komga/" + $0 }, count: book.media.pagesCount, start: book.startIndex, source: server.source,
+                pageURL: { [api = server.api, id = book.id] in api.page(book: id, number: $0 + 1) },
+                save: { [api = server.api, id = book.id, count = book.media.pagesCount, source = server.source] index in
                     guard let url = api.readProgress(book: id) else { return }
                     try await ServerClient.send(
                         url, method: "PATCH",
                         body: KomgaAPI.progressBody(index: index, count: count), source: source
                     )
                 },
-                finished: { [tracking = trackingController, title = $0.title, series = route.series.title] in
+                finished: { [tracking = trackingController, title = book.title, series = route.series.title] in
                     Task { await tracking.recordFinished(title: title, series: series) }
                 },
-                visit: { [book = $0] page in recordVisit(book, page: page) },
-                title: $0.title, series: route.series.title, modeKey: "komga:\(server.source.id):\(route.series.id)"
+                visit: { [book] page in recordVisit(book, page: page) },
+                title: book.title, series: route.series.title, modeKey: "komga:\(server.source.id):\(route.series.id)",
+                chapters: komgaChapterLinks, chapterID: book.id,
+                onOpenChapter: { id, motion in
+                    guard let next = books.first(where: { $0.id == id }) else { return }
+                    chapterShift = motion
+                    readingChapter = next
+                },
+                arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
+            .id(book.id)
         }
     }
 
@@ -456,6 +479,18 @@ struct RemoteReaderView: View {
     let series: String?
     /// The reading mode picked here is kept under this key; nil starts from the default every time.
     let modeKey: String?
+    /// Series chapters in any order. Empty means this opening is the only chapter.
+    var chapters: [ReaderChapterLink] = []
+    var chapterID: String = ""
+    /// True when finishing a chapter should mark it read and sync tracking, as the last page already does.
+    var recordsRead: Bool = true
+    var onOpenChapter: (String, ChapterMotion) async throws -> Void = { _, _ in }
+    /// True when this view was created to replace another chapter. The pages then slide in once `open` shows them.
+    var arriving: Bool = false
+    var arrivalMotion: ChapterMotion = .forward
+    @State private var edge: ChapterEdge?
+    @State private var chapterPresented = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -490,7 +525,10 @@ struct RemoteReaderView: View {
     init(
         cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
         finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server",
-        title: String? = nil, series: String? = nil, modeKey: String? = nil
+        title: String? = nil, series: String? = nil, modeKey: String? = nil,
+        chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true,
+        onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
+        arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
     ) {
         self.cache = cache
         self.count = count
@@ -503,19 +541,31 @@ struct RemoteReaderView: View {
         self.title = title
         self.series = series
         self.modeKey = modeKey
+        self.chapters = chapters
+        self.chapterID = chapterID.isEmpty ? (cache ?? title ?? "") : chapterID
+        self.recordsRead = recordsRead
+        self.onOpenChapter = onOpenChapter
+        self.arriving = arriving
+        self.arrivalMotion = arrivalMotion
         _settings = State(initialValue: modeKey.map { ReaderSessionSettings.load(from: .standard, scope: $0) } ?? ReaderSessionSettings())
+        _chapterPresented = State(initialValue: !arriving)
     }
 
     /// A server book: `pageURL` gives the 0-based page's address, fetched with the server's credentials.
     init(
         cache: String?, count: Int, start: Int, source: ServerSource, pageURL: @escaping (Int) -> URL?,
         save: @escaping (Int) async throws -> Void, finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in },
-        title: String? = nil, series: String? = nil, modeKey: String? = nil
+        title: String? = nil, series: String? = nil, modeKey: String? = nil,
+        chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true,
+        onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
+        arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
     ) {
         self.init(cache: cache, count: count, start: start, fetch: { index in
             guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
             return try await ServerClient.data(url, source: source)
-        }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey)
+        }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey,
+           chapters: chapters, chapterID: chapterID, recordsRead: recordsRead, onOpenChapter: onOpenChapter,
+           arriving: arriving, arrivalMotion: arrivalMotion)
     }
 
     /// UserDefaults key for the reading mode of a streamed series.
@@ -525,25 +575,28 @@ struct RemoteReaderView: View {
         GeometryReader { geo in
             ZStack {
                 background.color.ignoresSafeArea()
-                if urls.isEmpty {
-                    ProgressView().tint(background.foreground).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityLabel("Opening book")
-                } else {
-                    reader(size: geo.size).ignoresSafeArea()
-                    Color.black.opacity(1 - display.brightness)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    if chrome {
-                        chromeOverlay(perSlot: readerPerSlot(spreads: display.spreads, size: geo.size)).transition(.opacity)
+                Group {
+                    if urls.isEmpty {
+                        ProgressView().tint(background.foreground).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityLabel("Opening book")
                     } else {
-                        ReaderPagePill(page: page, count: count)
+                        reader(size: geo.size).ignoresSafeArea()
+                        Color.black.opacity(1 - display.brightness)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        if chrome {
+                            chromeOverlay(perSlot: readerPerSlot(spreads: display.spreads, size: geo.size)).transition(.opacity)
+                        } else {
+                            ReaderPagePill(page: page, count: count, title: edge == nil ? nil : "Chapter end")
+                        }
                     }
                     if !tapHintSeen {
                         ReaderTapZoneHint(mode: mode) { tapHintSeen = true }
                             .transition(.opacity)
                     }
                 }
+                .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode == .vertical, rtl: mode == .rtl)
                 if let downloadError {
                     VStack(spacing: 8) {
                         Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
@@ -603,9 +656,21 @@ struct RemoteReaderView: View {
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
         .onChange(of: page) { _, new in
+            guard edge == nil else { return }
             scheduleSync()
             visit(new)
             if new == urls.count - 1 { finished() }
+        }
+        .onChange(of: edge) { _, new in
+            if new == .next { noteFinished() }
+        }
+        .onChange(of: urls) { _, new in
+            guard arriving, !new.isEmpty, !chapterPresented else { return }
+            DispatchQueue.main.async {
+                withAnimation(ChapterMotionStyle.animation(reduceMotion: reduceMotion)) {
+                    chapterPresented = true
+                }
+            }
         }
         .komgaAlert($errorMessage, title: errorTitle, onDismiss: { dismiss() })
         .inAppBrowser($browser) {
@@ -630,7 +695,9 @@ struct RemoteReaderView: View {
                 pages: (0..<count).map { StoredPage(file: "", width: sizes[$0]?.width ?? 0, height: sizes[$0]?.height ?? 0) },
                 urls: urls.indices.map { have.contains($0) ? urls[$0] : nil },
                 page: $page, seekToken: seekToken, background: background.color,
-                nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() }
+                nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() },
+                chapterEnd: transitionModel,
+                onNextChapter: { if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) } }
             )
         } else {
             PagedReader(
@@ -639,23 +706,54 @@ struct RemoteReaderView: View {
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
-                page: $page, onCenterTap: { chrome.toggle() }
+                page: $page, onCenterTap: { chrome.toggle() },
+                showsPrevious: previousChapter != nil, showsNext: true, transition: transitionModel,
+                edge: $edge, onCommit: { side in
+                    switch side {
+                    case .next: if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) }
+                    case .previous: if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) }
+                    }
+                }
             )
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Page \(page + 1) of \(urls.count)")
+            .accessibilityLabel(edge == nil ? "Page \(page + 1) of \(urls.count)" : "Chapter end")
             .accessibilityAction(named: Text("Show controls")) { chrome = true }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: stepPaged(forward: true, perSlot: readerPerSlot(spreads: display.spreads, size: size))
+                case .decrement: stepPaged(forward: false, perSlot: readerPerSlot(spreads: display.spreads, size: size))
+                default: break
+                }
+            }
         }
     }
 
+    private var chapterLinks: [ReaderChapterLink] {
+        if !chapters.isEmpty { return chapters }
+        return [ReaderChapterLink(id: chapterID, title: title ?? "", pageCount: count, dateText: nil, downloaded: false, coverURL: nil)]
+    }
+
+    private var transitionModel: ChapterTransitionModel {
+        ChapterCatalog.model(currentTitle: title ?? "", links: chapterLinks, currentID: chapterID, tracked: recordsRead)
+    }
+
+    private var previousChapter: ReaderChapterLink? { ChapterCatalog.previous(of: chapterID, in: chapterLinks) }
+    private var nextChapter: ReaderChapterLink? { ChapterCatalog.next(of: chapterID, in: chapterLinks) }
+
     private func chromeOverlay(perSlot: Int) -> some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 ChromeIconButton(symbol: "xmark", label: "Close") { close() }
+                ChapterChevronButton(forward: false, enabled: previousChapter != nil) {
+                    if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) }
+                }
                 if let title {
                     let heading = ChapterSubtitle.make(title: title, seriesName: series)
+                    let subtitle = ChapterCatalog.subtitle(currentTitle: title, links: chapterLinks, currentID: chapterID, edge: edge)
+                        ?? heading.subtitle
                     VStack(spacing: 1) {
                         Text(heading.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if let subtitle = heading.subtitle {
+                        if let subtitle {
                             Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -666,11 +764,18 @@ struct RemoteReaderView: View {
                 } else {
                     Spacer()
                 }
+                ChapterChevronButton(forward: true, enabled: nextChapter != nil) {
+                    if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) }
+                }
             }
             Spacer()
-            ReaderBottomBar(page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo) {
-                showDisplay = true
-            }
+            ReaderBottomBar(
+                page: page, count: count, perSlot: perSlot, rtl: mode == .rtl, goTo: goTo,
+                previousEnabled: mode == .vertical ? nil : pagedPreviousEnabled,
+                nextEnabled: mode == .vertical ? nil : pagedNextEnabled,
+                onPrevious: mode == .vertical ? nil : { stepPaged(forward: false, perSlot: perSlot) },
+                onNext: mode == .vertical ? nil : { stepPaged(forward: true, perSlot: perSlot) }
+            ) { showDisplay = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -678,9 +783,75 @@ struct RemoteReaderView: View {
         .tint(.accentColor)
     }
 
+    private var pagedPreviousEnabled: Bool {
+        if edge == .previous || edge == .next { return true }
+        if page > 0 { return true }
+        return previousChapter != nil
+    }
+
+    private var pagedNextEnabled: Bool {
+        if edge == .next { return nextChapter != nil }
+        return true
+    }
+
     private func goTo(_ newPage: Int) {
+        edge = nil
         page = newPage
         seekToken += 1
+    }
+
+    private func stepPaged(forward: Bool, perSlot: Int) {
+        if forward {
+            if edge == .next {
+                if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) }
+                return
+            }
+            if edge == .previous { edge = nil; return }
+            let slots = PageSlots(count: count, perSlot: perSlot)
+            let slot = slots.slot(of: page)
+            if slot + 1 < slots.slotCount { goTo(slots.settledPage(slot: slot + 1)) }
+            else { edge = .next }
+        } else {
+            if edge == .previous {
+                if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) }
+                return
+            }
+            if edge == .next { edge = nil; return }
+            let slots = PageSlots(count: count, perSlot: perSlot)
+            let slot = slots.slot(of: page)
+            if slot > 0 { goTo(slots.settledPage(slot: slot - 1)) }
+            else if previousChapter != nil { edge = .previous }
+        }
+    }
+
+    private func openNeighbor(_ id: String, motion: ChapterMotion) {
+        guard id != chapterID else { return }
+        if motion == .forward { noteFinished() }
+        let open = onOpenChapter
+        Task {
+            do {
+                try await open(id, motion)
+            } catch {
+                // A replaced load is not a failure. A bot check uses the same in-app browser as page loads.
+                guard let reason = LoadFailure.reason(error) else { return }
+                if let source = error as? ExternalSourceError, let url = source.checkURL {
+                    botCheckURL = url
+                    botCheckPackage = source.packageID ?? ""
+                    return
+                }
+                downloadError = reason
+            }
+        }
+    }
+
+    /// Same finish as landing on the last page: server progress, the series' chapter, and tracker sync.
+    private func noteFinished() {
+        guard recordsRead, Privacy.recordsProgress, count > 0 else { return }
+        let last = count - 1
+        visit(last)
+        finished()
+        let save = self.save
+        Task { try? await save(last) }
     }
 
     /// The saved mode for the series, else the user's fixed default, else a guess from the page shapes.

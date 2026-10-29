@@ -286,6 +286,9 @@ struct ExternalSeriesView: View {
     @State private var oldestFirst = false
     @State private var opening: ExternalChapter?
     @State private var reading: ExternalReading?
+    /// The chapter inside the open reader. Separate from `reading` so the cover stays presented.
+    @State private var shown: ExternalReading?
+    @State private var chapterShift: ChapterMotion?
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -420,7 +423,8 @@ struct ExternalSeriesView: View {
         }
         .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
-        .fullScreenCover(item: $reading) { item in
+        .fullScreenCover(item: $reading, onDismiss: { shown = nil; chapterShift = nil }) { original in
+            let item = shown ?? original
             RemoteReaderView(
                 cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
                 count: item.pages.count, start: 0,
@@ -429,8 +433,12 @@ struct ExternalSeriesView: View {
                 },
                 save: { _ in }, errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
-                modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)"
+                modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)",
+                chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: false,
+                onOpenChapter: { id, motion in try await openNeighbor(id, motion: motion) },
+                arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
+            .id(item.chapter.url)
         }
         .inAppBrowser($browser) {
             let chapter = failedChapter
@@ -465,6 +473,30 @@ struct ExternalSeriesView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
         }
+    }
+
+    private var externalChapterLinks: [ReaderChapterLink] {
+        let library = seriesComics
+        return chapters.map { chapter in
+            let local = library[DownloadItem.stem(of: chapter.name)]
+            return ReaderChapterLink(
+                id: chapter.url, title: chapter.name, pageCount: local?.pageCount ?? 0,
+                dateText: ChapterCatalog.uploaded(chapter.date_upload),
+                downloaded: status(of: chapter, library: library) == .downloaded,
+                coverURL: local.flatMap { LibraryFiles.pageURL(id: $0.id, file: $0.coverFileName) }
+            )
+        }
+    }
+
+    /// The same page fetch `open` uses, then the reader swaps to that chapter.
+    private func openNeighbor(_ id: String, motion: ChapterMotion) async throws {
+        guard let chapter = chapters.first(where: { $0.url == id }) else {
+            throw ExternalSourceError(message: "That chapter isn't available.")
+        }
+        let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
+        failure = nil
+        chapterShift = motion
+        shown = ExternalReading(chapter: chapter, pages: pages)
     }
 
     /// Asks the source for the chapter's pages, then shows the reader; the row spins meanwhile.

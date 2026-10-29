@@ -230,6 +230,9 @@ private struct KavitaSeriesScreen: View {
     @State private var opened: OPDSBook?
     @State private var opening = false
     @State private var reading: KavitaReading?
+    /// The chapter inside the open reader. Separate from `reading` so the cover stays presented.
+    @State private var shownReading: KavitaReading?
+    @State private var chapterShift: ChapterMotion?
     @State private var readingEntry: OPDSEntry?
     @State private var errorMessage: String?
     @State private var openComic: UUID?
@@ -301,7 +304,8 @@ private struct KavitaSeriesScreen: View {
         )
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }
         .modifier(ReaderCover(comicID: $openComic))
-        .fullScreenCover(item: $reading) { item in
+        .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil; readingEntry = nil }) { original in
+            let item = shownReading ?? original
             RemoteReaderView(
                 cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 },
                 count: item.stream.count, start: item.start, source: location.source,
@@ -314,8 +318,12 @@ private struct KavitaSeriesScreen: View {
                     if let readingEntry { recordVisit(item, entry: readingEntry, page: page) }
                 },
                 title: readingEntry?.title ?? location.title, series: location.title,
-                modeKey: "opds:\(location.source.id):\(location.url.absoluteString)"
+                modeKey: "opds:\(location.source.id):\(location.url.absoluteString)",
+                chapters: kavitaChapterLinks, chapterID: item.ids.chapterId,
+                onOpenChapter: { id, motion in try await openChapter(id, motion: motion) },
+                arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
+            .id(item.ids.chapterId)
         }
         .alert(
             "Something went wrong",
@@ -386,6 +394,18 @@ private struct KavitaSeriesScreen: View {
         try? modelContext.save()
     }
 
+    private var kavitaChapterLinks: [ReaderChapterLink] {
+        entries.compactMap { entry in
+            guard let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return nil }
+            let stem = DownloadItem.stem(of: entry.title)
+            let local = comics.first { $0.title == stem || $0.title == entry.title }
+            return ReaderChapterLink(
+                id: ids.chapterId, title: entry.title, pageCount: stream.count, dateText: nil,
+                downloaded: local != nil, coverURL: local.flatMap { LibraryFiles.pageURL(id: $0.id, file: $0.coverFileName) }
+            )
+        }
+    }
+
     private func read(_ entry: OPDSEntry) async {
         guard let api = location.source.kavita, let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return }
         opening = true
@@ -398,6 +418,19 @@ private struct KavitaSeriesScreen: View {
         } catch {
             if let reason = LoadFailure.reason(error) { errorMessage = reason }
         }
+    }
+
+    /// The same Kavita open as `read`, used when the reader moves to another chapter.
+    private func openChapter(_ id: String, motion: ChapterMotion) async throws {
+        guard let entry = entries.first(where: { entry in
+            guard let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return false }
+            return ids.chapterId == id
+        }), let api = location.source.kavita, let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return }
+        let session = try await KavitaSession.open(api, source: location.source)
+        let start = max(0, min(try await session.startPage(chapter: ids.chapterId), stream.count - 1))
+        chapterShift = motion
+        readingEntry = entry
+        shownReading = KavitaReading(session: session, ids: ids, stream: stream, start: start)
     }
 
     private func recordVisit(_ item: KavitaReading, entry: OPDSEntry, page: Int) {
@@ -606,7 +639,8 @@ struct OPDSBookView: View {
                 },
                 visit: { page in recordVisit(item, page: page) },
                 title: book.entry.title, series: book.series,
-                modeKey: "opds:\(book.source.id):\(book.feed?.absoluteString ?? book.series)"
+                modeKey: "opds:\(book.source.id):\(book.feed?.absoluteString ?? book.series)",
+                chapterID: item.ids.chapterId
             )
         }
         .alert(
