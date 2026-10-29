@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ReaderCore
 import SwiftUI
@@ -5,8 +6,6 @@ import WebKit
 
 /// Cloudflare / bot checks for External Sources: one cookie jar and user agent per package, and the in-app browser.
 enum WebCheck {
-    struct Failure: Error {}
-
     /// One user agent for the browser and every engine request that has not chosen its own.
     /// Cloudflare ties a clearance cookie to the agent that earned it.
     static let userAgent: String = {
@@ -22,6 +21,10 @@ enum WebCheck {
     private static var bound: [String: [String: String]] = [:]
     /// User agent a source put on a request before the browser was opened.
     private static var suggestedAgents: [String: [String: String]] = [:]
+    private static let suggestedLimit = 32
+    private static let io = DispatchQueue(label: "reader.external-source-cookies", qos: .utility)
+    /// Bumped by Clear cookies so a write already queued does not recreate the files.
+    private static var cookieGeneration = 0
 
     /// This package's jar. A new private store, loaded from that package's file.
     static func jar(for packageID: String) -> HTTPCookieStorage {
@@ -60,85 +63,104 @@ enum WebCheck {
         return made
     }
 
+    /// Stable id for this package's web store. The same package gets the same store after a relaunch.
+    static func dataStoreIdentifier(for packageID: String) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data("external-source:\(packageID)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+
+    /// This package's web cookies. Not the shared default store.
+    static func websiteDataStore(for packageID: String) -> WKWebsiteDataStore {
+        WKWebsiteDataStore.dataStore(forIdentifier: dataStoreIdentifier(for: packageID))
+    }
+
     /// The agent for an engine request to `host`. A bound browser agent wins, then the source's own header.
+    /// A bound host covers a request only when that host's cookie domain would: `foo.github.io` does not cover `bar.github.io`.
     static func userAgent(forPackage packageID: String, host: String, suggested: String?) -> String {
         let host = host.lowercased()
-        let site = RegistrableDomain.of(host: host)
         lock.lock()
         defer { lock.unlock() }
-        if bound[packageID]?[host] == nil, let suggested, !suggested.isEmpty {
-            suggestedAgents[packageID, default: [:]][host] = suggested
+        if storedAgent(bound[packageID], host: host) == nil, let suggested, !suggested.isEmpty {
+            var map = suggestedAgents[packageID] ?? [:]
+            map[host] = suggested
+            if map.count > suggestedLimit {
+                for key in map.keys where key != host && map.count > suggestedLimit { map.removeValue(forKey: key) }
+            }
+            suggestedAgents[packageID] = map
         }
-        let boundUA = bound[packageID]?[host] ?? bound[packageID]?[site]
-        let remembered = suggestedAgents[packageID]?[host] ?? suggestedAgents[packageID]?[site]
+        let boundUA = storedAgent(bound[packageID], host: host)
+        let remembered = storedAgent(suggestedAgents[packageID], host: host)
         return EngineUserAgent.choose(bound: boundUA, suggested: suggested ?? remembered, fallback: userAgent)
     }
 
     /// The agent the browser will send, remembered so later engine requests for this package and host match it.
     static func browserUserAgent(forPackage packageID: String, host: String) -> String {
         let host = host.lowercased()
-        let site = RegistrableDomain.of(host: host)
         lock.lock()
         let ua = EngineUserAgent.choose(
-            bound: bound[packageID]?[host] ?? bound[packageID]?[site],
-            suggested: suggestedAgents[packageID]?[host] ?? suggestedAgents[packageID]?[site],
+            bound: storedAgent(bound[packageID], host: host),
+            suggested: storedAgent(suggestedAgents[packageID], host: host),
             fallback: userAgent
         )
-        if !host.isEmpty { bound[packageID, default: [:]][host] = ua }
-        if !site.isEmpty { bound[packageID, default: [:]][site] = ua }
+        if !host.isEmpty {
+            bound[packageID, default: [:]][host] = ua
+            suggestedAgents[packageID]?[host] = nil
+            if suggestedAgents[packageID]?.isEmpty == true { suggestedAgents[packageID] = nil }
+        }
         lock.unlock()
         persist(packageID)
         return ua
     }
 
-    /// Runs `request`; if it comes back as a challenge, shows the check via `present` and retries once.
-    /// Throws `Failure` when it is still a challenge (the caller then shows `WebCheckNeeded`).
-    static func run<R>(_ request: () async throws -> R, isChallenge: (R) -> Bool, present: () async -> Bool) async throws -> R {
-        let first = try await request()
-        guard isChallenge(first) else { return first }
-        guard await present() else { throw Failure() }
-        let second = try await request()
-        if isChallenge(second) { throw Failure() }
-        return second
+    /// A stored host applies to `host` when it is that host, or its cookie domain (a leading dot) covers it.
+    private static func storedAgent(_ map: [String: String]?, host: String) -> String? {
+        guard let map else { return nil }
+        if let exact = map[host] { return exact }
+        for (key, value) in map {
+            let domain = key.hasPrefix(".") ? key : "." + key
+            if EngineCookies.matches(domain: domain, host: host) { return value }
+        }
+        return nil
     }
 
-    /// Cookies the check sheet is done with: a `cf_clearance` for `host`'s domain.
-    static func cleared(_ cookies: [HTTPCookie], host: String) -> [HTTPCookie]? {
-        let domain = EngineCookies.forHost(host, in: cookies)
-        return domain.contains { $0.name == "cf_clearance" } ? domain : nil
-    }
-
-    static func matches(_ cookie: HTTPCookie, host: String) -> Bool {
-        EngineCookies.matches(domain: cookie.domain, host: host)
-    }
-
-    /// Copies cookies for `scopeHost`'s registrable domain into this package's jar and binds `userAgent` there.
-    /// A login on some other site (accounts.google.com, for one) is not copied.
+    /// Copies cookies whose domain matches `scopeHost` into this package's jar and binds `userAgent` to that host.
+    /// A login on some other site (accounts.google.com, or another `*.github.io` site) is not copied.
     static func transfer(_ cookies: [HTTPCookie], scopeHost: String, userAgent: String, packageID: String, into storage: HTTPCookieStorage) {
         guard !scopeHost.isEmpty else { return }
-        for cookie in EngineCookies.forRegistrableDomain(of: scopeHost, in: cookies) {
+        for cookie in EngineCookies.forHost(scopeHost, in: cookies) {
             storage.setCookie(cookie)
         }
         let host = scopeHost.lowercased()
-        let site = RegistrableDomain.of(host: host)
         lock.lock()
-        if !host.isEmpty { bound[packageID, default: [:]][host] = userAgent }
-        if !site.isEmpty { bound[packageID, default: [:]][site] = userAgent }
+        if !host.isEmpty {
+            bound[packageID, default: [:]][host] = userAgent
+            suggestedAgents[packageID]?[host] = nil
+        }
         lock.unlock()
         persist(packageID)
     }
 
-    /// Reads the web cookie store and transfers the opener's site into `storage`.
+    /// Reads this package's web store and transfers the opener's host into `storage`.
     static func pullCookies(scopeHost: String, userAgent: String, packageID: String, into storage: HTTPCookieStorage, done: @escaping () -> Void = {}) {
-        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { found in
-            transfer(found, scopeHost: scopeHost, userAgent: userAgent, packageID: packageID, into: storage)
-            done()
+        let read = {
+            websiteDataStore(for: packageID).httpCookieStore.getAllCookies { found in
+                transfer(found, scopeHost: scopeHost, userAgent: userAgent, packageID: packageID, into: storage)
+                done()
+            }
         }
+        if Thread.isMainThread { read() } else { DispatchQueue.main.async(execute: read) }
     }
 
     /// Forgets every package's cookies and bound user agents, including the ones the in-app browser kept.
     static func clearCookies() {
+        let ids = knownPackageIDs()
         lock.lock()
+        cookieGeneration += 1
         let storages = Array(jars.values)
         jars.removeAll()
         sessions.removeAll()
@@ -146,8 +168,34 @@ enum WebCheck {
         suggestedAgents.removeAll()
         lock.unlock()
         for storage in storages { storage.cookies?.forEach(storage.deleteCookie) }
-        if let dir = cookiesDirectory() { try? FileManager.default.removeItem(at: dir) }
-        WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) {}
+        io.async {
+            if let dir = cookiesDirectory() { try? FileManager.default.removeItem(at: dir) }
+        }
+        let wipe = {
+            for id in ids {
+                websiteDataStore(for: id).removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) {}
+            }
+            // Older builds wrote every source into the shared store.
+            WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) {}
+        }
+        if Thread.isMainThread { wipe() } else { DispatchQueue.main.async(execute: wipe) }
+    }
+
+    private static func knownPackageIDs() -> [String] {
+        lock.lock()
+        var ids = Set(jars.keys)
+        lock.unlock()
+        guard let dir = cookiesDirectory(),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return Array(ids) }
+        for file in files where file.pathExtension == "json" {
+            if let data = try? Data(contentsOf: file), let archive = try? EngineCookieArchive.decode(data),
+               let id = archive.packageID, !id.isEmpty {
+                ids.insert(id)
+            } else {
+                ids.insert(file.deletingPathExtension().lastPathComponent)
+            }
+        }
+        return Array(ids)
     }
 
     private static func cookiesDirectory() -> URL? {
@@ -172,17 +220,22 @@ enum WebCheck {
 
     private static func persist(_ packageID: String) {
         lock.lock()
+        let generation = cookieGeneration
         let agents = bound[packageID] ?? [:]
-        let storage = jars[packageID]
+        let records = (jars[packageID]?.cookies ?? []).compactMap(EngineCookieRecord.init)
         lock.unlock()
-        let records = (storage?.cookies ?? []).compactMap(EngineCookieRecord.init)
-        guard let url = archiveURL(for: packageID),
-              let data = try? EngineCookieArchive(cookies: records, userAgents: agents).valid().encode() else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtection])
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var file = url
-        try? file.setResourceValues(values)
+        let archive = EngineCookieArchive(cookies: records, userAgents: agents, packageID: packageID).valid()
+        io.async {
+            lock.lock()
+            let current = cookieGeneration
+            lock.unlock()
+            guard generation == current, let url = archiveURL(for: packageID), let data = try? archive.encode() else { return }
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var file = url
+            try? file.setResourceValues(values)
+        }
     }
 }
 
@@ -335,14 +388,25 @@ private struct WebCheckWeb: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        // The default store is the one we copy from, and it keeps the check across launches.
-        config.websiteDataStore = .default()
+        // One store per package, so a login in this sheet is not visible to another source.
+        let dataStore = WebCheck.websiteDataStore(for: packageID)
+        config.websiteDataStore = dataStore
         let view = WKWebView(frame: .zero, configuration: config)
         view.customUserAgent = userAgent
         view.navigationDelegate = context.coordinator
-        view.configuration.websiteDataStore.httpCookieStore.add(context.coordinator)
+        dataStore.httpCookieStore.add(context.coordinator)
         actions.webView = view
-        if let html { view.loadHTMLString(html, baseURL: url) } else { view.load(URLRequest(url: url)) }
+        let pending = storage.cookies ?? []
+        let load = {
+            if let html { view.loadHTMLString(html, baseURL: url) } else { view.load(URLRequest(url: url)) }
+        }
+        guard !pending.isEmpty else { load(); return view }
+        let group = DispatchGroup()
+        for cookie in pending {
+            group.enter()
+            dataStore.httpCookieStore.setCookie(cookie) { group.leave() }
+        }
+        group.notify(queue: .main, execute: load)
         return view
     }
 

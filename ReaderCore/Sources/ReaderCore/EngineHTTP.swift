@@ -54,33 +54,6 @@ public enum EngineCallResult {
     }
 }
 
-/// The site a cookie belongs to: the registrable domain (example.com, bbc.co.uk), not every host visited.
-public enum RegistrableDomain {
-    /// Suffixes of more than one label. Anything else uses the last two labels.
-    private static let multiPart: Set<String> = [
-        "co.uk", "org.uk", "ac.uk", "gov.uk", "ltd.uk", "plc.uk", "me.uk", "net.uk",
-        "co.jp", "ne.jp", "or.jp", "ac.jp",
-        "com.au", "net.au", "org.au", "edu.au",
-        "co.nz", "org.nz", "net.nz",
-        "com.br", "com.mx", "com.ar", "com.tr", "com.hk", "com.sg",
-        "co.kr", "co.in", "co.za", "co.id", "com.cn",
-    ]
-
-    public static func of(host: String) -> String {
-        var host = host.lowercased()
-        while host.hasPrefix(".") { host.removeFirst() }
-        if host.isEmpty { return host }
-        let labels = host.split(separator: ".").map(String.init)
-        if labels.count <= 1 { return host }
-        if labels.allSatisfy({ Int($0) != nil }) { return host }
-        let lastTwo = labels.suffix(2).joined(separator: ".")
-        if labels.count >= 3, multiPart.contains(lastTwo) {
-            return labels.suffix(3).joined(separator: ".")
-        }
-        return lastTwo
-    }
-}
-
 /// Cookies copied from the in-app browser into one package's jar.
 public enum EngineCookies {
     /// A leading dot covers subdomains. Without one the cookie is host-only.
@@ -92,16 +65,10 @@ public enum EngineCookies {
         return host == bare || host.hasSuffix(domain)
     }
 
-    /// Every cookie the browser holds for `host`, clearance cookies included.
+    /// Cookies whose own domain matches `host`: a leading dot covers subdomains, otherwise the host must be exact.
+    /// `foo.github.io` does not pick up a cookie set for `bar.github.io`.
     public static func forHost(_ host: String, in cookies: [HTTPCookie]) -> [HTTPCookie] {
         cookies.filter { matches(domain: $0.domain, host: host) }
-    }
-
-    /// Cookies whose registrable domain is `host`'s. A login on another site is left out.
-    public static func forRegistrableDomain(of host: String, in cookies: [HTTPCookie]) -> [HTTPCookie] {
-        let want = RegistrableDomain.of(host: host)
-        guard !want.isEmpty else { return [] }
-        return cookies.filter { RegistrableDomain.of(host: $0.domain) == want }
     }
 
     /// Puts `records` into `storage`, skipping any that have already expired.
@@ -154,10 +121,13 @@ public struct EngineCookieRecord: Codable, Equatable, Sendable {
 public struct EngineCookieArchive: Codable, Equatable, Sendable {
     public var cookies: [EngineCookieRecord]
     public var userAgents: [String: String]
+    /// The package this file belongs to, so Clear cookies can find its web store after a relaunch.
+    public var packageID: String?
 
-    public init(cookies: [EngineCookieRecord], userAgents: [String: String]) {
+    public init(cookies: [EngineCookieRecord], userAgents: [String: String], packageID: String? = nil) {
         self.cookies = cookies
         self.userAgents = userAgents
+        self.packageID = packageID
     }
 
     public func encode() throws -> Data {
@@ -181,7 +151,8 @@ public struct EngineCookieArchive: Codable, Equatable, Sendable {
                 guard let expires = record.expires else { return false }
                 return expires > date
             },
-            userAgents: userAgents
+            userAgents: userAgents,
+            packageID: packageID
         )
     }
 }

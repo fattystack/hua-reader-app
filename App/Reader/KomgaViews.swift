@@ -631,7 +631,7 @@ struct RemoteReaderView: View {
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
                 if let url = botCheckURL {
-                    SourceLoadFailure(error: .botCheck(url: url), prominent: urls.isEmpty, retry: {
+                    SourceLoadFailure(error: .botCheck(url: url, packageID: botCheckPackage), prominent: urls.isEmpty, retry: {
                         botCheckURL = nil
                         Task { await open() }
                     }, browse: { browser = BrowserRequest(url: $0, packageID: botCheckPackage) })

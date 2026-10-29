@@ -103,18 +103,18 @@ import Testing
         #expect(EngineCallResult.botCheckURL(callFailed: true, challenge: nil) == nil)
     }
 
-    @Test func onlyTheSourcesRegistrableDomainIsTransferred() throws {
+    @Test func cookieDomainMatchesTheOpenerHostOnly() throws {
         let all = [
             try cookie("cf_clearance", ".example.com"),
             try cookie("__cf_bm", "www.example.com"),
             try cookie("SID", "accounts.google.com"),
-            try cookie("other", "other.com"),
+            try cookie("foo", "foo.github.io"),
+            try cookie("bar", ".bar.github.io"),
         ]
-        let picked = EngineCookies.forRegistrableDomain(of: "www.example.com", in: all).map(\.name)
-        #expect(picked == ["cf_clearance", "__cf_bm"])
-        #expect(RegistrableDomain.of(host: "accounts.google.com") == "google.com")
-        #expect(RegistrableDomain.of(host: "www.bbc.co.uk") == "bbc.co.uk")
-        #expect(RegistrableDomain.of(host: ".Example.com") == "example.com")
+        #expect(EngineCookies.forHost("www.example.com", in: all).map(\.name) == ["cf_clearance", "__cf_bm"])
+        #expect(EngineCookies.forHost("foo.github.io", in: all).map(\.name) == ["foo"])
+        #expect(EngineCookies.forHost("bar.github.io", in: all).map(\.name) == ["bar"])
+        #expect(EngineCookies.forHost("other.github.io", in: all).isEmpty)
     }
 
     @Test func expiredClearanceIsDropped() throws {
