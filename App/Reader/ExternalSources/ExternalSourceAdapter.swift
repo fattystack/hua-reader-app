@@ -31,7 +31,31 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
     let index: Int
     let name: String
     let lang: String
+    /// The source's own site, when the engine reported one.
+    var baseURL: String = ""
     var id: Int { index }
+
+    private enum CodingKeys: String, CodingKey { case index, name, lang, baseURL }
+    init(index: Int, name: String, lang: String, baseURL: String = "") {
+        self.index = index
+        self.name = name
+        self.lang = lang
+        self.baseURL = baseURL
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        name = try c.decode(String.self, forKey: .name)
+        lang = try c.decode(String.self, forKey: .lang)
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(name, forKey: .name)
+        try c.encode(lang, forKey: .lang)
+        try c.encode(baseURL, forKey: .baseURL)
+    }
 }
 
 struct ExternalSeries: Codable, Sendable, Hashable, Identifiable {
@@ -72,11 +96,58 @@ struct ExternalSourceError: LocalizedError, Sendable {
     let message: String
     /// The engine's technical message, shown behind a Details button.
     var detail: String?
+    /// The page to open when the source is behind a bot check. Nil for every other failure.
+    var checkURL: URL?
+    /// The package whose jar should receive the clearance. Nil for every other failure.
+    var packageID: String?
     var errorDescription: String? { message }
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
-    static func failed(_ detail: String) -> ExternalSourceError {
-        ExternalSourceError(message: "This source ran into a problem.", detail: detail)
+
+    /// One line for the error screen. The raw engine text stays in `detail` for the Details button.
+    /// HTTP 403/503 (and a captcha wall) name the status. A GraphQL or JSON failure from the extension
+    /// itself is called out as an upstream break. Anything else keeps the exception class and message.
+    static func failed(_ raw: String) -> ExternalSourceError {
+        let full = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = full.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+        let reason = first.count > 180 ? String(first.prefix(180)) + "…" : first
+        let message: String
+        if let code = blockingCode(full) {
+            message = "This site is blocking the app (HTTP \(code))"
+        } else if upstreamBroken(full) {
+            message = reason.isEmpty
+                ? "This source is broken right now, try updating the extension."
+                : "This source is broken right now, try updating the extension. \(reason)"
+        } else {
+            message = reason.isEmpty ? "This source ran into a problem." : "This source ran into a problem: \(reason)"
+        }
+        return ExternalSourceError(message: message, detail: full.isEmpty ? nil : full)
+    }
+
+    private static func blockingCode(_ text: String) -> Int? {
+        let lower = text.lowercased()
+        if lower.contains("solve captcha") { return 403 }
+        for code in [403, 503] {
+            if lower.contains("http \(code)") || lower.contains("http error \(code)") || lower.contains("status \(code)") {
+                return code
+            }
+        }
+        return nil
+    }
+
+    /// The extension parsed a response it no longer understands. Engine gaps stay on the generic line.
+    private static func upstreamBroken(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        if lower.contains("resolution error") || lower.contains("panic inside") || lower.contains("class not found")
+            || lower.contains("missing method") || lower.contains("no such method") {
+            return false
+        }
+        return lower.contains("graphql") || lower.contains("unexpected json") || lower.contains("serializationexception")
+    }
+    static func botCheck(url: URL, packageID: String) -> ExternalSourceError {
+        ExternalSourceError(
+            message: "This site wants to check you're human", detail: url.absoluteString, checkURL: url, packageID: packageID
+        )
     }
     static func of(_ error: Error) -> ExternalSourceError {
         error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
@@ -84,10 +155,10 @@ struct ExternalSourceError: LocalizedError, Sendable {
 }
 
 /// What the app needs from one installed package. Implemented by the dexvm engine and by a fixture.
-/// shortcut: no `latest` call, the dexvm FFI does not expose one yet; add it to dexvm-ffi first.
 protocol ExternalSourceAdapter: Sendable {
     func sources() async throws -> [ExternalSourceInfo]
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage
+    func latest(source: Int, page: Int) async throws -> ExternalSeriesPage
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage
     /// `chapters` are the ones saved so far (a source may use them to fetch only what is new).
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate
@@ -129,6 +200,7 @@ struct TimedAdapter: ExternalSourceAdapter {
 
     func sources() async throws -> [ExternalSourceInfo] { try await run { try await $0.sources() } }
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage { try await run { try await $0.popular(source: source, page: page) } }
+    func latest(source: Int, page: Int) async throws -> ExternalSeriesPage { try await run { try await $0.latest(source: source, page: page) } }
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         try await run { try await $0.search(source: source, page: page, query: query) }
     }
@@ -203,7 +275,7 @@ actor ExternalSourceRegistry {
         if ExternalSourceFixture.isActive { made = TimedAdapter(base: ExternalSourceFixture()); adapters[pkg] = made; return made }
         #endif
         // DexVMAdapter applies the time limit itself, from when its worker starts a call rather than when it was queued.
-        made = DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
+        made = DexVMAdapter(apkPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path, packageID: pkg)
         adapters[pkg] = made
         return made
     }

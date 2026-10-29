@@ -107,7 +107,7 @@ private struct KomgaLibrariesView: View {
             do {
                 libraries = try await komgaGet(server.api.libraries, source: server.source)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = LoadFailure.reason(error)
             }
             loaded = true
         }
@@ -166,8 +166,9 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
             items = all
             last = done
         } catch {
+            guard let reason = LoadFailure.reason(error) else { return } // a replaced load: the next one carries on
             last = true
-            errorMessage = error.localizedDescription
+            errorMessage = reason
         }
     }
 }
@@ -440,7 +441,7 @@ private struct KomgaBooksView: View {
         let parsed = self.parsed ?? Self.parse(series)
         return SeriesAboutInfo(
             title: series.title, author: series.authorText, status: series.statusText, sourceName: route.server.title,
-            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)))
     }
 
@@ -496,7 +497,7 @@ private struct KomgaBooksView: View {
                 saved.alternativeTitles = about.alternativeTitles
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = LoadFailure.reason(error)
         }
         loaded = true
     }
@@ -566,6 +567,9 @@ struct RemoteReaderView: View {
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var downloadError: String?
+    @State private var botCheckURL: URL?
+    @State private var botCheckPackage = ""
+    @State private var browser: BrowserRequest?
 
     init(
         cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
@@ -632,6 +636,21 @@ struct RemoteReaderView: View {
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
+                if let url = botCheckURL {
+                    SourceLoadFailure(error: .botCheck(url: url, packageID: botCheckPackage), prominent: urls.isEmpty, retry: {
+                        botCheckURL = nil
+                        Task { await open() }
+                    }, browse: { browser = BrowserRequest(url: $0, packageID: botCheckPackage) })
+                    .padding(urls.isEmpty ? 0 : 16)
+                    .background {
+                        if !urls.isEmpty {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial)
+                        }
+                    }
+                    .padding(urls.isEmpty ? 0 : 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: urls.isEmpty ? .center : .bottom)
+                    .environment(\.colorScheme, .dark)
+                }
                 if urls.isEmpty {
                     ChromeIconButton(symbol: "xmark", label: "Close") { close() }
                         .padding()
@@ -667,6 +686,10 @@ struct RemoteReaderView: View {
             if new == urls.count - 1 { finished() }
         }
         .komgaAlert($errorMessage, title: errorTitle, onDismiss: { dismiss() })
+        .inAppBrowser($browser) {
+            botCheckURL = nil
+            Task { await open() }
+        }
     }
 
     private var background: ReaderBackground { ReaderBackground(rawValue: backgroundRaw) ?? .black }
@@ -765,7 +788,8 @@ struct RemoteReaderView: View {
                     if let size = ImageHeader.pixelSize(of: data) { sizes[index] = size }
                     have.insert(index)
                 }
-                if step == min(2, count - 1) {
+                // Once: a Retry runs this again and must not send the reader back to the first page.
+                if step == min(2, count - 1), urls.isEmpty {
                     mode = initialMode()
                     page = first
                     sent = first
@@ -774,7 +798,13 @@ struct RemoteReaderView: View {
                 }
             }
         } catch {
-            if urls.isEmpty { errorMessage = error.localizedDescription } else { downloadError = "Couldn't download more pages. \(error.localizedDescription)" }
+            guard let reason = LoadFailure.reason(error) else { return } // a replaced or dismissed load is not a failure
+            if let source = error as? ExternalSourceError, let url = source.checkURL {
+                botCheckURL = url
+                botCheckPackage = source.packageID ?? ""
+                return
+            }
+            if urls.isEmpty { errorMessage = reason } else { downloadError = "Couldn't download more pages. \(reason)" }
         }
     }
 

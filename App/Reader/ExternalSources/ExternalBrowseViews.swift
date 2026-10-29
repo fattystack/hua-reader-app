@@ -12,6 +12,8 @@ struct ExternalSeriesRoute: Hashable {
     let pkg: String
     let source: Int
     let series: ExternalSeries
+    /// The source's site, so the series page can open it without asking the engine again.
+    var baseURL: String = ""
 }
 
 extension ExternalSources {
@@ -123,7 +125,10 @@ struct ExternalSourceView: View {
     @State private var failure: ExternalSourceError?
     @State private var text = ""
     @State private var term = ""
+    @State private var feed = Feed.popular
     @State private var generation = 0
+    @State private var browser: BrowserRequest?
+    private enum Feed: String, CaseIterable, Hashable { case popular = "Popular", latest = "Latest" }
     @State private var library = ExternalLibraryController()
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
@@ -135,7 +140,7 @@ struct ExternalSourceView: View {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { series in
                     let entry = saved[SavedSeries.externalKey(pkg: route.pkg, source: selected, url: series.url)]
-                    NavigationLink(value: ExternalSeriesRoute(pkg: route.pkg, source: selected, series: series)) {
+                    NavigationLink(value: ExternalSeriesRoute(pkg: route.pkg, source: selected, series: series, baseURL: currentSource?.baseURL ?? "")) {
                         VStack(alignment: .leading, spacing: 6) {
                             ExternalCover(pkg: route.pkg, source: selected, url: series.thumbnail_url).libraryBadge(entry != nil)
                             Text(series.title).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
@@ -172,8 +177,17 @@ struct ExternalSourceView: View {
             if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
         }
         .toolbar {
-            if sources.count > 1 {
-                ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let url = sourceBaseURL {
+                    Button { browser = BrowserRequest(url: url, packageID: route.pkg) } label: { Image(systemName: "globe") }
+                        .accessibilityLabel("Open in Browser")
+                }
+                Picker("List", selection: $feed) {
+                    ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("external-feed")
+                if sources.count > 1 {
                     Picker("Source", selection: $selected) {
                         ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
                     }
@@ -181,7 +195,9 @@ struct ExternalSourceView: View {
                 }
             }
         }
+        .inAppBrowser($browser) { Task { await load(reset: true) } }
         .onChange(of: selected) { Task { await load(reset: true) } }
+        .onChange(of: feed) { _, _ in Task { await load(reset: true) } }
         .task {
             let adapter = await ExternalSources.adapter(route.pkg)
             sources = (try? await adapter.sources()) ?? []
@@ -192,14 +208,9 @@ struct ExternalSourceView: View {
     @ViewBuilder
     private var status: some View {
         if let failure {
-            ContentUnavailableView {
-                Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(failure.message)
-            } actions: {
-                Button("Try Again") { Task { await load(reset: true) } }.buttonStyle(.borderedProminent)
-                ExternalErrorDetailsButton(error: failure)
-            }
+            SourceLoadFailure(error: failure, prominent: true, blockingURL: sourceBaseURL) {
+                Task { await load(reset: true) }
+            } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
         } else if !loading && items.isEmpty && generation > 0 {
             if term.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
         }
@@ -208,6 +219,14 @@ struct ExternalSourceView: View {
     private var title: String {
         sources.count > 1 ? sources[min(selected, sources.count - 1)].name : route.name
     }
+
+    /// The source whose list is on screen. Its base URL is where the globe button opens.
+    private var currentSource: ExternalSourceInfo? {
+        guard !sources.isEmpty else { return nil }
+        return sources.first { $0.index == selected } ?? sources[min(selected, sources.count - 1)]
+    }
+
+    private var sourceBaseURL: URL? { currentSource.flatMap { SourceLinks.page(base: $0.baseURL, path: nil) } }
 
     private func load(reset: Bool) async {
         if reset { page = 1; items = []; hasNext = false }
@@ -218,16 +237,21 @@ struct ExternalSourceView: View {
         defer { if mine == generation { loading = false } }
         do {
             let adapter = await ExternalSources.adapter(route.pkg)
-            let result = term.isEmpty
-                ? try await adapter.popular(source: selected, page: page)
-                : try await adapter.search(source: selected, page: page, query: term)
+            let result: ExternalSeriesPage
+            if !term.isEmpty {
+                result = try await adapter.search(source: selected, page: page, query: term)
+            } else if feed == .latest {
+                result = try await adapter.latest(source: selected, page: page)
+            } else {
+                result = try await adapter.popular(source: selected, page: page)
+            }
             guard mine == generation else { return } // a newer request owns the screen
             let known = Set(items.map(\.id))
             items += result.mangas.filter { !known.contains($0.id) }
             hasNext = result.has_next
             page += 1
         } catch {
-            guard mine == generation else { return }
+            guard mine == generation, LoadFailure.reason(error) != nil else { return }
             failure = .of(error)
         }
     }
@@ -258,6 +282,9 @@ struct ExternalSeriesView: View {
     @Query private var extensions: [InstalledExtensionRecord]
     @Query(filter: #Predicate<SavedSeries> { $0.externalPkg != nil }) private var savedExternal: [SavedSeries]
     @State private var library = ExternalLibraryController()
+    @State private var browser: BrowserRequest?
+    @State private var resolvedBase = ""
+    @State private var failedChapter: ExternalChapter?
     @State private var confirmingRemove = false
     @State private var libraryTaps = 0
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -280,11 +307,16 @@ struct ExternalSeriesView: View {
             title: series.title, author: series.author.isEmpty ? nil : series.author, artist: series.artist.isEmpty ? nil : series.artist,
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
             genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
-            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles,
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url)))
     }
 
     private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
+
+    private var sourceBase: String { route.baseURL.isEmpty ? resolvedBase : route.baseURL }
+
+    /// The series page, or the source's site when the series link is only a path.
+    private var seriesBrowserURL: URL? { SourceLinks.page(base: sourceBase, path: series.url) }
 
     /// The Library entry while the series is in the Library.
     private var saved: SavedSeries? {
@@ -330,9 +362,15 @@ struct ExternalSeriesView: View {
                 }
                 libraryButton
                 if let failure {
-                    HStack {
-                        Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                        ExternalErrorDetailsButton(error: failure)
+                    if failure.checkURL != nil {
+                        SourceLoadFailure(error: failure, prominent: false) {
+                            if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
+                        } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
+                    } else {
+                        HStack {
+                            Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                            ExternalErrorDetailsButton(error: failure)
+                        }
                     }
                 }
                 SeriesAboutSection(info: about).padding(.horizontal, -16)
@@ -345,6 +383,9 @@ struct ExternalSeriesView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if let url = seriesBrowserURL {
+                        Button("Open in Browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
+                    }
                     Button("Download All Chapters") {
                         downloads.add(missing, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
                     }
@@ -369,7 +410,19 @@ struct ExternalSeriesView: View {
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)"
             )
         }
+        .inAppBrowser($browser) {
+            let chapter = failedChapter
+            Task {
+                await load()
+                if let chapter { open(chapter) }
+            }
+        }
         .task { await load() }
+        .task {
+            guard route.baseURL.isEmpty else { return }
+            let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
+            resolvedBase = infos.first { $0.index == route.source }?.baseURL ?? ""
+        }
         .refreshable { await load() }
     }
 
@@ -410,8 +463,15 @@ struct ExternalSeriesView: View {
             do {
                 let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
                 failure = nil
+                failedChapter = nil
                 reading = ExternalReading(chapter: chapter, pages: pages)
-            } catch { failure = .of(error) }
+            } catch {
+                // A replaced load is not a failure. A real one, including a bot check, stays on the page.
+                if LoadFailure.reason(error) != nil {
+                    failure = .of(error)
+                    failedChapter = chapter
+                }
+            }
             opening = nil
         }
     }
@@ -454,7 +514,13 @@ struct ExternalSeriesView: View {
             chapters = result.chapters
             saved?.refreshExternal(result.manga, chapterCount: result.chapters.count)
             failure = nil
-        } catch { failure = .of(error) }
+            failedChapter = nil
+        } catch {
+            if LoadFailure.reason(error) != nil {
+                failure = .of(error)
+                failedChapter = nil
+            }
+        }
     }
 }
 
@@ -485,6 +551,51 @@ private struct ExternalChapterRow: View {
     }
 }
 
+/// A source that failed to load. A bot check offers the browser; every other failure keeps Try Again and Details.
+struct SourceLoadFailure: View {
+    let error: ExternalSourceError
+    var prominent: Bool
+    /// Where "Open in Browser" goes for a block the bridge did not mark as a bot check.
+    var blockingURL: URL? = nil
+    var retry: () -> Void
+    var browse: (URL) -> Void
+
+    var body: some View {
+        if let url = error.checkURL {
+            if prominent {
+                WebCheckNeeded(retry: retry) { browse(url) }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("This site wants to check you're human", systemImage: "checkmark.shield")
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("Open in Browser") { browse(url) }.buttonStyle(.borderedProminent)
+                        Button("Try Again", action: retry)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else if prominent {
+            ContentUnavailableView {
+                Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error.message).lineLimit(3)
+            } actions: {
+                Button("Try Again", action: retry).buttonStyle(.borderedProminent)
+                if error.message.hasPrefix("This site is blocking"), let url = blockingURL {
+                    Button("Open in Browser") { browse(url) }
+                }
+                ExternalErrorDetailsButton(error: error)
+            }
+        } else {
+            HStack {
+                Label(error.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                ExternalErrorDetailsButton(error: error)
+            }
+        }
+    }
+}
+
 /// Shows a source failure's technical detail on request; nothing when there is none.
 struct ExternalErrorDetailsButton: View {
     let error: ExternalSourceError
@@ -505,8 +616,10 @@ struct ExternalErrorDetailsButton: View {
 struct ExternalSearchGroup: Identifiable, Sendable {
     let package: ExternalPackage
     var source = 0
+    var baseURL = ""
     var items: [ExternalSeries] = []
-    var error: String?
+    var failure: ExternalSourceError?
+    var error: String? { failure?.message }
     var id: String { package.pkg }
 }
 
@@ -531,9 +644,13 @@ enum ExternalBrowseSearch {
         var group = ExternalSearchGroup(package: package)
         do {
             let adapter = await ExternalSources.adapter(package.pkg)
-            group.source = try await adapter.sources().first?.index ?? 0
+            let infos = try await adapter.sources()
+            group.source = infos.first?.index ?? 0
+            group.baseURL = infos.first { $0.index == group.source }?.baseURL ?? ""
             group.items = try await adapter.search(source: group.source, page: 1, query: term).mangas
-        } catch { group.error = error.localizedDescription }
+        } catch {
+            if LoadFailure.reason(error) != nil { group.failure = .of(error) }
+        }
         return group
     }
 }

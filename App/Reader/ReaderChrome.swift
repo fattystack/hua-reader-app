@@ -174,12 +174,10 @@ struct PageHaptic: ViewModifier {
     var enabled: Bool
     var page: Int
 
+    // Not `if enabled { content.sensoryFeedback(...) } else { content }`: flipping that branch changes the view's
+    // identity, which restarts every `.task` above it, such as a reader's page download.
     func body(content: Content) -> some View {
-        if enabled {
-            content.sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: page)
-        } else {
-            content
-        }
+        content.sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: page) { _, _ in enabled }
     }
 }
 

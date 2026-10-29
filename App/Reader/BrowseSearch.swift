@@ -22,6 +22,58 @@ extension NavigationPath {
     }
 }
 
+extension BrowseSourceKind {
+    init(_ kind: ServerKind) {
+        switch kind {
+        case .opds: self = .opds
+        case .komga: self = .komga
+        case .kavita: self = .kavita
+        }
+    }
+}
+
+/// Which Browse rows are pinned, and when a source was last opened. Stored on device; pins are not part of a backup.
+struct BrowseSourceMemory: Equatable {
+    static let pinnedKey = "browse.pinnedSourceIDs"
+    static let openedKey = "browse.recentSourceOpens"
+    static let localID = "local"
+
+    var pinnedIDs: [String]
+    var openedAt: [String: Date]
+
+    static func serverID(_ id: UUID) -> String { "server:\(id.uuidString)" }
+    static func externalID(_ pkg: String) -> String { "ext:\(pkg)" }
+
+    static func load() -> BrowseSourceMemory {
+        let defaults = UserDefaults.standard
+        let pinned = defaults.stringArray(forKey: pinnedKey) ?? []
+        let raw = defaults.dictionary(forKey: openedKey) as? [String: Double] ?? [:]
+        return BrowseSourceMemory(pinnedIDs: pinned, openedAt: raw.mapValues { Date(timeIntervalSince1970: $0) })
+    }
+
+    func save() {
+        UserDefaults.standard.set(pinnedIDs, forKey: Self.pinnedKey)
+        UserDefaults.standard.set(openedAt.mapValues(\.timeIntervalSince1970), forKey: Self.openedKey)
+    }
+
+    func pinIndex(_ id: String) -> Int? { pinnedIDs.firstIndex(of: id) }
+
+    /// Most recently pinned lands at the front of the Pinned section.
+    mutating func togglePin(_ id: String) {
+        if let index = pinnedIDs.firstIndex(of: id) { pinnedIDs.remove(at: index) }
+        else { pinnedIDs.insert(id, at: 0) }
+    }
+
+    mutating func recordOpen(_ id: String, at date: Date = .now) {
+        openedAt[id] = date
+    }
+
+    mutating func remove(_ id: String) {
+        pinnedIDs.removeAll { $0 == id }
+        openedAt[id] = nil
+    }
+}
+
 /// A saved server, reduced to plain values so searches can run off the main actor.
 struct BrowseSource: Identifiable, Sendable {
     let id: UUID
@@ -80,7 +132,7 @@ enum BrowseSearch {
 
     private static func search(_ term: String, in source: BrowseSource) async -> SearchGroup<BrowseHit> {
         var group = SearchGroup<BrowseHit>(id: source.id, name: source.name)
-        do { group.items = try await hits(term, in: source) } catch { group.error = error.localizedDescription }
+        do { group.items = try await hits(term, in: source) } catch { group.error = LoadFailure.reason(error) }
         return group
     }
 

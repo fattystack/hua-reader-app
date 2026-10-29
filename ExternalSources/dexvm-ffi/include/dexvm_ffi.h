@@ -18,6 +18,7 @@ void dex_close(DexEngine *e);
 void dex_set_http(DexEngine *e, DexHttpCallback cb, void *user);
 char *dex_sources_json(DexEngine *e);
 char *dex_popular_json(DexEngine *e, int32_t source, int32_t page);
+char *dex_latest_json(DexEngine *e, int32_t source, int32_t page);
 char *dex_search_json(DexEngine *e, int32_t source, int32_t page, const char *query);
 char *dex_image_json(DexEngine *e, int32_t source, const char *page_url, const char *image_url); /* {"body_b64"} via imageRequest + host HTTP */
 /* Details and chapters in one call: {"manga", "chapters"}. chapters_json is the chapters saved so far (array). */

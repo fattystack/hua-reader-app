@@ -26,4 +26,15 @@ import Testing
         #expect(!check(200, ["server": "nginx"], "Just a moment..."))
         #expect(!check(200, [:], "challenge-platform"))
     }
+
+    @Test func rateLimitTurnstileAndHyphenatedChallenge() {
+        #expect(check(429, ["cf-mitigated": "challenge"]))
+        #expect(check(429, ["Server": "cloudflare"], "<div class=\"cf-turnstile\" data-sitekey=\"x\"></div>"))
+        #expect(check(403, ["server": "cloudflare"], "https://challenges.cloudflare.com/turnstile/v0/api.js"))
+        #expect(check(503, ["server": "cloudflare"], "<title>Just a moment</title>"))
+        #expect(check(403, ["server": "cloudflare"], "/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?cf-chl=1"))
+        #expect(!check(429, ["server": "cloudflare"], "slow down"))
+        #expect(!check(429, ["server": "nginx"], "cf-turnstile"))
+        #expect(!check(200, ["server": "cloudflare"], "<div class=\"cf-turnstile\"></div>"))
+    }
 }
