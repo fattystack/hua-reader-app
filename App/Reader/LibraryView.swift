@@ -151,6 +151,7 @@ struct LibraryView: View {
         return LibrarySnapshot(all: all, entries: entries, tabs: tabs)
     }
 
+    @ViewBuilder
     private func content(_ snapshot: LibrarySnapshot, state: LibraryScreenState) -> some View {
         let display = state.display
         ScrollView {
@@ -265,6 +266,7 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder
     private func gridCard(_ entry: LibraryEntry, display: LibraryDisplay) -> some View {
         let series = entry.series
         Color.clear
@@ -306,6 +308,7 @@ struct LibraryView: View {
             .accessibilityHint(hint(entry))
     }
 
+    @ViewBuilder
     private func listRow(_ entry: LibraryEntry) -> some View {
         let series = entry.series
         HStack(spacing: 12) {
@@ -606,7 +609,7 @@ struct LibraryView: View {
 
     private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
         if series.isExternal { return .external }
-        switch servers.first(where: { $0.id == series.serverID })?.kind {
+        return switch servers.first(where: { $0.id == series.serverID })?.kind {
         case .komga: .komga
         case .kavita: .kavita
         case .opds, .none: .opds

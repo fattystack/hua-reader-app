@@ -3,7 +3,7 @@ import XCTest
 @MainActor
 final class BookmarkTests: ReaderUITestCase {
     private func openSampleChrome() {
-        let card = comicCard("Sample Manga")
+        let card = comicCard("Ashen Tide") // a one-file group is titled by its seriesName
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
         tapRead()
