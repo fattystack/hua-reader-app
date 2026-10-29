@@ -124,7 +124,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         snap("09-komga-series-from-library")
 
         app.navigationBars.buttons.firstMatch.tap()
-        let search = app.searchFields.firstMatch
+        let search = revealLibrarySearch()
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("템빨")

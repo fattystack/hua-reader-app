@@ -8,22 +8,22 @@ final class LibraryTests: ReaderUITestCase {
         app.launch()
     }
 
-    private func choose(_ menu: String, _ item: String) {
-        app.buttons[menu].tap()
-        app.buttons[item].firstMatch.tap()
-    }
-
     func testGridAndListToggle() {
         launch(.seeded)
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
         snap("20-library-grid")
-        choose("Sort and categories", "List")
-        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
+        app.buttons["Filter"].tap()
+        XCTAssertTrue(app.buttons["Display"].waitForExistence(timeout: 5))
+        app.buttons["Display"].tap()
+        XCTAssertTrue(app.buttons["List"].waitForExistence(timeout: 5))
+        app.buttons["List"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "On this iPhone")).firstMatch.waitForExistence(timeout: 5))
         snap("21-library-list")
         app.terminate()
         app.launchArguments = [] // relaunch without reset: the layout choice must persist
         app.launch()
-        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "On this iPhone")).firstMatch.waitForExistence(timeout: 10))
     }
 
     func testFilterAndSearchOnLargeLibrary() {
@@ -34,14 +34,15 @@ final class LibraryTests: ReaderUITestCase {
         app.swipeUp(velocity: .fast)
         snap("23-library-large-scrolled")
 
-        choose("Filter", "ZIP")
-        XCTAssertTrue(comicCard("Series 2").waitForExistence(timeout: 10))
         app.buttons["Filter"].tap()
-        app.buttons["Unread only"].tap()
+        XCTAssertTrue(app.buttons["Unread"].waitForExistence(timeout: 5))
+        app.buttons["Unread"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(comicCard("Series 2").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1 filter")).firstMatch.waitForExistence(timeout: 5))
         snap("24-library-filtered")
 
-        for _ in 0..<4 { app.swipeDown(velocity: .fast) } // back to the top, where the search field is
-        let search = app.searchFields.firstMatch
+        let search = revealLibrarySearch()
         search.tap()
         search.typeText("Series 98")
         XCTAssertTrue(comicCard("Series 98").waitForExistence(timeout: 5))

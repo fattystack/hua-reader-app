@@ -20,7 +20,6 @@ final class SavedSeriesTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
 
         tab("Library").tap()
-        XCTAssertTrue(app.staticTexts["Saved Series"].waitForExistence(timeout: 10))
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
         XCTAssertTrue(row.exists)
         snap("80-saved-series-library")

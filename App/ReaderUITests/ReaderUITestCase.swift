@@ -56,4 +56,12 @@ class ReaderUITestCase: XCTestCase {
     func comicCard(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
+
+    /// The library search field. The toolbar Search button presents it.
+    func revealLibrarySearch() -> XCUIElement {
+        let button = app.buttons["Search"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        return app.searchFields.firstMatch
+    }
 }

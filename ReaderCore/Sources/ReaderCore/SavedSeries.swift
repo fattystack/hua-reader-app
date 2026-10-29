@@ -23,10 +23,12 @@ public struct BackupSavedSeries: Codable, Equatable, Sendable {
     public var inLibrary: Bool
     public var lastChapter: Int
     public var chapterCount: Int
+    /// "onHold" when the reader marked the series On Hold. Optional so older backups still decode.
+    public var statusRaw: String?
 
     public init(
         serverID: String, seriesID: String, title: String, thumbnailURL: String?, addedAt: Date,
-        inLibrary: Bool, lastChapter: Int, chapterCount: Int
+        inLibrary: Bool, lastChapter: Int, chapterCount: Int, statusRaw: String? = nil
     ) {
         self.serverID = serverID
         self.seriesID = seriesID
@@ -36,5 +38,6 @@ public struct BackupSavedSeries: Codable, Equatable, Sendable {
         self.inLibrary = inLibrary
         self.lastChapter = lastChapter
         self.chapterCount = chapterCount
+        self.statusRaw = statusRaw
     }
 }

@@ -87,7 +87,7 @@ struct BackupSection: View {
                         id: $0.id.uuidString, title: $0.title, pageCount: $0.pageCount, coverFileName: $0.coverFileName,
                         sourceRaw: $0.sourceRaw, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt, lastPage: $0.lastPage,
                         modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString,
-                        bookmarks: $0.bookmarks
+                        bookmarks: $0.bookmarks, seriesStatusRaw: $0.seriesStatusRaw
                     )
                 },
                 settings: BackupSettings(
@@ -99,7 +99,8 @@ struct BackupSection: View {
                     series.serverID.map {
                         BackupSavedSeries(
                             serverID: $0.uuidString, seriesID: series.seriesID, title: series.title, thumbnailURL: series.thumbnailURL,
-                            addedAt: series.addedAt, inLibrary: true, lastChapter: series.lastChapter, chapterCount: series.chapterCount
+                            addedAt: series.addedAt, inLibrary: true, lastChapter: series.lastChapter, chapterCount: series.chapterCount,
+                            statusRaw: series.statusRaw
                         )
                     }
                 },
@@ -162,11 +163,13 @@ struct BackupSection: View {
             case .skip:
                 skipped += 1
             case .keep:
-                break
+                // Progress stays, but On Hold is not progress and should still come back from the backup.
+                if let raw = comic.seriesStatusRaw { found?.seriesStatusRaw = raw }
             case .updateProgress:
                 found?.lastPage = comic.lastPage
                 found?.lastReadAt = comic.lastReadAt
                 found?.bookmarks = comic.bookmarks ?? found?.bookmarks ?? []
+                if let raw = comic.seriesStatusRaw { found?.seriesStatusRaw = raw }
                 updated += 1
             case .create:
                 let record = ComicRecord(
@@ -176,6 +179,7 @@ struct BackupSection: View {
                 record.lastReadAt = comic.lastReadAt
                 record.lastPage = comic.lastPage
                 record.bookmarks = comic.bookmarks ?? []
+                record.seriesStatusRaw = comic.seriesStatusRaw ?? ""
                 if let categoryID = comic.categoryID {
                     if categories[categoryID] == nil, let source = incomingCategories[categoryID], let uuid = UUID(uuidString: source.id) {
                         let category = CategoryRecord(name: source.name)
@@ -196,15 +200,20 @@ struct BackupSection: View {
                 try FileManager.default.copyItem(at: covers.appendingPathComponent(comic.id), to: url)
             }
         }
-        // Saved series are metadata only, so restore adds the ones missing here and never changes existing ones.
+        // Saved series are metadata only. A missing one is added. An existing one's reading progress stays;
+        // On Hold is applied when this backup recorded it (older backups omit the field and leave it alone).
         for item in backup.savedSeries ?? [] {
-            guard let server = UUID(uuidString: item.serverID),
-                  SavedSeries.find(context, server: server, series: item.seriesID) == nil else { continue }
+            guard let server = UUID(uuidString: item.serverID) else { continue }
+            if let existing = SavedSeries.find(context, server: server, series: item.seriesID) {
+                if let raw = item.statusRaw { existing.statusRaw = raw }
+                continue
+            }
             let record = SavedSeries(serverID: server, seriesID: item.seriesID, title: item.title, thumbnailURL: item.thumbnailURL)
             record.addedAt = item.addedAt
             record.inLibrary = true
             record.lastChapter = item.lastChapter
             record.chapterCount = item.chapterCount
+            record.statusRaw = item.statusRaw ?? ""
             context.insert(record)
         }
         let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
