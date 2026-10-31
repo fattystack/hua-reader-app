@@ -302,16 +302,22 @@ struct NovelPluginSourceView: View {
             if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let site {
-                    Button { openURL(site) } label: { Image(systemName: "safari") }
-                        .accessibilityLabel("Open in browser")
+            // One compact menu, like the manga sources: a toolbar menu Picker stretches across the bar.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("List", selection: $latest) {
+                        Text("Popular").tag(false)
+                        Text("Latest").tag(true)
+                    }
+                    if let site {
+                        Divider()
+                        Button("Open in browser", systemImage: "safari") { openURL(site) }
+                    }
+                } label: {
+                    FeedMenuLabel(title: latest ? "Latest" : "Popular")
                 }
-                Picker("List", selection: $latest) {
-                    Text("Popular").tag(false)
-                    Text("Latest").tag(true)
-                }
-                .pickerStyle(.menu)
+                .accessibilityLabel("List")
+                .accessibilityValue(latest ? "Latest" : "Popular")
                 .accessibilityIdentifier("novel-plugin-feed")
             }
         }

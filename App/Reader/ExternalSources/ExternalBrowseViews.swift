@@ -189,22 +189,28 @@ struct ExternalSourceView: View {
             if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let url = sourceBaseURL {
-                    Button { browser = BrowserRequest(url: url, packageID: route.pkg) } label: { Image(systemName: "globe") }
-                        .accessibilityLabel("Open in browser")
-                }
-                Picker("List", selection: $feed) {
-                    ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("external-feed")
-                if sources.count > 1 {
-                    Picker("Source", selection: $selected) {
-                        ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
+            // One compact menu: a toolbar menu Picker stretches across the bar and splits its icon from its text.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("List", selection: $feed) {
+                        ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    .pickerStyle(.menu)
+                    if sources.count > 1 {
+                        Picker("Source", selection: $selected) {
+                            ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    if let url = sourceBaseURL {
+                        Divider()
+                        Button("Open in browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
+                    }
+                } label: {
+                    FeedMenuLabel(title: feed.rawValue)
                 }
+                .accessibilityLabel("List")
+                .accessibilityValue(feed.rawValue)
+                .accessibilityIdentifier("external-feed")
             }
         }
         .inAppBrowser($browser) { Task { await load(reset: true) } }
@@ -266,6 +272,19 @@ struct ExternalSourceView: View {
             guard mine == generation, LoadFailure.reason(error) != nil else { return }
             failure = .of(error)
         }
+    }
+}
+
+/// The browse screens' toolbar menu label: the list on screen with a chevron, sized to its text.
+struct FeedMenuLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+        }
+        .fixedSize()
     }
 }
 
