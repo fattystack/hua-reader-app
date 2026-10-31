@@ -196,7 +196,8 @@ final class SavedSeries {
     var statusRaw: String = ""
     /// "novel" when the server lists this series as text books. Empty means manga.
     var contentTypeRaw: String = ""
-    /// For a novel read from a plugin: how far into `lastChapter` the reader got, 0...1. Unused otherwise.
+    /// How far into `lastChapter` the reader got, 0...1: a novel read from a plugin, or an extension series (1 once its
+    /// last page was reached). Unused otherwise.
     var lastProgression: Double = 0
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {

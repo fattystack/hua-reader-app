@@ -56,6 +56,38 @@ extension SavedSeries {
         alternativeTitles = SeriesDescription.parse(series.description, title: series.title).alternativeTitles
     }
 
+    /// The chapter Start/Continue picks up from; nil before anything was read.
+    var externalLastRead: LastReadChapter? {
+        guard lastReadAt != nil, let title = lastChapterTitle else { return nil }
+        return LastReadChapter(title: title, position: lastChapter, finished: lastProgression >= 1)
+    }
+
+    /// Notes the chapter and page being read so the series page continues there. A series not in the Library is kept
+    /// too (inLibrary false), which is how History lists it. Skipped in incognito like every other reading record.
+    static func recordExternalRead(
+        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries,
+        chapter: String, position: Int, chapterCount: Int, page: Int, pageCount: Int
+    ) {
+        guard Privacy.recordsProgress else { return }
+        let entry = findExternal(context, pkg: pkg, source: source, url: series.url) ?? {
+            let new = SavedSeries(serverID: UUID(), seriesID: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
+            new.serverID = nil
+            new.externalPkg = pkg
+            new.externalSource = source
+            context.insert(new)
+            return new
+        }()
+        if entry.externalSeries == nil { entry.refreshExternal(series, chapterCount: chapterCount) }
+        if position > 0 { entry.lastChapter = position }
+        if chapterCount > 0 { entry.chapterCount = chapterCount }
+        entry.lastChapterTitle = chapter
+        entry.lastPage = max(0, page)
+        // How far into the chapter, so reaching its last page moves Continue on to the next one.
+        entry.lastProgression = pageCount > 0 ? min(1, Double(page + 1) / Double(pageCount)) : 0
+        entry.lastReadAt = .now
+        try? context.save()
+    }
+
     /// A series that has been read stays behind for History; one that never was is deleted.
     func removeFromLibrary(_ context: ModelContext) {
         if lastReadAt == nil { context.delete(self) } else { inLibrary = false }

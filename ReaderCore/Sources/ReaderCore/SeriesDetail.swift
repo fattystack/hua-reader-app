@@ -213,6 +213,61 @@ public struct SeriesChapterState: Equatable, Sendable {
     }
 }
 
+/// The last chapter opened on a source that keeps no progress of its own (an installed extension).
+public struct LastReadChapter: Equatable, Sendable {
+    public var title: String
+    /// 1-based place in reading order when it was opened; 0 when unknown. Used when the title is no longer listed.
+    public var position: Int
+    /// The reader reached the chapter's last page.
+    public var finished: Bool
+
+    public init(title: String, position: Int, finished: Bool) {
+        self.title = title
+        self.position = position
+        self.finished = finished
+    }
+}
+
+/// Continue for a series that only remembers its last chapter: everything before it counts as read, it stays in
+/// progress until its last page, and once that is reached Continue moves on to the next chapter.
+public enum LastReadResume {
+    /// Where `last` sits in `titles` (reading order): by title, else by its saved position; nil when neither fits.
+    public static func index(of last: LastReadChapter?, in titles: [String]) -> Int? {
+        guard let last else { return nil }
+        if let match = titles.lastIndex(of: last.title) { return match }
+        let byPosition = last.position - 1
+        return titles.indices.contains(byPosition) ? byPosition : nil
+    }
+
+    /// Each chapter's state, in the order given.
+    public static func states(ids: [String], titles: [String], last: LastReadChapter?) -> [SeriesChapterState] {
+        let current = index(of: last, in: titles)
+        return ids.enumerated().map { offset, id in
+            guard let current else { return SeriesChapterState(id: id, read: .unread) }
+            let read: SeriesReadState
+            if offset < current {
+                read = .read
+            } else if offset == current {
+                read = last?.finished == true ? .read : .inProgress
+            } else {
+                read = .unread
+            }
+            return SeriesChapterState(id: id, read: read)
+        }
+    }
+
+    /// The chapter Start/Continue opens. Nil when there are no chapters, or the last one is finished.
+    public static func target(ids: [String], titles: [String], last: LastReadChapter?) -> SeriesResumeTarget? {
+        guard let first = ids.first else { return nil }
+        guard let current = index(of: last, in: titles), current < ids.count else {
+            return SeriesResumeTarget(id: first, verb: .start)
+        }
+        if last?.finished != true { return SeriesResumeTarget(id: ids[current], verb: .resume) }
+        let next = current + 1
+        return ids.indices.contains(next) ? SeriesResumeTarget(id: ids[next], verb: .resume) : nil
+    }
+}
+
 public enum SeriesDetailCopy {
     /// "248 chapters", the v4 list header.
     public static func heading(count: Int) -> String {

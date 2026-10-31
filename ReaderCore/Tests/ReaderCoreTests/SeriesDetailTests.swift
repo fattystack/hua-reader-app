@@ -180,4 +180,39 @@ import Testing
         #expect(SeriesMarkRead.previous(of: "a", in: chapters) == [])
         #expect(SeriesMarkRead.previous(of: "missing", in: chapters) == [])
     }
+
+    @Test func lastReadStartsAtTheFirstChapterWhenNothingWasRead() {
+        let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: nil) == SeriesResumeTarget(id: "u1", verb: .start))
+        #expect(LastReadResume.states(ids: ids, titles: titles, last: nil).map(\.read) == [.unread, .unread, .unread])
+        #expect(LastReadResume.target(ids: [], titles: [], last: nil) == nil)
+    }
+
+    @Test func lastReadResumesTheChapterInProgress() {
+        let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
+        let last = LastReadChapter(title: "Ch 2", position: 2, finished: false)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: last) == SeriesResumeTarget(id: "u2", verb: .resume))
+        #expect(LastReadResume.states(ids: ids, titles: titles, last: last).map(\.read) == [.read, .inProgress, .unread])
+    }
+
+    @Test func lastReadMovesOnOnceTheChapterIsFinished() {
+        let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
+        let last = LastReadChapter(title: "Ch 2", position: 2, finished: true)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: last) == SeriesResumeTarget(id: "u3", verb: .resume))
+        #expect(LastReadResume.states(ids: ids, titles: titles, last: last).map(\.read) == [.read, .read, .unread])
+        let end = LastReadChapter(title: "Ch 3", position: 3, finished: true)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: end) == nil)
+    }
+
+    @Test func lastReadFindsTheChapterByTitleBeforePosition() {
+        // A new chapter was added at the start of reading order, so the saved position is stale.
+        let ids = ["u0", "u1", "u2"], titles = ["Ch 0", "Ch 1", "Ch 2"]
+        let last = LastReadChapter(title: "Ch 1", position: 1, finished: false)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: last)?.id == "u1")
+        // A renamed chapter falls back to the position.
+        let renamed = LastReadChapter(title: "Chapter One", position: 2, finished: false)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: renamed)?.id == "u1")
+        let lost = LastReadChapter(title: "Gone", position: 9, finished: false)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: lost) == SeriesResumeTarget(id: "u0", verb: .start))
+    }
 }

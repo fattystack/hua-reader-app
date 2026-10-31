@@ -275,12 +275,15 @@ private struct ExternalReading: Identifiable {
     let pages: [ExternalPage]
     /// The downloaded copy's page files, read instead of the source when the chapter is on this device.
     var files: [URL]? = nil
+    /// The 0-based page the reader opens at: the saved one when this chapter was left part way.
+    var start = 0
     var count: Int { files?.count ?? pages.count }
     var id: String { chapter.url }
 }
 
 /// Series details and chapters: tap one to stream it from the source, or download it into the library.
-/// Start opens the oldest chapter. This source does not store reading progress, so there is no Continue yet.
+/// Start opens the oldest chapter. The source keeps no progress, so the last chapter and page read are saved here
+/// and Continue picks up from them.
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
     @State private var series: ExternalSeries
@@ -339,6 +342,41 @@ struct ExternalSeriesView: View {
         return savedExternal.first { $0.inLibrary && $0.externalKey == key }
     }
 
+    /// The stored entry whether or not it is in the Library: reading a series saves its progress here either way.
+    private var record: SavedSeries? {
+        let key = SavedSeries.externalKey(pkg: route.pkg, source: route.source, url: route.series.url)
+        return savedExternal.first { $0.externalKey == key }
+    }
+
+    /// The last chapter read. A downloaded chapter is read in the local reader, so its own progress says when it is finished.
+    private var lastRead: LastReadChapter? {
+        guard var last = record?.externalLastRead else { return nil }
+        if !last.finished, let comic = seriesComics[DownloadItem.stem(of: last.title)], comic.progress == .finished {
+            last.finished = true
+        }
+        return last
+    }
+
+    private var readingOrder: [ExternalChapter] {
+        SeriesChapterOrder.readingOrder(chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst)
+    }
+
+    /// Read state by chapter URL.
+    private func readStates(_ ordered: [ExternalChapter], last: LastReadChapter?) -> [String: SeriesReadState] {
+        let states = LastReadResume.states(ids: ordered.map(\.url), titles: ordered.map(\.name), last: last)
+        return Dictionary(states.map { ($0.id, $0.read) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Saves the chapter and page being read; `pageCount` 0 when unknown.
+    private func recordRead(_ chapter: ExternalChapter, page: Int, pageCount: Int) {
+        let ordered = readingOrder
+        SavedSeries.recordExternalRead(
+            modelContext, pkg: route.pkg, source: route.source, series: series, chapter: chapter.name,
+            position: ChapterProgress.number(of: chapter.url, in: ordered.map(\.url)), chapterCount: ordered.count,
+            page: page, pageCount: pageCount
+        )
+    }
+
     private func changeLibrary() {
         if saved != nil { confirmingRemove = true } else {
             library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
@@ -354,11 +392,12 @@ struct ExternalSeriesView: View {
         let shown = SeriesChapterOrder.displayed(
             chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst, showNewestFirst: !oldestFirst
         )
-        let resumeChapter = SeriesResume.target(
-            in: chapters.map { UnreadSeriesChapter(chapterID: $0.url) },
-            storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst,
-            readAgain: SeriesDetailCapabilities.external.readAgainWhenFinished
-        ).flatMap { target in chapters.first { $0.url == target.id } }
+        let ordered = readingOrder
+        let last = lastRead
+        let states = readStates(ordered, last: last)
+        let resumeTarget = LastReadResume.target(ids: ordered.map(\.url), titles: ordered.map(\.name), last: last)
+        let resumeChapter = resumeTarget.flatMap { target in chapters.first { $0.url == target.id } }
+        let savedPage = record?.lastPage ?? 0
         let longPress: (() -> Void)? = SeriesDetailCapabilities.external.libraryLongPress ? { changeLibrary() } : nil
         let localComics = seriesComics
         SeriesDetailView(
@@ -371,7 +410,8 @@ struct ExternalSeriesView: View {
                     id: chapter.url,
                     title: chapter.name,
                     subtitle: Self.detail(of: chapter),
-                    read: .unread,
+                    read: states[chapter.url] ?? .unread,
+                    progress: states[chapter.url] == .inProgress ? SeriesDetailCopy.pageText(page: savedPage + 1, of: 0) : nil,
                     download: downloadState(chapter, library: localComics),
                     enabled: opening == nil,
                     opening: opening == chapter,
@@ -383,7 +423,7 @@ struct ExternalSeriesView: View {
             sort: SeriesDetailCapabilities.external.sort
                 ? SeriesSortControl(newestFirst: !oldestFirst) { oldestFirst = !$0 } : nil,
             resume: resumeChapter.map { chapter in
-                let label = SeriesContinueLabel.text(verb: .start, chapterTitle: chapter.name)
+                let label = SeriesContinueLabel.text(verb: resumeTarget?.verb ?? .start, chapterTitle: chapter.name)
                 return SeriesResumeControl(
                     title: label,
                     accessibilityLabel: "\(label) \(chapter.name)",
@@ -398,7 +438,7 @@ struct ExternalSeriesView: View {
                 longPress: longPress
             ),
             tracking: nil,
-            download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics) : nil,
+            download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics, states: states) : nil,
             more: SeriesMoreMenu(
                 share: nil,
                 openInWebView: seriesBrowserURL.map { url -> () -> Void in
@@ -428,7 +468,7 @@ struct ExternalSeriesView: View {
             let item = shownReading ?? original
             RemoteReaderView(
                 cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
-                count: item.count, start: 0,
+                count: item.count, start: item.start,
                 fetch: { [pkg = route.pkg, source = route.source, pages = item.pages, files = item.files] index in
                     if let files { return try Data(contentsOf: files[index]) }
                     return try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
@@ -436,6 +476,7 @@ struct ExternalSeriesView: View {
                 save: { _ in }, errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)",
+                visit: { [chapter = item.chapter, count = item.count] page in recordRead(chapter, page: page, pageCount: count) },
                 chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: false,
                 onOpenChapter: { id, motion in try await openNeighbor(id, motion: motion) },
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
@@ -500,6 +541,13 @@ struct ExternalSeriesView: View {
         }
     }
 
+    /// The saved page when `chapter` is the one left part way, else the first page.
+    private func startPage(of chapter: ExternalChapter) -> Int {
+        guard let last = lastRead, !last.finished, let record,
+              LastReadResume.index(of: last, in: readingOrder.map(\.name)) == readingOrder.firstIndex(of: chapter) else { return 0 }
+        return record.lastPage
+    }
+
     /// The same page fetch `open` uses, then the reader swaps to that chapter.
     private func openNeighbor(_ id: String, motion: ChapterMotion) async throws {
         guard let chapter = chapters.first(where: { $0.url == id }) else {
@@ -534,6 +582,7 @@ struct ExternalSeriesView: View {
         guard opening == nil else { return }
         // A downloaded chapter opens from the device: no request, so it works without a connection.
         if let comic = downloadedComic(chapter) {
+            recordRead(chapter, page: comic.lastPage, pageCount: comic.progress == .finished ? comic.lastPage + 1 : 0)
             openComic = comic.id
             return
         }
@@ -543,7 +592,7 @@ struct ExternalSeriesView: View {
                 let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
                 failure = nil
                 failedChapter = nil
-                reading = ExternalReading(chapter: chapter, pages: pages)
+                reading = ExternalReading(chapter: chapter, pages: pages, start: startPage(of: chapter))
             } catch {
                 // A replaced load is not a failure. A real one, including a bot check, stays on the page.
                 if LoadFailure.reason(error) != nil {
@@ -579,11 +628,13 @@ struct ExternalSeriesView: View {
         downloads.add(chapters, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
     }
 
-    /// Next 5, Unread and All, in reading order. The source reports no progress, so Unread is every chapter not on the device.
-    private func downloadControl(library: [String: ComicRecord]) -> SeriesDownloadControl {
-        let ordered = SeriesChapterOrder.readingOrder(chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst)
+    /// Next 5, Unread and All, in reading order. Read means at or before the last chapter read here.
+    private func downloadControl(library: [String: ComicRecord], states: [String: SeriesReadState]) -> SeriesDownloadControl {
+        let ordered = readingOrder
         let candidates = ordered.map {
-            SeriesDownloadCandidate(id: $0.url, read: .unread, downloaded: status(of: $0, library: library) != .notDownloaded)
+            SeriesDownloadCandidate(
+                id: $0.url, read: states[$0.url] ?? .unread, downloaded: status(of: $0, library: library) != .notDownloaded
+            )
         }
         let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
         return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
