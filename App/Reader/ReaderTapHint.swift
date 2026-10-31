@@ -102,6 +102,7 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
         private weak var scrollView: UIScrollView?
         private var tap: UITapGestureRecognizer?
         private var appliedNudge = 0
+        private var startedWhileCoasting = false
 
         func attach(from anchor: UIView) {
             guard let scroll = anchor.enclosingScrollView() else { return }
@@ -124,6 +125,17 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
                 scrollView = scroll
             }
             applyNudgeIfNeeded()
+        }
+
+        /// A tap on a strip that is still coasting only stops it, as in any iOS scroll view; it does not also turn or open the menu.
+        /// Read at touch-down: by touch-up the scroll view has already stopped and no longer reports decelerating.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            startedWhileCoasting = (gestureRecognizer.view as? UIScrollView)?.isDecelerating ?? false
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            !startedWhileCoasting
         }
 
         func gestureRecognizer(
