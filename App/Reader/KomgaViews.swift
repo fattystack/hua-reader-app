@@ -201,6 +201,8 @@ private struct KomgaBooksView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var comics: [ComicRecord]
     @Query private var savedSeries: [SavedSeries]
+    @Query private var updates: [UpdateRecord]
+    @State private var browser: BrowserRequest?
 
     private var saved: SavedSeries? { savedSeries.first { $0.serverID == route.server.source.id && $0.seriesID == route.series.id } }
 
@@ -237,25 +239,35 @@ private struct KomgaBooksView: View {
         )
         let resumeBook = resumeTarget.flatMap { target in books.first { $0.id == target.id } }
         let longPress: (() -> Void)? = SeriesDetailCapabilities.komga.libraryLongPress ? { toggleSaved() } : nil
+        let library = seriesComics
+        let newKeys = newChapterKeys
+        let readingOrder = SeriesChapterOrder.readingOrder(books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst)
+            .map { SeriesChapterState(id: $0.id, read: $0.seriesReadState) }
         SeriesDetailView(
             title: series.title,
             author: series.authorText,
             meta: [series.statusText, route.server.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
             about: about,
             chapters: shown.map { book in
-                SeriesChapterItem(
+                let previous = SeriesMarkRead.previous(of: book.id, in: readingOrder)
+                return SeriesChapterItem(
                     id: book.id,
-                    label: AnyView(ChapterRow(book: book)),
-                    trailing: AnyView(downloadButton(book)),
-                    open: { reading = book }
+                    title: book.title,
+                    read: book.seriesReadState,
+                    progress: book.seriesReadState == .inProgress ? book.statusText : nil,
+                    isNew: book.seriesReadState == .unread && newKeys.contains("\(route.server.source.id.uuidString)/komga/\(book.id)"),
+                    download: downloadState(book, library: library),
+                    open: { reading = book },
+                    markRead: book.seriesReadState == .read ? nil : { markRead([book.id]) },
+                    markPreviousRead: previous.isEmpty ? nil : { markRead(previous) }
                 )
             },
             heading: SeriesDetailCopy.heading(count: books.count),
             showsChapters: true,
             sort: SeriesDetailCapabilities.komga.sort
-                ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
+                ? SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 } : nil,
             resume: resumeBook.map { book in
-                let label = (resumeTarget?.title(.komga)) ?? "Resume"
+                let label = SeriesContinueLabel.text(verb: resumeTarget?.verb ?? .resume, chapterTitle: book.title)
                 return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { reading = book }
             },
             library: SeriesLibraryControl(
@@ -265,8 +277,17 @@ private struct KomgaBooksView: View {
                 action: toggleSaved,
                 longPress: longPress
             ),
-            share: SeriesShareControl(title: route.series.title, url: route.server.api.seriesPage(route.series.id)),
             tracking: SeriesTrackingControl(linked: trackingController.isLinked(series: route.series.title)) { tracking = true },
+            download: SeriesDetailCapabilities.komga.downloads ? downloadControl : nil,
+            more: SeriesMoreMenu(
+                share: SeriesDetailCapabilities.komga.share
+                    ? SeriesShareControl(title: route.series.title, url: route.server.api.seriesPage(route.series.id)) : nil,
+                openInWebView: route.server.api.seriesPage(route.series.id).map { url -> () -> Void in
+                    { browser = BrowserRequest(url: url, packageID: "komga:\(route.server.source.id.uuidString)") }
+                },
+                migrateName: route.series.title,
+                categories: SeriesCategoriesTarget(seriesName: route.series.title, saved: saved)
+            ),
             isLoading: !loaded,
             isEmpty: loaded && books.isEmpty && errorMessage == nil,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
@@ -275,20 +296,7 @@ private struct KomgaBooksView: View {
         )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("Download All Chapters") {
-                        downloads.add(missingBooks, series: route.series.title, api: route.server.api, source: route.server.source,
-                                      importer: importer, context: modelContext)
-                    }
-                    .disabled(missingBooks.isEmpty)
-                } label: {
-                    Image(systemName: "arrow.down.circle")
-                }
-                .accessibilityLabel("Download options")
-            }
-        }
+        .inAppBrowser($browser) {}
         .modifier(ReaderCover(comicID: $openComic))
         .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title) }
         .task(id: reload) { await load() }
@@ -351,30 +359,67 @@ private struct KomgaBooksView: View {
         try? modelContext.save()
     }
 
-    private func downloadButton(_ book: KomgaBook) -> some View {
-        let stem = DownloadItem.stem(of: book.title)
-        let url = route.server.api.file(book: book.id)
-        let item = url.flatMap { downloads.item($0) }
-        let library = seriesComics
-        let status = DownloadQueueState.status(of: item, stem: stem, library: Set(library.keys))
-        return SeriesDownloadButton(
-            title: book.title,
-            offer: SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.komga.downloads, canFetch: true, status: status),
-            download: {
-                downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
-                              importer: importer, context: modelContext)
-            },
-            open: { openComic = library[stem]?.id },
-            canOpen: library[stem] != nil
-        )
+    private func status(of book: KomgaBook, library: [String: ComicRecord]) -> ChapterDownloadStatus {
+        let item = route.server.api.file(book: book.id).flatMap { downloads.item($0) }
+        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: book.title), library: Set(library.keys))
     }
 
-    /// Chapters that are neither downloaded nor downloading.
-    private var missingBooks: [KomgaBook] {
-        let library = Set(seriesComics.keys)
-        return books.filter {
-            let item = route.server.api.file(book: $0.id).flatMap { downloads.item($0) }
-            return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: $0.title), library: library) == .notDownloaded
+    private func downloadState(_ book: KomgaBook, library: [String: ComicRecord]) -> SeriesChapterDownload {
+        let stem = DownloadItem.stem(of: book.title)
+        let status = status(of: book, library: library)
+        switch SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.komga.downloads, canFetch: true, status: status) {
+        case .hidden:
+            return .unavailable
+        case .ready:
+            return .ready { download([book]) }
+        case .busy:
+            return .busy
+        case .done:
+            return .done(open: library[stem].map { comic -> () -> Void in { openComic = comic.id } })
+        }
+    }
+
+    private func download(_ books: [KomgaBook]) {
+        downloads.add(books, series: route.series.title, api: route.server.api, source: route.server.source,
+                      importer: importer, context: modelContext)
+    }
+
+    /// Next 5, Unread and All count over the books in reading order; each fetches the ones not on the device yet.
+    private var downloadControl: SeriesDownloadControl {
+        let library = seriesComics
+        let ordered = SeriesChapterOrder.readingOrder(books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst)
+        let candidates = ordered.map {
+            SeriesDownloadCandidate(id: $0.id, read: $0.seriesReadState, downloaded: status(of: $0, library: library) != .notDownloaded)
+        }
+        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
+        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
+            let ids = Set(picks[scope] ?? [])
+            download(ordered.filter { ids.contains($0.id) })
+        }
+    }
+
+    /// Update keys ("<server>/komga/<book>", as `ChapterAlerts` writes them) of the books found after the series was followed. Built once per render.
+    private var newChapterKeys: Set<String> {
+        Set(updates.lazy.filter { $0.serverID == route.server.source.id }.map(\.key))
+    }
+
+    /// Marks each book complete on the server, as reaching its last page would, then reloads the list.
+    private func markRead(_ ids: [String]) {
+        let targets = books.filter { ids.contains($0.id) }
+        Task {
+            do {
+                for book in targets {
+                    guard let url = route.server.api.readProgress(book: book.id) else { continue }
+                    let count = book.media.pagesCount
+                    try await ServerClient.send(
+                        url, method: "PATCH",
+                        body: KomgaAPI.progressBody(index: max(0, count - 1), count: count), source: route.server.source
+                    )
+                }
+            } catch {
+                errorMessage = LoadFailure.reason(error)
+            }
+            reload += 1
         }
     }
 
@@ -445,27 +490,6 @@ private struct KomgaBooksView: View {
             errorMessage = LoadFailure.reason(error)
         }
         loaded = true
-    }
-}
-
-private struct ChapterRow: View {
-    let book: KomgaBook
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(book.title).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                Text(book.statusText)
-                    .font(.footnote)
-                    .foregroundStyle(book.readProgress.map { !$0.completed } ?? false ? Theme.accent : .secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 
