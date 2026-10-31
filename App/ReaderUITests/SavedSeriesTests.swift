@@ -45,7 +45,18 @@ final class SavedSeriesTests: ReaderUITestCase {
         XCTAssertTrue(entry.label.contains("Fixture Volume 1"))
         snap("82-streamed-chapter-history")
 
+        // The cover opens the series page.
+        app.buttons["Series page, Fixture Series"].tap()
+        XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // The rest of the row picks the chapter back up; closing the reader leaves the series page underneath.
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
+        let readerPage = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES 'Page [0-9]+ of 3'")).firstMatch
+        XCTAssertTrue(readerPage.waitForExistence(timeout: 15))
+        revealReaderChrome()
+        app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10))
     }
 }

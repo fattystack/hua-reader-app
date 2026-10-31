@@ -98,7 +98,7 @@ struct LibraryView: View {
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
-                UpdatesView(segment: page == .history ? .history : .newChapters)
+                UpdatesView(segment: page == .history ? .history : .newChapters) { open($0) }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
@@ -727,29 +727,7 @@ struct LibraryView: View {
     }
 
     private func destination(_ saved: SavedSeries) -> LibraryDestination {
-        if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
-            let installed = novelPlugins.contains { $0.pluginID == pluginID && $0.hasFile }
-            guard installed, let route = saved.novelPluginRoute else { return .blocked("Source not installed") }
-            return .novelPlugin(route)
-        }
-        if saved.isExternal {
-            let installed = extensions.contains { $0.pkg == saved.externalPkg && $0.hasFile }
-            guard installed, let route = saved.externalRoute else { return .blocked("Source not installed") }
-            return .external(route)
-        }
-        guard let server = servers.first(where: { $0.id == saved.serverID }), let url = URL(string: server.urlString) else {
-            return .blocked("Server unavailable")
-        }
-        switch server.kind {
-        case .komga:
-            return .komga(KomgaBooksRoute(
-                server: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name),
-                series: KomgaSeries(id: saved.seriesID, name: saved.title, booksCount: saved.chapterCount)
-            ))
-        case .opds, .kavita:
-            guard let feed = server.resolved(saved.seriesID) else { return .blocked("Server unavailable") }
-            return .opds(OPDSLocation(source: server.source, url: feed, title: saved.title))
-        }
+        .of(saved, servers: servers, extensions: extensions, novelPlugins: novelPlugins)
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
@@ -827,7 +805,8 @@ private struct LibraryEntry: Identifiable {
     }
 }
 
-private enum LibraryDestination {
+/// Where a Library card or a History cover leads.
+enum LibraryDestination {
     case comic(UUID)
     case local(LocalSeriesRoute)
     case komga(KomgaBooksRoute)
@@ -835,6 +814,45 @@ private enum LibraryDestination {
     case external(ExternalSeriesRoute)
     case novelPlugin(NovelPluginNovelRoute)
     case blocked(String)
+
+    /// A saved or streamed series' page on the server or source it came from. `resumes` asks the page to open its
+    /// Continue chapter once it has loaded.
+    static func of(
+        _ saved: SavedSeries, servers: [ServerRecord], extensions: [InstalledExtensionRecord],
+        novelPlugins: [InstalledNovelPluginRecord], resumes: Bool = false
+    ) -> LibraryDestination {
+        if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
+            let installed = novelPlugins.contains { $0.pluginID == pluginID && $0.hasFile }
+            guard installed, var route = saved.novelPluginRoute else { return .blocked("Source not installed") }
+            route.resumes = resumes
+            return .novelPlugin(route)
+        }
+        if saved.isExternal {
+            let installed = extensions.contains { $0.pkg == saved.externalPkg && $0.hasFile }
+            guard installed, var route = saved.externalRoute else { return .blocked("Source not installed") }
+            route.resumes = resumes
+            return .external(route)
+        }
+        guard let server = servers.first(where: { $0.id == saved.serverID }), let url = URL(string: server.urlString) else {
+            return .blocked("Server unavailable")
+        }
+        switch server.kind {
+        case .komga:
+            return .komga(KomgaBooksRoute(
+                server: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name),
+                series: KomgaSeries(id: saved.seriesID, name: saved.title, booksCount: saved.chapterCount),
+                resumes: resumes
+            ))
+        case .opds, .kavita:
+            guard let feed = server.resolved(saved.seriesID) else { return .blocked("Server unavailable") }
+            return .opds(OPDSLocation(source: server.source, url: feed, title: saved.title, resumes: resumes))
+        }
+    }
+
+    var isBlocked: Bool {
+        if case .blocked = self { return true }
+        return false
+    }
 }
 
 struct ReaderCover: ViewModifier {

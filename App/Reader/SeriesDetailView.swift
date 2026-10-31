@@ -118,6 +118,9 @@ struct SeriesDetailView: View {
     var footer: AnyView = AnyView(EmptyView())
     /// The caller's namespace; its reader presentation adds `readerZoom(in:)` with the same one.
     var zoom: Namespace.ID?
+    /// Opened from a History row: press Continue once the page knows where the reader left off. The caller holds this
+    /// false until its chapters and progress are in, so Continue is not pressed on a placeholder.
+    var autoResume = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var downloadedOnly = false
@@ -125,6 +128,7 @@ struct SeriesDetailView: View {
     @State private var migrating = false
     @State private var showingAbout = false
     @State private var editingCategories: SeriesCategoriesTarget?
+    @State private var autoResumed = false
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
 
@@ -193,6 +197,18 @@ struct SeriesDetailView: View {
             if let name = more.migrateName { MigrateTargetView(seriesName: name) }
         }
         .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
+        .task(id: autoResumeReady) { await resumeOnArrival() }
+    }
+
+    private var autoResumeReady: Bool { autoResume && !autoResumed && !isLoading && resume.map { !$0.busy } == true }
+
+    /// Waits out the push first: a reader presented while the page is still sliding in can be dropped.
+    private func resumeOnArrival() async {
+        guard autoResumeReady else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled, autoResumeReady, let resume else { return }
+        autoResumed = true
+        resume.action()
     }
 
     // MARK: Header

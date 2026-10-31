@@ -16,6 +16,8 @@ struct ExternalSeriesRoute: Hashable {
     let series: ExternalSeries
     /// The source's site, so the series page can open it without asking the engine again.
     var baseURL: String = ""
+    /// Pushed from History: open the Continue chapter as soon as the page has loaded.
+    var resumes = false
 }
 
 extension ExternalSources {
@@ -470,7 +472,8 @@ struct ExternalSeriesView: View {
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)),
             banner: AnyView(failureBanner),
-            zoom: zoom
+            zoom: zoom,
+            autoResume: route.resumes
         )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {

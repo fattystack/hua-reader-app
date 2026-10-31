@@ -6,6 +6,8 @@ struct OPDSLocation: Hashable {
     var source: ServerSource
     var url: URL
     var title: String
+    /// Pushed from History: a Kavita series page opens its Continue chapter as soon as it has loaded.
+    var resumes = false
 }
 
 struct OPDSBook: Hashable {
@@ -333,7 +335,8 @@ private struct KavitaSeriesScreen: View {
             isEmpty: false,
             cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
             footer: AnyView(loadMore),
-            zoom: zoom
+            zoom: zoom,
+            autoResume: location.resumes
         )
         .inAppBrowser($browser) {}
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }

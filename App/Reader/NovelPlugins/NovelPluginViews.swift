@@ -11,6 +11,8 @@ struct NovelPluginSourceRoute: Hashable {
 struct NovelPluginNovelRoute: Hashable {
     let pluginID: String
     let novel: NovelPluginNovel
+    /// Pushed from History: open the Continue chapter once every page of the chapter list is in.
+    var resumes = false
 }
 
 // MARK: Library entries
@@ -453,7 +455,8 @@ struct NovelPluginNovelView: View {
             isEmpty: detail != nil && chapters.isEmpty && !loadingPages,
             cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true)),
             banner: AnyView(failureBanner),
-            zoom: zoom
+            zoom: zoom,
+            autoResume: route.resumes && !loadingPages
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)

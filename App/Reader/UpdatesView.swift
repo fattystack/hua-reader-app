@@ -11,16 +11,19 @@ struct UpdatesView: View {
     }
 
     @State private var segment: Segment
+    /// Pushes a series page onto the Library stack, so pages opened from it stack the way they do from a Library card.
+    private let open: (LibraryDestination) -> Void
 
-    init(segment: Segment = .newChapters) {
+    init(segment: Segment = .newChapters, open: @escaping (LibraryDestination) -> Void = { _ in }) {
         _segment = State(initialValue: segment)
+        self.open = open
     }
 
     var body: some View {
         Group {
             switch segment {
             case .newChapters: NewChaptersSegment(segment: $segment)
-            case .history: HistorySegment(segment: $segment)
+            case .history: HistorySegment(segment: $segment, open: open)
             }
         }
         .navigationTitle("Updates")
@@ -205,32 +208,52 @@ struct UpdateRow<Cover: View>: View {
 
     var body: some View {
         HStack(spacing: UpdatesPage.gap) {
-            cover()
-                .frame(width: UpdatesPage.coverWidth, height: UpdatesPage.coverHeight)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    if tone == .unread {
-                        Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                    }
-                    Text(title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(tone == .read ? Theme.secondary : Theme.label)
-                        .lineLimit(1)
-                }
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                }
-            }
+            UpdateRowCover(cover: cover)
+            UpdateRowText(title: title, subtitle: subtitle, tone: tone)
             Spacer(minLength: 0)
             if busy { ProgressView() }
         }
         .padding(.vertical, 12)
         .padding(.horizontal, UpdatesPage.rowPadding)
         .contentShape(Rectangle())
+    }
+}
+
+/// An Updates or History row's cover: 44 by 62 with the thumbnail corners.
+struct UpdateRowCover<Cover: View>: View {
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        cover()
+            .frame(width: UpdatesPage.coverWidth, height: UpdatesPage.coverHeight)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
+    }
+}
+
+/// An Updates or History row's title and one line of detail.
+struct UpdateRowText: View {
+    let title: String
+    let subtitle: String
+    var tone: UpdateRowTone = .plain
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                if tone == .unread {
+                    Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                }
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tone == .read ? Theme.secondary : Theme.label)
+                    .lineLimit(1)
+            }
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+            }
+        }
     }
 }
 

@@ -3,10 +3,12 @@ import SwiftData
 import SwiftUI
 
 /// The History segment of the Updates page (UX 17): everything read, newest first, grouped by day, in the same rows
-/// as New chapters. A local comic resumes in the reader; a streamed series opens its page. Swipe removes a row and the
-/// toolbar menu clears the list; neither touches reading progress.
+/// as New chapters. Tapping a row resumes the chapter where it was left; tapping the cover opens the series page.
+/// Swipe removes a row and the toolbar menu clears the list; neither touches reading progress.
 struct HistorySegment: View {
     @Binding var segment: UpdatesView.Segment
+    /// Pushes a series page onto the Library stack.
+    let open: (LibraryDestination) -> Void
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query private var savedSeries: [SavedSeries]
     @Query private var servers: [ServerRecord]
@@ -112,18 +114,13 @@ struct HistorySegment: View {
     private func row(_ entry: Entry) -> some View {
         if let comic = entry.comic {
             let subtitle = [comic.pageSummary, time(comic.lastReadAt)].compactMap { $0 }.joined(separator: " · ")
-            Button {
-                openID = comic.id
-            } label: {
-                UpdateRow(title: comic.title, subtitle: subtitle) {
-                    LibraryCoverView(cover: cover(for: comic), maxPixel: 240)
-                }
+            HistoryRow(
+                title: comic.title, subtitle: subtitle, hint: "Resumes reading",
+                resume: { openID = comic.id },
+                openSeries: { open(seriesDestination(for: comic)) }
+            ) {
+                LibraryCoverView(cover: cover(for: comic), maxPixel: 240)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(comic.title), \(subtitle)")
-            .accessibilityHint("Resumes reading")
-            .accessibilityAddTraits(.isButton)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Remove", role: .destructive) {
                     comic.hiddenFromHistoryAt = .now
@@ -133,15 +130,16 @@ struct HistorySegment: View {
         } else if let series = entry.series {
             let subtitle = [series.lastChapterTitle, "Page \(series.lastPage + 1)", time(series.lastReadAt)]
                 .compactMap { $0 }.joined(separator: " · ")
-            SavedSeriesLink(series: series) {
-                UpdateRow(title: series.title, subtitle: subtitle) {
-                    SavedSeriesCover(series: series)
-                }
+            let page = destination(for: series)
+            let resumed = destination(for: series, resumes: true)
+            HistoryRow(
+                title: series.title, subtitle: subtitle,
+                hint: page.isBlocked ? "Install the source to open this series" : "Resumes reading",
+                resume: page.isBlocked ? nil : { open(resumed) },
+                openSeries: page.isBlocked ? nil : { open(page) }
+            ) {
+                SavedSeriesCover(series: series)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(series.title), \(subtitle)")
-            .accessibilityHint("Opens the series")
-            .accessibilityAddTraits(.isButton)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Remove", role: .destructive) {
                     series.hiddenFromHistoryAt = .now
@@ -149,6 +147,24 @@ struct HistorySegment: View {
                 }
             }
         }
+    }
+
+    private func destination(for series: SavedSeries, resumes: Bool = false) -> LibraryDestination {
+        .of(series, servers: servers, extensions: extensions, novelPlugins: novelPlugins, resumes: resumes)
+    }
+
+    /// The page a downloaded chapter's cover opens, as its Library card would: the series it was downloaded from,
+    /// else every file with its series name, else the file's own page.
+    private func seriesDestination(for comic: ComicRecord) -> LibraryDestination {
+        if !downloadedOnly, let saved = owningSeries(comic) {
+            let page = destination(for: saved)
+            if !page.isBlocked { return page }
+        }
+        if let name = comic.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            let files = comics.filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == name }
+            if files.count > 1 { return .local(LocalSeriesRoute(name: name, chapterIDs: files.map(\.id))) }
+        }
+        return .comic(comic.id)
     }
 
     /// The saved series a downloaded chapter belongs to, so its row shows the series cover instead of the chapter's
@@ -177,5 +193,46 @@ private extension ComicRecord {
     var pageSummary: String {
         if progress == .finished { return "Finished" }
         return isNovel ? "Chapter \(lastPage + 1) of \(pageCount)" : "Page \(lastPage + 1) of \(pageCount)"
+    }
+}
+
+/// A History row: the cover is its own button that opens the series page, the rest of the row resumes reading.
+/// No chevron: both ends of the row lead somewhere, so a disclosure arrow on one of them would mislead.
+private struct HistoryRow<Cover: View>: View {
+    let title: String
+    let subtitle: String
+    let hint: String
+    /// Nil when the series' source is gone; the row stays, showing where the reader was.
+    let resume: (() -> Void)?
+    let openSeries: (() -> Void)?
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { openSeries?() } label: {
+                UpdateRowCover(cover: cover)
+                    .padding(.vertical, 12)
+                    .padding(.leading, UpdatesPage.rowPadding)
+                    .padding(.trailing, UpdatesPage.gap)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(openSeries == nil)
+            .accessibilityLabel("Series page, \(title)")
+            .accessibilityHint("Opens the series")
+            Button { resume?() } label: {
+                UpdateRowText(title: title, subtitle: subtitle)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.trailing, UpdatesPage.rowPadding)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(resume == nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), \(subtitle)")
+            .accessibilityHint(hint)
+            .accessibilityAddTraits(.isButton)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
