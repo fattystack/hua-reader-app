@@ -6,6 +6,8 @@ struct ExternalSourceRoute: Hashable {
     let pkg: String
     let name: String
     var icon: URL?
+    /// Open on the Latest list instead of Popular (the row's long-press menu).
+    var latest = false
 }
 
 struct ExternalSeriesRoute: Hashable {
@@ -20,28 +22,13 @@ extension ExternalSources {
     static func adapter(_ pkg: String) async -> any ExternalSourceAdapter { await ExternalSourceRegistry.shared.adapter(for: pkg) }
 }
 
-/// Browse's "External" rows: one per installed package.
-struct ExternalSourceRow: View {
-    let package: ExternalPackage
-
-    var body: some View {
-        NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon)) {
-            SourceLine(
-                name: package.name,
-                detail: [package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-                showsChevron: false
-            )
-        }
-        .accessibilityIdentifier("external-source-\(package.pkg)")
-    }
-}
-
 /// A package's icon: the copy saved at install, else its repository's link (http/https, 2 MB cap); its first letter while loading or on failure.
 struct SourceIcon: View {
     let url: URL?
     var file: URL?
     let name: String
+    /// 32pt and r8 by default, the Browse source row size.
+    var size: CGFloat = 32
     private static let maxBytes = 2 << 20
     private static let cache = NSCache<NSURL, UIImage>()
     @State private var image: UIImage?
@@ -52,13 +39,14 @@ struct SourceIcon: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: size * 14 / 32, weight: .bold))
+                    .foregroundStyle(Theme.label)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.raised)
             }
         }
-        .frame(width: 30, height: 30)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
         .accessibilityHidden(true)
         .task(id: [file, url]) {
             if let file, let local = UIImage(contentsOfFile: file.path) { image = local; return }
@@ -140,6 +128,11 @@ struct ExternalSourceView: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+
+    init(route: ExternalSourceRoute) {
+        self.route = route
+        _feed = State(initialValue: route.latest ? .latest : .popular)
+    }
 
     var body: some View {
         let saved = savedSeries.externalByKey

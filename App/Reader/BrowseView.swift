@@ -2,9 +2,17 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// Extensions and Migrate live in Browse's menu, not in the source list or onboarding.
+/// Migrate lives in Browse's ⋯ menu (UX 12). Extensions has its own row above the source lists.
 private enum BrowseTool: Hashable {
     case extensions, migrate
+}
+
+/// v4 source row metrics: 14pt sides, a 32pt tile, 12pt to the text. The hairline between rows is inset to the text.
+private enum BrowseRow {
+    static let padding: CGFloat = 14
+    static let tile: CGFloat = 32
+    static let gap: CGFloat = 12
+    static var textInset: CGFloat { padding + tile + gap }
 }
 
 struct BrowseView: View {
@@ -26,27 +34,19 @@ struct BrowseView: View {
     @State private var browser: BrowserRequest?
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
     @State private var memory = BrowseSourceMemory.load()
+    @State private var hiddenLanguages = BrowseLanguages.load()
+
+    private static let filesDetail = "On this device"
 
     var body: some View {
         NavigationStack(path: $path) {
-            sourcesList
+            content
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Extensions") { path.append(BrowseTool.extensions) }
-                            .accessibilityIdentifier("extensions-menu")
-                        if !downloadedOnly {
-                            Button("Migrate") { path.append(BrowseTool.migrate) }
-                                .accessibilityIdentifier("migrate-menu")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Browse actions")
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    languagesMenu
+                    if !downloadedOnly { actionsMenu }
                 }
             }
             .navigationDestination(for: BrowseTool.self) { tool in
@@ -55,13 +55,11 @@ struct BrowseView: View {
                 case .migrate: MigrateView()
                 }
             }
+            .navigationDestination(for: SourceSettingsRoute.self) { SourceSettingsView(route: $0, memory: $memory) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .komgaDestinations()
-            .navigationDestination(for: ExternalSourceRoute.self) { route in
-                ExternalSourceView(route: route)
-                    .onAppear { recordOpen(BrowseSourceMemory.externalID(route.pkg)) }
-            }
+            .navigationDestination(for: ExternalSourceRoute.self) { ExternalSourceView(route: $0) }
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             #if DEBUG
             .onChange(of: servers.count, initial: true) { // `-UITestDropKavitaKey`: simulate a Keychain that lost the key.
@@ -76,37 +74,83 @@ struct BrowseView: View {
         }
     }
 
-    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    // MARK: Toolbar
 
-    private var sourcesList: some View {
-        let rows = listRows
-        let sections = BrowseCatalog.sections(rows.map(\.entry), matching: searchTerm)
-        let ordered = sections.flatMap(\.entries)
-        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.entry.id, $0) })
-        return List {
-            if let results {
-                ForEach(results, id: \.id) { searchSection($0) }
-                ForEach(externalResults) { externalSearchSection($0) }
+    /// The globe: one check per language among the installed sources. An unchecked language leaves the list and the search.
+    private var languagesMenu: some View {
+        Menu {
+            if languages.isEmpty {
+                Text("Install an extension to choose source languages")
             } else {
-                if !searchTerm.isEmpty { searchAllRow }
-                Section {
-                    ForEach(ordered) { entry in
-                        if let row = byID[entry.id] { listRow(row) }
-                    }
-                    // v3: 16pt sides; two-line rows reach the 58pt minimum instead of growing past it.
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    if !downloadedOnly, searchTerm.isEmpty { addServerRow }
-                } header: {
-                    ListHeader("Your sources")
-                } footer: {
-                    if searchTerm.isEmpty {
-                        Text("Extensions and Migrate are in \(Image(systemName: "ellipsis"))")
-                    }
+                ForEach(languages, id: \.label) { language in
+                    Toggle(language.name, isOn: Binding(
+                        get: { !hiddenLanguages.contains(language.label) },
+                        set: { setLanguage(language.label, shown: $0) }
+                    ))
                 }
             }
+        } label: {
+            Image(systemName: "globe")
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
         }
-        .environment(\.defaultMinListRowHeight, 58) // v3 source rows
-        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
+        .accessibilityLabel("Source languages")
+    }
+
+    private var actionsMenu: some View {
+        Menu {
+            Button("Migrate") { path.append(BrowseTool.migrate) }
+                .accessibilityIdentifier("migrate-menu")
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Browse actions")
+    }
+
+    private struct SourceLanguage: Hashable {
+        let label: String
+        let name: String
+    }
+
+    private var languages: [SourceLanguage] {
+        Set(installed.map(\.lang))
+            .map { SourceLanguage(label: $0, name: BrowseLanguages.name($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func setLanguage(_ label: String, shown: Bool) {
+        var next = hiddenLanguages
+        if shown { next.remove(label) } else { next.insert(label) }
+        BrowseLanguages.save(next)
+        hiddenLanguages = next
+    }
+
+    /// Installed packages in a language the globe leaves on. The list and the search use the same set.
+    private var visiblePackages: [ExternalPackage] {
+        installed.filter { !hiddenLanguages.contains($0.lang) }.map(ExternalPackage.init)
+    }
+
+    // MARK: Content
+
+    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                BrowseSearchField(text: $query) { Task { await search() } }
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, 8)
+                if let results {
+                    searchResults(results)
+                } else {
+                    sourceLists
+                }
+            }
+            .padding(.bottom, Theme.sectionGap)
+        }
+        .scrollDismissesKeyboard(.interactively)
         .overlay {
             if searching, results?.isEmpty ?? true, externalResults.isEmpty {
                 ProgressView()
@@ -114,8 +158,6 @@ struct BrowseView: View {
                 ContentUnavailableView.search(text: query)
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all sources")
-        .onSubmit(of: .search) { Task { await search() } }
         .onChange(of: query) { // Editing or clearing drops stale results; the in-flight answer is ignored below.
             results = nil
             externalResults = []
@@ -123,115 +165,165 @@ struct BrowseView: View {
         }
     }
 
+    @ViewBuilder
+    private var sourceLists: some View {
+        let rows = listRows
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.entry.id, $0) })
+        let filtering = !searchTerm.isEmpty
+        if filtering {
+            searchAllRow
+        } else {
+            extensionsRow
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, Theme.margin)
+        }
+        ForEach(sections(rows)) { section in
+            sectionHeader(section.title)
+            BrowseCard {
+                ForEach(Array(section.entries.enumerated()), id: \.element.id) { index, entry in
+                    if let row = byID[entry.id] { listRow(row, hairline: index > 0) }
+                }
+                if section.group == .all, !filtering, !downloadedOnly {
+                    addServerRow(hairline: !section.entries.isEmpty)
+                }
+            }
+        }
+    }
+
+    /// Pinned, then All sources. When every source is pinned, All sources still holds the Add Server row.
+    private func sections(_ rows: [SourceListRow]) -> [BrowseCatalogSection] {
+        var sections = BrowseCatalog.sections(rows.map(\.entry), matching: searchTerm)
+        if searchTerm.isEmpty, !downloadedOnly, !sections.contains(where: { $0.group == .all }) {
+            sections.append(BrowseCatalogSection(group: .all, entries: []))
+        }
+        return sections
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(Theme.sectionHeader)
+            .tracking(Theme.sectionHeaderTracking)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, Theme.sectionGap)
+            .padding(.bottom, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// One row that opens the Extensions manager, with the number of installed sources that have an update waiting.
+    private var extensionsRow: some View {
+        let updates = installed.filter(\.hasUpdate).count
+        let shape = RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous)
+        return Button {
+            path.append(BrowseTool.extensions)
+        } label: {
+            HStack(spacing: BrowseRow.gap) {
+                Image(systemName: "puzzlepiece.extension")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Theme.label)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Extensions")
+                        .font(Theme.row.weight(.semibold))
+                    if updates > 0 {
+                        Text("\(ExternalSources.count(updates, "update")) available")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                RowChevron()
+            }
+            .padding(BrowseRow.padding)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.browseRow)
+        .clipShape(shape)
+        .background(Theme.surface, in: shape)
+        .accessibilityIdentifier("extensions-row")
+    }
+
     /// The row that runs the same search as submitting the field, shown while a query is being typed.
     private var searchAllRow: some View {
-        let term = searchTerm
-        let title = "Search all sources for \"\(term)\""
-        return Section {
+        let title = "Search all sources for \"\(searchTerm)\""
+        return BrowseCard {
             Button {
                 Task { await search() }
             } label: {
-                Label(title, systemImage: "magnifyingglass")
-                    .fontWeight(.semibold)
-                    .lineLimit(3)
+                HStack(spacing: BrowseRow.gap) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                        .frame(width: BrowseRow.tile, height: BrowseRow.tile)
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(Theme.row.weight(.semibold))
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .browseRow(hairline: false)
             }
+            .buttonStyle(.browseRow)
             .accessibilityLabel(title)
             .accessibilityIdentifier("search-all-sources")
         }
+        .padding(.top, Theme.margin)
     }
+
+    // MARK: Source rows
 
     @ViewBuilder
-    private func listRow(_ row: SourceListRow) -> some View {
+    private func listRow(_ row: SourceListRow, hairline: Bool) -> some View {
+        let pinned = row.entry.isPinned
         switch row.content {
         case .local:
-            filesRow.browsePins(pinned: row.entry.isPinned) { togglePin(row.entry.id) }
+            Button {
+                importer.requestPicker()
+            } label: {
+                SourceLine(name: "Files", detail: Self.filesDetail)
+                    .browseRow(hairline: hairline)
+            }
+            .buttonStyle(.browseRow)
+            .accessibilityLabel("Import from Files and iCloud Drive")
+            .contextMenu { pinButton(row.entry.id, pinned: pinned) }
         case .server(let source):
-            SourceRow(source: source, pinned: row.entry.isPinned, onPin: { togglePin(row.entry.id) }) { route in
-                recordOpen(row.entry.id)
+            SourceRow(source: source, pinned: pinned, hairline: hairline) { route in
                 path.push(route)
+            } pin: {
+                togglePin(row.entry.id)
+            } settings: {
+                path.append(SourceSettingsRoute.server(source.id))
             }
-            .browsePins(pinned: row.entry.isPinned, delete: { delete(source) }, menu: false) { togglePin(row.entry.id) }
         case .external(let package):
-            ExternalSourceRow(package: package)
-                .browsePins(pinned: row.entry.isPinned) { togglePin(row.entry.id) }
-        }
-    }
-
-    private var filesRow: some View {
-        Button {
-            importer.requestPicker()
-        } label: {
-            SourceLine(
-                name: "Files",
-                detail: "Import CBZ, ZIP, or images from Files and iCloud Drive"
-            )
-        }
-        .foregroundStyle(.primary)
-        .accessibilityLabel("Import from Files and iCloud Drive")
-    }
-
-    private var listRows: [SourceListRow] {
-        var rows = [SourceListRow(entry: catalogEntry(
-            id: BrowseSourceMemory.localID, name: "Files",
-            detail: "Import CBZ, ZIP, or images from Files and iCloud Drive", kind: .local, tracksOpens: false
-        ), content: .local)]
-        guard !downloadedOnly else { return rows }
-        for source in servers.compactMap(BrowseSource.init) {
-            let missing = source.route == nil ? "Key missing — delete and re-add" : nil
-            rows.append(SourceListRow(entry: catalogEntry(
-                id: BrowseSourceMemory.serverID(source.id), name: source.name,
-                detail: [source.detail, missing].compactMap { $0 }.joined(separator: " "),
-                kind: BrowseSourceKind(source.kind), tracksOpens: true
-            ), content: .server(source)))
-        }
-        for record in installed {
-            let package = ExternalPackage(record)
-            let detail = [package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            rows.append(SourceListRow(entry: catalogEntry(
-                id: BrowseSourceMemory.externalID(package.pkg), name: package.name, detail: detail, kind: .external, tracksOpens: true
-            ), content: .external(package)))
-        }
-        return rows
-    }
-
-    /// Files is a picker, not a catalog, so opening it does not count as a recent source.
-    private func catalogEntry(id: String, name: String, detail: String, kind: BrowseSourceKind, tracksOpens: Bool) -> BrowseCatalogEntry {
-        BrowseCatalogEntry(
-            id: id, name: name, detail: detail, kind: kind,
-            pinIndex: memory.pinIndex(id), openedAt: tracksOpens ? memory.openedAt[id] : nil
-        )
-    }
-
-    private func externalSearchSection(_ group: ExternalSearchGroup) -> some View {
-        Section(group.package.name) {
-            if let failure = group.failure {
-                if failure.checkURL != nil {
-                    SourceLoadFailure(error: failure, prominent: false) {
-                        Task { await search() }
-                    } browse: { browser = BrowserRequest(url: $0, packageID: group.package.pkg) }
-                } else {
-                    Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            Button {
+                path.append(ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon))
+            } label: {
+                SourceLine(name: package.name, detail: row.entry.detail) {
+                    SourceIcon(url: package.icon, file: package.iconFile, name: package.name, size: BrowseRow.tile)
                 }
+                .browseRow(hairline: hairline)
             }
-            let saved = savedSeries.externalByKey
-            ForEach(group.items) { series in
-                let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
-                Button { path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL)) } label: {
-                    HStack(spacing: 12) {
-                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url)
-                            .libraryBadge(entry != nil).frame(width: 44)
-                        Text(series.title).lineLimit(2)
-                    }
-                    .accessibilityElement(children: .combine)
+            .buttonStyle(.browseRow)
+            .accessibilityLabel("\(package.name), \(row.entry.detail)")
+            .accessibilityIdentifier("external-source-\(package.pkg)")
+            .contextMenu {
+                Button("Latest", systemImage: "clock") {
+                    path.append(ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon, latest: true))
                 }
-                .buttonStyle(.coverPress)
-                .externalLibraryActions(library, pkg: group.package.pkg, source: group.source, series: series, saved: entry)
+                pinButton(row.entry.id, pinned: pinned)
+                Button("Source settings", systemImage: "gearshape") { path.append(SourceSettingsRoute.external(package.pkg)) }
             }
         }
     }
 
-    private var addServerRow: some View {
+    private func pinButton(_ id: String, pinned: Bool) -> some View {
+        Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") { togglePin(id) }
+    }
+
+    private func addServerRow(hairline: Bool) -> some View {
         Button {
             if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
                 showAddServer = true
@@ -239,33 +331,118 @@ struct BrowseView: View {
                 showPaywall = true
             }
         } label: {
-            Text("Add Server")
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SourceLine(name: "Add Server", detail: "Komga, Kavita, or an OPDS catalog", showsChevron: false) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                    .frame(width: BrowseRow.tile, height: BrowseRow.tile)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .browseRow(hairline: hairline)
         }
-        .tint(Theme.accent)
+        .buttonStyle(.browseRow)
+        .accessibilityLabel("Add Server")
     }
 
-    private func searchSection(_ group: SearchGroup<BrowseHit>) -> some View {
-        Section(group.name) {
-            if let error = group.error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-            }
-            ForEach(group.items) { hit in
-                Button { path.push(hit.route) } label: {
-                    HStack(spacing: 12) {
-                        OPDSThumbnail(url: hit.thumbnail, source: hit.source).frame(width: 44, height: 64)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(hit.title).lineLimit(2)
-                            if let subtitle = hit.subtitle {
-                                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+    private var listRows: [SourceListRow] {
+        var rows = [SourceListRow(entry: catalogEntry(
+            id: BrowseSourceMemory.localID, name: "Files", detail: Self.filesDetail, kind: .local
+        ), content: .local)]
+        guard !downloadedOnly else { return rows }
+        for source in servers.compactMap(BrowseSource.init) {
+            let missing = source.route == nil ? "Key missing — delete and re-add" : nil
+            rows.append(SourceListRow(entry: catalogEntry(
+                id: BrowseSourceMemory.serverID(source.id), name: source.name,
+                detail: [source.detail, missing].compactMap { $0 }.joined(separator: " "),
+                kind: BrowseSourceKind(source.kind)
+            ), content: .server(source)))
+        }
+        for package in visiblePackages {
+            let detail = [BrowseLanguages.name(package.lang), package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
+                .compactMap { $0 }.joined(separator: " · ")
+            rows.append(SourceListRow(entry: catalogEntry(
+                id: BrowseSourceMemory.externalID(package.pkg), name: package.name, detail: detail, kind: .external
+            ), content: .external(package)))
+        }
+        return rows
+    }
+
+    private func catalogEntry(id: String, name: String, detail: String, kind: BrowseSourceKind) -> BrowseCatalogEntry {
+        BrowseCatalogEntry(id: id, name: name, detail: detail, kind: kind, pinIndex: memory.pinIndex(id))
+    }
+
+    // MARK: Search results
+
+    @ViewBuilder
+    private func searchResults(_ groups: [SearchGroup<BrowseHit>]) -> some View {
+        ForEach(groups, id: \.id) { group in
+            sectionHeader(group.name)
+            BrowseCard {
+                if let error = group.error { failureRow(error) }
+                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, hit in
+                    Button { path.push(hit.route) } label: {
+                        HStack(spacing: BrowseRow.gap) {
+                            OPDSThumbnail(url: hit.thumbnail, source: hit.source).frame(width: 44, height: 64)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(hit.title).font(Theme.row).lineLimit(2)
+                                if let subtitle = hit.subtitle {
+                                    Text(subtitle).font(Theme.caption).foregroundStyle(Theme.secondary)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .padding(.vertical, 8)
+                        .browseRow(hairline: index > 0 || group.error != nil, inset: BrowseRow.padding + 44 + BrowseRow.gap)
+                        .accessibilityElement(children: .combine)
                     }
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.browseRow)
                 }
-                .buttonStyle(.plain)
             }
         }
+        ForEach(externalResults) { externalSearchSection($0) }
+    }
+
+    @ViewBuilder
+    private func externalSearchSection(_ group: ExternalSearchGroup) -> some View {
+        sectionHeader(group.package.name)
+        BrowseCard {
+            if let failure = group.failure {
+                if failure.checkURL != nil {
+                    SourceLoadFailure(error: failure, prominent: false) {
+                        Task { await search() }
+                    } browse: { browser = BrowserRequest(url: $0, packageID: group.package.pkg) }
+                    .browseRow(hairline: false)
+                } else {
+                    failureRow(failure.message)
+                }
+            }
+            let saved = savedSeries.externalByKey
+            ForEach(Array(group.items.enumerated()), id: \.element.id) { index, series in
+                let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
+                Button {
+                    path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL))
+                } label: {
+                    HStack(spacing: BrowseRow.gap) {
+                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url)
+                            .libraryBadge(entry != nil).frame(width: 44)
+                        Text(series.title).font(Theme.row).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 8)
+                    .browseRow(hairline: index > 0 || group.failure != nil, inset: BrowseRow.padding + 44 + BrowseRow.gap)
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.browseRow)
+                .externalLibraryActions(library, pkg: group.package.pkg, source: group.source, series: series, saved: entry)
+            }
+        }
+    }
+
+    private func failureRow(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(Theme.caption)
+            .foregroundStyle(Theme.secondary)
+            .browseRow(hairline: false)
     }
 
     private func search() async {
@@ -275,7 +452,7 @@ struct BrowseView: View {
         results = []
         externalResults = []
         let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
-        let packages = downloadedOnly ? [] : installed.map(ExternalPackage.init)
+        let packages = downloadedOnly ? [] : visiblePackages
         // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
         async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
             if term == searchTerm { externalResults = groups }
@@ -292,25 +469,6 @@ struct BrowseView: View {
         next.save()
         memory = next
     }
-
-    private func recordOpen(_ id: String) {
-        var next = memory
-        next.recordOpen(id)
-        next.save()
-        memory = next
-    }
-
-    private func delete(_ source: BrowseSource) {
-        var next = memory
-        next.remove(BrowseSourceMemory.serverID(source.id))
-        next.save()
-        memory = next
-        for server in servers where server.id == source.id {
-            Keychain.setPassword("", for: server.id)
-            modelContext.delete(server)
-        }
-        try? modelContext.save()
-    }
 }
 
 /// One Browse row, plus the plain values the catalog grouper needs.
@@ -326,94 +484,155 @@ private struct SourceListRow: Identifiable {
     var id: String { entry.id }
 }
 
+// MARK: - v4 pieces
+
+/// The in-content search field: magnifier, 17pt placeholder, and a clear button once there is text.
+private struct BrowseSearchField: View {
+    @Binding var text: String
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.secondary)
+                .accessibilityHidden(true)
+            TextField("Search all sources", text: $text)
+                .font(.body)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit(onSubmit)
+                .accessibilityLabel("Search all sources")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear text")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, text.isEmpty ? 12 : 4)
+        .frame(height: 44)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+    }
+}
+
+/// An inset grouped card: rows on the surface colour, r16 corners, 20pt side margins.
+private struct BrowseCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous)
+        VStack(spacing: 0) { content }
+            .clipShape(shape)
+            .background(Theme.surface, in: shape)
+            .padding(.horizontal, Theme.margin)
+    }
+}
+
+/// Rows highlight while pressed instead of dimming, so a card keeps its fill.
+private struct BrowseRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.label.opacity(0.08) : .clear)
+    }
+}
+
+private extension ButtonStyle where Self == BrowseRowStyle {
+    static var browseRow: BrowseRowStyle { BrowseRowStyle() }
+}
+
 private extension View {
-    /// Pin from a leading swipe or a long-press. Delete, when there is one, stays on the trailing swipe.
-    func browsePins(pinned: Bool, delete: (() -> Void)? = nil, menu: Bool = true, toggle: @escaping () -> Void) -> some View {
-        modifier(BrowsePinActions(pinned: pinned, delete: delete, menu: menu, toggle: toggle))
+    /// A row inside a `BrowseCard`: 14pt sides, 60pt tall, and a hairline above it inset to the text.
+    func browseRow(hairline: Bool, inset: CGFloat = BrowseRow.textInset) -> some View {
+        padding(.horizontal, BrowseRow.padding)
+            .frame(maxWidth: .infinity, minHeight: Theme.sourceRowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) {
+                if hairline {
+                    Rectangle().fill(Theme.separator)
+                        .frame(height: Theme.hairline)
+                        .padding(.leading, inset)
+                }
+            }
     }
 }
 
-private struct BrowsePinActions: ViewModifier {
-    let pinned: Bool
-    let delete: (() -> Void)?
-    var menu: Bool
-    let toggle: () -> Void
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let pinnedRow = content
-            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
-                    .tint(Theme.secondary)
-            }
-        let row = applyMenu(pinnedRow)
-        if let delete {
-            row.swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button("Delete", role: .destructive, action: delete)
-            }
-        } else {
-            row
-        }
-    }
-
-    @ViewBuilder
-    private func applyMenu<Row: View>(_ row: Row) -> some View {
-        if menu {
-            row.contextMenu {
-                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
-            }
-        } else {
-            row
-        }
+/// The v4 row chevron.
+struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.chevron)
+            .accessibilityHidden(true)
     }
 }
 
-/// One source name and its detail, with the colored initial the list uses for every source.
-struct SourceLine: View {
+/// A source's tile, its name over its language or host, and a chevron: the v4 row body. Migrate lists series with it too.
+struct SourceLine<Tile: View>: View {
     let name: String
     let detail: String
     /// Navigation links draw their own chevron.
     var showsChevron = true
+    @ViewBuilder let tile: Tile
 
     var body: some View {
-        HStack(spacing: 14) {
-            SourceInitialTile(name: name)
-            VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: BrowseRow.gap) {
+            tile
+            VStack(alignment: .leading, spacing: 1) {
                 Text(name)
-                    .font(.callout)
+                    .font(Theme.row.weight(.medium))
+                    .lineLimit(1)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Separator starts under the name, not under the tile's letter.
+            // In a list, the separator starts under the name, not under the tile.
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            if showsChevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
+            if showsChevron { RowChevron() }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A source row (name, host). Latest stays in the long-press menu so the row itself stays a single line.
+extension SourceLine where Tile == SourceInitialTile {
+    /// A row for a source without an icon: its initial on a raised tile.
+    init(name: String, detail: String, showsChevron: Bool = true) {
+        self.init(name: name, detail: detail, showsChevron: showsChevron) { SourceInitialTile(name: name, size: BrowseRow.tile) }
+    }
+}
+
+/// A server row. Latest is in the long-press menu: Komga always has one; OPDS and Kavita once the root feed lists it.
 private struct SourceRow: View {
     let source: BrowseSource
     var pinned: Bool
-    var onPin: () -> Void
+    var hairline: Bool
     let push: (BrowseRoute) -> Void
+    let pin: () -> Void
+    let settings: () -> Void
     @State private var latest: BrowseRoute?
 
-    init(source: BrowseSource, pinned: Bool, onPin: @escaping () -> Void, push: @escaping (BrowseRoute) -> Void) {
+    init(
+        source: BrowseSource, pinned: Bool, hairline: Bool,
+        push: @escaping (BrowseRoute) -> Void, pin: @escaping () -> Void, settings: @escaping () -> Void
+    ) {
         self.source = source
         self.pinned = pinned
-        self.onPin = onPin
+        self.hairline = hairline
         self.push = push
+        self.pin = pin
+        self.settings = settings
         // Komga always has Latest, so the menu item is there on the first frame.
         _latest = State(initialValue: source.komga.map { .komgaLatest($0) })
     }
@@ -421,8 +640,9 @@ private struct SourceRow: View {
     var body: some View {
         sourceBody
             .contextMenu {
-                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: onPin)
                 if let latest { Button("Latest", systemImage: "clock") { push(latest) } }
+                Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: pin)
+                Button("Source settings", systemImage: "gearshape", action: settings)
             }
             .task {
                 guard source.komga == nil, source.catalogRoot != nil else { return }
@@ -433,18 +653,16 @@ private struct SourceRow: View {
     @ViewBuilder
     private var sourceBody: some View {
         if let route = source.route {
-            Button { push(route) } label: { label(detail: source.detail).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(source.name), \(source.detail)")
+            Button { push(route) } label: {
+                SourceLine(name: source.name, detail: source.detail).browseRow(hairline: hairline)
+            }
+            .buttonStyle(.browseRow)
+            .accessibilityLabel("\(source.name), \(source.detail)")
         } else {
-            // Still listed so it can be swiped away (it counts toward the free server limit).
-            label(detail: "Key missing — delete and re-add")
+            // Still listed so Source settings can delete it (it counts toward the free server limit).
+            SourceLine(name: source.name, detail: "Key missing — delete and re-add").browseRow(hairline: hairline)
                 .accessibilityLabel("\(source.name), Key missing — delete and re-add")
         }
-    }
-
-    private func label(detail: String) -> some View {
-        SourceLine(name: source.name, detail: detail)
     }
 
     /// Komga always has one; OPDS and Kavita only when the root feed lists a "New" or "Latest" catalog.
