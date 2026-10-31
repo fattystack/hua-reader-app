@@ -72,6 +72,8 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
     var nudgeToken: Int
     var nudgeForward: Bool
     var layout = ReaderTapLayout.sides
+    /// Fraction of the viewport one next or previous tap scrolls. A whole page in the paged strip.
+    var advance = ReaderTapZones.verticalAdvanceFraction
     var onMenu: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -92,6 +94,7 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onMenu = onMenu
         coordinator.layout = layout
+        coordinator.advance = advance
         coordinator.nudgeToken = nudgeToken
         coordinator.nudgeForward = nudgeForward
         coordinator.attach(from: uiView)
@@ -101,6 +104,7 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onMenu: () -> Void = {}
         var layout = ReaderTapLayout.sides
+        var advance = ReaderTapZones.verticalAdvanceFraction
         var nudgeToken = 0
         var nudgeForward = true
         private weak var scrollView: UIScrollView?
@@ -175,7 +179,8 @@ struct VerticalPageTapCatcher: UIViewRepresentable {
                 current: scroll.contentOffset.y,
                 viewport: scroll.bounds.height,
                 content: scroll.contentSize.height,
-                forward: forward
+                forward: forward,
+                advance: advance
             )
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: !UIAccessibility.isReduceMotionEnabled)
         }

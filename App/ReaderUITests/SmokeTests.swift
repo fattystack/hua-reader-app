@@ -62,12 +62,12 @@ final class SmokeTests: ReaderUITestCase {
         settings.tap()
         let manga = app.buttons["Right to left"]
         XCTAssertTrue(manga.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Webtoon"].isSelected)
         snap("07-reader-settings")
-        // Strip shows a direction, but only Paged stores it. Right to left is the manga order.
-        if !manga.isSelected { manga.tap() }
-        app.buttons["Paged"].tap()
-        XCTAssertTrue(app.buttons["Paged"].isSelected)
+        // One tile per mode. Right to left is the manga order.
+        manga.tap()
         XCTAssertTrue(manga.isSelected)
+        XCTAssertFalse(app.buttons["Webtoon"].isSelected)
         snap("08-reader-mode-rtl")
         dismissReaderSheet()
 

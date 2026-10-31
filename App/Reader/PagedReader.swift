@@ -22,9 +22,10 @@ struct PagedReader: UIViewRepresentable {
     /// Multiply opacity of the amber wash. Zero hides it. The wash is fitted to each page image, not the letterbox.
     var nightLightOpacity: Double = 0
     var nightLightMultiplies: Bool = true
-    @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
+    /// Resolved for this series by the caller: the sheet's choice, else the Settings default.
+    var scale = ReaderScale.fitScreen
+    var crop = false
     @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
-    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
     @AppStorage(ReaderTapLayout.key) private var tapLayoutRaw = ReaderTapLayout.sides.rawValue
     @Binding var page: Int
     var onCenterTap: () -> Void
@@ -62,7 +63,7 @@ struct PagedReader: UIViewRepresentable {
         view.maxPixel = maxPixel
         view.backgroundColor = background
         view.tapLayout = ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides
-        let fit = Fit(scale: ReaderScale(rawValue: scaleRaw) ?? .fitScreen, padding: CGFloat(sidePadding) / 100, crop: cropBorders)
+        let fit = Fit(scale: scale, padding: CGFloat(sidePadding) / 100, crop: crop)
         view.setPages(urls, rtl: rtl, perSlot: perSlot, fit: fit, background: background)
         view.applyNightLight(opacity: CGFloat(nightLightOpacity), multiplies: nightLightMultiplies)
         view.setEdges(leading: showsPrevious, trailing: showsNext)
@@ -464,9 +465,20 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         let inset = bounds.width * fit.padding
         let cell = (bounds.width - inset * 2) / CGFloat(max(1, imageViews.count))
         // Fit width: each page as wide as its cell, so a tall page runs past the slot and scrolls.
+        // Original: one page pixel per screen pixel, never enlarged; a page wider than the cell fits the width.
         let heights = content.subviews.map { view -> CGFloat in
-            guard fit.scale == .fitWidth, let size = (view as? UIImageView)?.image?.size, size.width > 0 else { return bounds.height }
-            return cell * size.height / size.width
+            guard fit.scale != .fitScreen, let size = (view as? UIImageView)?.image?.size, size.width > 0, size.height > 0 else {
+                return bounds.height
+            }
+            switch fit.scale {
+            case .fitScreen:
+                return bounds.height
+            case .fitWidth:
+                return cell * size.height / size.width
+            case .original:
+                let width = min(cell, size.width / max(1, traitCollection.displayScale))
+                return width * size.height / size.width
+            }
         }
         let height = max(bounds.height, heights.max() ?? 0)
         content.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)

@@ -54,16 +54,28 @@ struct ReaderView: View {
     @Query private var library: [ComicRecord]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
-    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
+    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropDefault = false
+    @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
 
     init(comic: ComicRecord) {
         _comic = Bindable(wrappedValue: comic)
-        _settings = State(initialValue: ReaderSessionSettings.load(from: .standard, scope: comic.id.uuidString))
+        _settings = State(initialValue: ReaderSessionSettings.load(from: .standard, scope: Self.scope(comic)))
     }
 
     private var current: ComicRecord {
         let id = readingID ?? comic.id
         return library.first { $0.id == id } ?? comic
+    }
+
+    /// Mode, scale, background and crop are kept per series; a comic with no series keeps its own.
+    private static func scope(_ comic: ComicRecord) -> String {
+        ReaderSessionSettings.libraryScope(series: comic.seriesName, comicID: comic.id)
+    }
+
+    private var scope: String { Self.scope(current) }
+
+    private var seriesTitle: String? {
+        current.seriesName.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private var chapterLinks: [ReaderChapterLink] {
@@ -108,7 +120,7 @@ struct ReaderView: View {
                         .accessibilityLabel("Opening comic")
                 } else {
                     reader(maxPixel: maxPixel, size: geo.size)
-                        .chapterArrival(presented: chapterPresented, motion: chapterMotion, vertical: current.mode == .vertical, rtl: current.mode == .rtl)
+                        .chapterArrival(presented: chapterPresented, motion: chapterMotion, vertical: current.mode.isVertical, rtl: current.mode == .rtl)
                         .onAppear { preloadPixel = maxPixel; preload() }
                         .ignoresSafeArea()
                     Color.black.opacity(1 - display.brightness)
@@ -116,7 +128,7 @@ struct ReaderView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     if chrome {
-                        chromeOverlay
+                        chromeOverlay(topInset: geo.safeAreaInsets.top)
                             .transition(.opacity)
                     } else {
                         pagePill
@@ -136,20 +148,24 @@ struct ReaderView: View {
         .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
-                mode: Binding(get: { current.mode }, set: { current.mode = $0; try? modelContext.save() }),
-                brightness: readerOverrideBinding($settings, scope: current.id.uuidString, keyPath: \.brightness, fallback: brightness),
+                mode: Binding(get: { current.mode }, set: setMode),
+                brightness: $brightness,
+                scale: readerEnumBinding(
+                    readerOverrideBinding($settings, scope: scope, keyPath: \.scale, fallback: scaleRaw), fallback: ReaderScale.fitScreen
+                ),
+                background: readerEnumBinding(
+                    readerOverrideBinding($settings, scope: scope, keyPath: \.background, fallback: backgroundRaw), fallback: ReaderBackground.black
+                ),
+                cropBorders: readerOverrideBinding($settings, scope: scope, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
+                scopeTitle: seriesTitle ?? current.title,
                 bookmarks: current.bookmarks,
                 jump: { goTo($0); showDisplay = false },
-                pageBookmarked: current.bookmarks.contains(page),
-                toggleBookmark: {
-                    current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
-                    try? modelContext.save()
-                },
-                onPreviousChapter: { if let previousChapter { openChapter(previousChapter.id, motion: .backward) } },
-                onNextChapter: { if let nextChapter { openChapter(nextChapter.id, motion: .forward) } },
-                previousChapterEnabled: previousChapter != nil,
-                nextChapterEnabled: nextChapter != nil
+                chapters: sequence.ordered,
+                currentChapterID: current.id.uuidString,
+                previousChapter: previousChapter,
+                nextChapter: nextChapter,
+                openChapter: { link, motion in openChapter(link.id, motion: motion) }
             )
         }
         .sensoryFeedback(.selection, trigger: current.mode) { _, _ in hapticsEnabled }
@@ -177,12 +193,22 @@ struct ReaderView: View {
         }
     }
 
-    /// Only brightness is kept for each comic. The rest follows More > Reader, which "All reader settings" edits too.
+    /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which
+    /// "More settings" edits too. Brightness is the app-wide value.
     private var display: ReaderDisplaySettings {
-        ReaderSessionSettings(brightness: settings.brightness).display(
+        settings.withoutBrightness.display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
-            nightLight: nightLight, warmth: warmth
+            nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
+    }
+
+    /// The reading mode is kept for the whole series, so every chapter opens the way this one reads.
+    private func setMode(_ picked: ReadingMode) {
+        if let series = seriesTitle {
+            for item in library where item.seriesName == series { item.mode = picked }
+        }
+        current.mode = picked
+        try? modelContext.save()
     }
 
     private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
@@ -211,20 +237,22 @@ struct ReaderView: View {
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: current.id.uuidString) }
     private var nextChapter: ReaderChapterLink? { sequence.next(of: current.id.uuidString) }
 
-    private var chromeOverlay: some View {
+    /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
+    /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
+    private func chromeOverlay(topInset: CGFloat) -> some View {
         let edgeNote = ChapterCatalog.subtitle(
             currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
         )
-        let series = current.seriesName.flatMap { $0.isEmpty || $0 == current.title ? nil : $0 }
-        return VStack(spacing: 10) {
+        let series = seriesTitle.flatMap { $0 == current.title ? nil : $0 }
+        return VStack(spacing: 0) {
             ReaderTopBar(
-                title: current.title,
-                subtitle: edgeNote ?? series,
+                title: series ?? current.title,
+                subtitle: edgeNote ?? series.map { _ in ChapterNavigation.displayTitle(current.title) },
                 incognito: incognito,
                 backSymbol: "chevron.backward",
                 backLabel: "Back to library",
-                onBack: { dismiss() },
-                onSettings: { showDisplay = true }
+                topInset: topInset,
+                onBack: { dismiss() }
             )
             .modifier(ChapterJumpActions(
                 previous: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
@@ -232,11 +260,23 @@ struct ReaderView: View {
             ))
             Spacer()
             if !showDisplay {
-                ReaderBottomBar(page: page, count: pages.count, rtl: current.mode == .rtl, goTo: goTo)
+                ReaderBottomBar(
+                    page: page,
+                    count: pages.count,
+                    rtl: current.mode == .rtl,
+                    bookmarked: current.bookmarks.contains(page),
+                    toggleBookmark: {
+                        current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
+                        try? modelContext.save()
+                    },
+                    goTo: goTo,
+                    onSettings: { showDisplay = true }
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 34)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .tint(Theme.accent)
     }
@@ -252,7 +292,7 @@ struct ReaderView: View {
         let urls = pages.compactMap { LibraryFiles.pageURL(id: current.id, file: $0.file) }
         if urls.count != pages.count {
             missing
-        } else if current.mode == .vertical {
+        } else if current.mode.isVertical {
             VerticalReader(
                 pages: pages,
                 urls: urls,
@@ -261,6 +301,7 @@ struct ReaderView: View {
                 background: background.color,
                 nightLight: display.nightLight,
                 warmth: display.warmth,
+                paged: current.mode == .verticalPaged,
                 onCenterTap: { chrome.toggle() },
                 chapterEnd: transitionModel,
                 onNextChapter: {
@@ -278,6 +319,8 @@ struct ReaderView: View {
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
+                scale: display.readerScale,
+                crop: display.cropBorders,
                 page: $page,
                 onCenterTap: { chrome.toggle() },
                 showsPrevious: previousChapter != nil,
@@ -397,7 +440,7 @@ struct ReaderView: View {
             chapterPresented = false
             edge = nil
             readingID = uuid
-            settings = ReaderSessionSettings.load(from: .standard, scope: next.id.uuidString)
+            settings = ReaderSessionSettings.load(from: .standard, scope: Self.scope(next))
             load(next)
             seekToken += 1
         }
@@ -426,10 +469,10 @@ struct ReaderView: View {
     }
 
     private func preload() {
-        guard preloadPixel > 0, current.mode != .vertical else { return }
+        guard preloadPixel > 0, !current.mode.isVertical else { return }
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
         let urls = neighbors.compactMap { LibraryFiles.pageURL(id: current.id, file: pages[$0].file) }
-        PageImageCache.shared.preload(urls, maxPixel: preloadPixel, crop: cropBorders)
+        PageImageCache.shared.preload(urls, maxPixel: preloadPixel, crop: display.cropBorders)
     }
 }
 

@@ -179,7 +179,7 @@ struct ReaderDefaultsView: View {
                     }
                 ))
             } footer: {
-                Text("The brightness slider in the reader is kept for each comic or series.")
+                Text("The reader's brightness slider sets this same value. Mode, scale, background and crop borders picked in the reader are kept for that series.")
             }
         }
         .sheet(isPresented: $showPaywall) { PaywallView() }

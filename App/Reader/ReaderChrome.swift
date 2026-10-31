@@ -22,28 +22,17 @@ extension View {
             background(.ultraThinMaterial, in: shape)
         }
     }
-
-    /// The reader's top bar. Glass like `chromeGlass`; classic is the flat #161618 fill with a white 12% hairline.
-    @ViewBuilder
-    func topBarGlass<S: InsettableShape>(_ shape: S) -> some View {
-        if ReaderGlass.isOn {
-            chromeGlass(shape)
-        } else {
-            background(ReaderGlass.classicFill, in: shape)
-                .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
-        }
-    }
-
 }
 
-/// A round 44pt glass button for the reader chrome.
+/// A round 44pt button for the reader chrome. In a bar it is the design's white 10% disc on the bar's glass;
+/// on its own (the loading cover's close button) it draws its own glass.
 struct ChromeIconButton: View {
     let symbol: String
     let label: String
     var tint: Color = .primary
     var weight: Font.Weight = .semibold
     var disabled = false
-    /// Sits in the top bar, so classic draws the bar fill instead of a material.
+    /// Sits in the top bar or the control pill.
     var bar = false
     let action: () -> Void
 
@@ -53,6 +42,7 @@ struct ChromeIconButton: View {
                 .font(.body.weight(weight))
                 .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
@@ -65,23 +55,30 @@ struct ChromeIconButton: View {
 private struct CircleChrome: ViewModifier {
     var bar: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        if bar { content.topBarGlass(Circle()) } else { content.chromeGlass(Circle()) }
+        if bar {
+            content.background(Theme.readerButtonFill, in: Circle())
+        } else {
+            content.chromeGlass(Circle())
+        }
     }
 }
 
-/// Back, the chapter title with the series name under it, and the Aa button that opens reader settings.
+/// v4 top bar: close on the left, the series over the chapter in the middle, and an empty 44pt slot on the
+/// right so the titles stay centered. Full width and under the status bar; `topInset` is the safe area it covers.
 struct ReaderTopBar: View {
     let title: String
     var subtitle: String?
     var incognito = false
     let backSymbol: String
     let backLabel: String
+    var topInset: CGFloat = 0
     let onBack: () -> Void
-    let onSettings: () -> Void
 
     var body: some View {
-        ZStack {
+        HStack(spacing: 8) {
+            ChromeIconButton(symbol: backSymbol, label: backLabel, bar: true, action: onBack)
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
                     if incognito {
@@ -95,46 +92,49 @@ struct ReaderTopBar: View {
                 }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.readerSubtitle)
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 60)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-
-            HStack(spacing: 8) {
-                ChromeIconButton(symbol: backSymbol, label: backLabel, bar: true, action: onBack)
-                Spacer(minLength: 0)
-                Button(action: onSettings) {
-                    Text("Aa")
-                        .font(.system(size: 17, weight: .semibold, design: .serif))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .modifier(CircleChrome(bar: true))
-                .accessibilityLabel("Reader settings")
-            }
+            Color.clear
+                .frame(width: 44, height: 44)
+                .accessibilityHidden(true)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, topInset)
+        .padding(.bottom, 10)
+        .background(Theme.readerTopBarFill)
+        .background(.ultraThinMaterial)
     }
 }
 
-/// Current page, the track, and the total. Right-to-left flips the track so it follows the reading order.
-/// Glass draws a material capsule; classic draws the flat #161618 bar.
+/// v4 control pill: bookmark, the page slider with "14 / 22", and the settings button, one row. The 44pt
+/// buttons sit 8pt inside the 60pt pill, so they are concentric with its ends. Right-to-left flips the slider
+/// so it follows the reading order. No bookmark button when the reader has no bookmarks (streamed chapters).
 struct ReaderBottomBar: View {
     let page: Int
     let count: Int
     let rtl: Bool
+    var bookmarked = false
+    var toggleBookmark: (() -> Void)? = nil
     let goTo: (Int) -> Void
+    let onSettings: () -> Void
 
     var body: some View {
-        if count > 1 {
-            HStack(spacing: 10) {
-                Text("\(page + 1)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+        HStack(spacing: 0) {
+            if let toggleBookmark {
+                ChromeIconButton(
+                    symbol: bookmarked ? "bookmark.fill" : "bookmark",
+                    label: bookmarked ? "Remove bookmark" : "Bookmark page",
+                    tint: bookmarked ? Theme.accent : .white,
+                    bar: true,
+                    action: toggleBookmark
+                )
+            }
+            HStack(spacing: 14) {
                 Slider(
                     value: Binding(
                         get: { Double(page) },
@@ -143,18 +143,25 @@ struct ReaderBottomBar: View {
                     in: 0...Double(max(count - 1, 1)),
                     step: 1
                 ) { Text("Page") }
-                .accessibilityValue("Page \(page + 1) of \(count)")
-                Text("\(count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                .tint(Theme.accent)
+                .disabled(count <= 1)
+                .accessibilityValue("Page \(page + 1) of \(max(count, 1))")
+                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+                Text("\(page + 1) / \(max(count, 1))")
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Theme.readerSubtitle)
                     .fixedSize()
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity)
-            .frame(height: 56)
-            .modifier(ScrubberChrome())
-            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            .padding(.horizontal, 14)
+            ChromeIconButton(symbol: "slider.horizontal.3", label: "Reader settings", bar: true, action: onSettings)
         }
+        .padding(8)
+        .frame(height: 60)
+        .background(Theme.readerPillFill, in: Capsule())
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.readerBarBorder, lineWidth: 1) }
+        .shadow(color: Theme.readerBarShadow, radius: 15, y: 10)
     }
 }
 
@@ -175,17 +182,6 @@ struct ChapterJumpActions: ViewModifier {
             content.accessibilityAction(named: Text("Next chapter")) { next() }
         } else {
             content
-        }
-    }
-}
-
-private struct ScrubberChrome: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if ReaderGlass.isOn {
-            content.chromeGlass(Capsule())
-        } else {
-            content.background(ReaderGlass.classicFill, in: Capsule())
         }
     }
 }
@@ -253,49 +249,79 @@ struct NightLightOverlay: View {
 }
 
 
-/// The mid-chapter sheet: mode, direction and brightness. Everything else is one step deeper, on the same page
-/// as More > Reader. Mode and brightness are what the reader is showing, so the pages update behind the sheet.
+/// The mid-chapter sheet (v4): reading mode, brightness, scale, background, crop borders and chapter jumps.
+/// Everything else is one step deeper, on the same page as More > Reader. Each control writes straight to the
+/// reader, so the pages update behind the sheet. Mode, scale, background and crop are kept for the series;
+/// brightness is the app-wide value.
 struct ReaderSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var mode: ReadingMode
     @Binding var brightness: Double
+    @Binding var scale: ReaderScale
+    @Binding var background: ReaderBackground
+    @Binding var cropBorders: Bool
     /// The app's appearance, for the full page. `preferredColorScheme(nil)` does not undo the quick sheet's dark.
     var appScheme: ColorScheme = .light
+    /// Named in the footer: the series, or the comic when it has none.
+    var scopeTitle = ""
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
-    /// The page currently on screen, so the full settings can add or remove its bookmark.
-    var pageBookmarked = false
-    var toggleBookmark: (() -> Void)? = nil
-    var onPreviousChapter: (() -> Void)? = nil
-    var onNextChapter: (() -> Void)? = nil
-    var previousChapterEnabled = false
-    var nextChapterEnabled = false
+    /// The series in reading order, for the All chapters list.
+    var chapters: [ReaderChapterLink] = []
+    var currentChapterID = ""
+    var previousChapter: ReaderChapterLink? = nil
+    var nextChapter: ReaderChapterLink? = nil
+    var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
     @State private var showAll = false
-    @State private var height: CGFloat = 275
+    @State private var showChapters = false
+    @State private var height: CGFloat = 560
+
+    private var expanded: Bool { showAll || showChapters }
 
     var body: some View {
         NavigationStack {
-            ReaderQuickSettings(mode: $mode, brightness: $brightness) { showAll = true }
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                .frame(maxHeight: .infinity, alignment: .top)
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(isPresented: $showAll) { allSettings }
+            ReaderQuickSettings(
+                mode: $mode,
+                brightness: $brightness,
+                scale: $scale,
+                background: $background,
+                cropBorders: $cropBorders,
+                scopeTitle: scopeTitle,
+                previousChapter: previousChapter,
+                nextChapter: nextChapter,
+                openChapter: { link, motion in
+                    dismiss()
+                    openChapter(link, motion)
+                },
+                showChapters: { showChapters = true },
+                showAll: { showAll = true },
+                done: { dismiss() }
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showAll) { allSettings }
+            .navigationDestination(isPresented: $showChapters) { chapterList }
         }
-        .presentationDetents(showAll ? [.large] : [.height(height)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(showAll ? Color(.systemGroupedBackground) : ReaderQuickSettings.fill)
-        // The quick sheet is dark like the reader. The full page follows the app appearance.
-        .preferredColorScheme(showAll ? appScheme : .dark)
+        .presentationDetents(expanded ? [.large] : [.height(height)])
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(32)
+        .presentationBackground {
+            if expanded {
+                Color(.systemGroupedBackground)
+            } else {
+                Theme.readerSheetFill.background(.ultraThinMaterial)
+            }
+        }
+        // The quick sheet is dark like the reader. The full pages follow the app appearance.
+        .preferredColorScheme(expanded ? appScheme : .dark)
     }
 
     private var allSettings: some View {
         ReaderSettingsPage {
-            if toggleBookmark != nil || !bookmarks.isEmpty {
+            if !bookmarks.isEmpty {
                 Section {
-                    if let toggleBookmark {
-                        Button(pageBookmarked ? "Remove bookmark" : "Add bookmark", action: toggleBookmark)
-                    }
                     ForEach(bookmarks, id: \.self) { index in
                         Button("Page \(index + 1)") {
                             dismiss()
@@ -306,93 +332,350 @@ struct ReaderSettingsSheet: View {
                     ListHeader("Bookmarks")
                 }
             }
-            if onPreviousChapter != nil || onNextChapter != nil {
-                Section {
-                    if let onPreviousChapter {
-                        Button("Previous chapter") {
-                            dismiss()
-                            onPreviousChapter()
-                        }
-                        .disabled(!previousChapterEnabled)
-                        .accessibilityIdentifier("previous-chapter")
-                    }
-                    if let onNextChapter {
-                        Button("Next chapter") {
-                            dismiss()
-                            onNextChapter()
-                        }
-                        .disabled(!nextChapterEnabled)
-                        .accessibilityIdentifier("next-chapter")
-                    }
-                }
-            }
+        }
+    }
+
+    private var chapterList: some View {
+        ReaderChapterListPage(chapters: chapters, currentID: currentChapterID) { link in
+            let from = chapters.firstIndex(where: { $0.id == currentChapterID }) ?? 0
+            let to = chapters.firstIndex(where: { $0.id == link.id }) ?? 0
+            dismiss()
+            openChapter(link, to < from ? .backward : .forward)
         }
     }
 }
 
-/// Mode, direction and brightness. The three controls people change without leaving the chapter.
+/// The sheet's content: a grabber, "Reading" with Done, four mode tiles, brightness, the Scale / Background /
+/// Crop card, the chapter buttons, and the footer with "More settings".
 struct ReaderQuickSettings: View {
-    /// #1C1C1E: the sheet is forced dark while this shows.
-    static let fill = Theme.surface
-
     @Binding var mode: ReadingMode
     @Binding var brightness: Double
+    @Binding var scale: ReaderScale
+    @Binding var background: ReaderBackground
+    @Binding var cropBorders: Bool
+    var scopeTitle = ""
+    var previousChapter: ReaderChapterLink? = nil
+    var nextChapter: ReaderChapterLink? = nil
+    var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
+    var showChapters: () -> Void = {}
     let showAll: () -> Void
+    let done: () -> Void
+
+    private var corner: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ReaderLayoutPicker(
-                mode: Binding(get: { mode }, set: { if let picked = $0 { mode = picked } }),
-                allowsAutomatic: false
-            )
-            HStack(spacing: 12) {
-                Image(systemName: "sun.max")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
-                    .tint(.white)
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Theme.readerTrack)
+                .frame(width: 36, height: 5)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .accessibilityHidden(true)
+            VStack(spacing: 18) {
+                header
+                modeTiles
+                brightnessRow
+                card
+                chapterRow
+                footer
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 8)
-            Button(action: showAll) {
-                HStack {
-                    Text("All reader settings")
-                        .font(.callout)
-                        .foregroundStyle(Color.secondary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
-                }
-                .frame(height: 44)
-                .contentShape(Rectangle())
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .accessibilityLabel("All reader settings")
         }
-        // Room for the system grabber above the first header.
-        .padding(.top, 13)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
         .accessibilityIdentifier("reader-quick-sheet")
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Reading")
+                .font(.system(size: 20, weight: .bold))
+                .tracking(-0.3)
+                .foregroundStyle(.white)
+            Spacer()
+            Button(action: done) {
+                Text("Done")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 4)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(height: 44)
+    }
+
+    private var modeTiles: some View {
+        HStack(spacing: 8) {
+            tile(.ltr, symbol: "arrow.right.square", title: "L → R", label: "Left to right")
+            tile(.rtl, symbol: "arrow.left.square", title: "R → L", label: "Right to left")
+            tile(.verticalPaged, symbol: "arrow.down.square", title: "Vertical", label: "Vertical")
+            tile(.vertical, symbol: "rectangle.split.1x2", title: "Webtoon", label: "Webtoon")
+        }
+    }
+
+    private func tile(_ choice: ReadingMode, symbol: String, title: String, label: String) -> some View {
+        let selected = mode == choice
+        let traits: AccessibilityTraits = selected ? [.isSelected] : []
+        return Button {
+            mode = choice
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 22))
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(selected ? Color.white : Theme.readerSubtitle)
+            .frame(maxWidth: .infinity)
+            .frame(height: 76)
+            .background(selected ? Theme.readerTileSelected : Theme.readerTile, in: corner)
+            .overlay { corner.strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 1.5) }
+            .contentShape(corner)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(traits)
+    }
+
+    private var brightnessRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sun.min")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.readerFootnote)
+                .accessibilityHidden(true)
+            Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+                .tint(Theme.accent)
+            Image(systemName: "sun.max")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var card: some View {
+        VStack(spacing: 0) {
+            cardRow("Scale") { segmented }
+            hairline
+            cardRow("Background") { swatches }
+            hairline
+            cardRow("Crop borders") {
+                Toggle(isOn: $cropBorders) { Text("Crop borders") }
+                    .labelsHidden()
+                    .tint(Theme.accent)
+            }
+        }
+        .background(Theme.readerTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func cardRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 16))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            control()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 52)
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(Theme.readerTrack)
+            .frame(height: 0.5)
+            .padding(.leading, 14)
+    }
+
+    private var segmented: some View {
+        HStack(spacing: 0) {
+            ForEach(ReaderScale.allCases, id: \.self) { choice in
+                let selected = scale == choice
+                let traits: AccessibilityTraits = selected ? [.isSelected] : []
+                Button {
+                    scale = choice
+                } label: {
+                    Text(choice.shortLabel)
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            selected ? Theme.readerTrack : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.label)
+                .accessibilityAddTraits(traits)
+            }
+        }
+        .padding(2)
+        .background(Theme.readerSegmentTrack, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private var swatches: some View {
+        HStack(spacing: 6) {
+            ForEach(ReaderBackground.allCases) { choice in
+                let selected = background == choice
+                let traits: AccessibilityTraits = selected ? [.isSelected] : []
+                Button {
+                    background = choice
+                } label: {
+                    Circle()
+                        .fill(choice.color)
+                        .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+                        .padding(3)
+                        .overlay { Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 3) }
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(choice.label) background")
+                .accessibilityAddTraits(traits)
+            }
+        }
+    }
+
+    /// "‹ Ch. 111" · "All chapters" · "Ch. 113 ›", the middle one 1.3× as wide. An end with no neighbor is dimmed.
+    private var chapterRow: some View {
+        GeometryReader { geo in
+            let side = max(0, (geo.size.width - 16) / 3.3)
+            HStack(spacing: 8) {
+                chapterButton(previousChapter, placeholder: "Previous", leading: true, identifier: "previous-chapter", motion: .backward)
+                    .frame(width: side)
+                Button(action: showChapters) {
+                    chapterLabel { Text("All chapters") }
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                chapterButton(nextChapter, placeholder: "Next", leading: false, identifier: "next-chapter", motion: .forward)
+                    .frame(width: side)
+            }
+        }
+        .frame(height: 48)
+    }
+
+    private func chapterButton(
+        _ link: ReaderChapterLink?, placeholder: String, leading: Bool, identifier: String, motion: ChapterMotion
+    ) -> some View {
+        Button {
+            if let link { openChapter(link, motion) }
+        } label: {
+            chapterLabel {
+                HStack(spacing: 4) {
+                    if leading { Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold)) }
+                    Text(link.map { ChapterNavigation.barLabel($0.title) } ?? placeholder)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if !leading { Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(link == nil)
+        .opacity(link == nil ? 0.4 : 1)
+        .accessibilityLabel(leading ? "Previous chapter" : "Next chapter")
+        .accessibilityValue(link.map { ChapterNavigation.displayTitle($0.title) } ?? "None")
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func chapterLabel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(Theme.readerTile, in: corner)
+            .contentShape(corner)
+    }
+
+    private var footer: some View {
+        HStack {
+            Text("Saved for \(scopeTitle) only")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.readerFootnote)
+                .lineLimit(1)
+            Spacer(minLength: 12)
+            Button(action: showAll) {
+                Text("More settings")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.accent)
+                    .frame(height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
-/// Paged / Strip and Right to left / Left to right, written through the single `ReadingMode` value.
-/// Strip keeps the last paged direction for this visit so switching back does not invent a new one.
-/// The sheet shows two segmented controls. `menus` shows two settings rows instead.
+/// Every chapter of the series, oldest first, with the open one ticked. Tapping one opens it in the reader.
+struct ReaderChapterListPage: View {
+    let chapters: [ReaderChapterLink]
+    let currentID: String
+    let open: (ReaderChapterLink) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List(chapters) { link in
+                let current = link.id == currentID
+                let traits: AccessibilityTraits = current ? [.isSelected] : []
+                Button {
+                    open(link)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(ChapterNavigation.displayTitle(link.title))
+                                .foregroundStyle(Color.primary)
+                            if let detail = detail(link) {
+                                Text(detail)
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+                        Spacer()
+                        if current {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .id(link.id)
+                .accessibilityLabel(ChapterNavigation.displayTitle(link.title))
+                .accessibilityValue(detail(link) ?? "")
+                .accessibilityAddTraits(traits)
+            }
+            .onAppear { proxy.scrollTo(currentID, anchor: .center) }
+        }
+        .navigationTitle("Chapters")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func detail(_ link: ReaderChapterLink) -> String? {
+        let parts = [link.pageCount > 0 ? "\(link.pageCount) pages" : nil, link.dateText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// Mode and direction rows for the defaults page, written through the single `ReadingMode?` value.
+/// A strip keeps the last paged direction for this visit so switching back does not invent a new one.
 struct ReaderLayoutPicker: View {
     @Binding var mode: ReadingMode?
     var allowsAutomatic: Bool
-    var menus = false
     /// Direction last used for paged reading during this visit. Nil until the reader leaves paged mode.
     @State private var rememberedLTR: Bool?
 
-    private enum Layout: Hashable { case automatic, paged, strip }
+    private enum Layout: Hashable { case automatic, paged, vertical, webtoon }
 
     private var layout: Layout {
         switch mode {
-        case .vertical: .strip
+        case .vertical: .webtoon
+        case .verticalPaged: .vertical
         case .ltr, .rtl: .paged
         case nil: allowsAutomatic ? .automatic : .paged
         }
@@ -402,51 +685,28 @@ struct ReaderLayoutPicker: View {
         switch mode {
         case .ltr: true
         case .rtl: false
-        case .vertical, nil: rememberedLTR ?? false
+        case .vertical, .verticalPaged, nil: rememberedLTR ?? false
         }
     }
 
-    private var layouts: [Layout] { allowsAutomatic ? [.automatic, .paged, .strip] : [.paged, .strip] }
+    private var layouts: [Layout] {
+        allowsAutomatic ? [.automatic, .paged, .vertical, .webtoon] : [.paged, .vertical, .webtoon]
+    }
 
     private func label(_ layout: Layout) -> String {
         switch layout {
         case .automatic: "Automatic"
         case .paged: "Paged"
-        case .strip: "Strip"
+        case .vertical: "Vertical"
+        case .webtoon: "Webtoon"
         }
     }
 
     private func label(ltr: Bool) -> String { ltr ? "Left to right" : "Right to left" }
 
     var body: some View {
-        if menus {
-            ReaderMenuRow(title: "Mode", selection: layoutBinding, options: layouts) { label($0) }
-            ReaderMenuRow(title: "Direction", selection: directionBinding, options: [false, true]) { label(ltr: $0) }
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                header("Mode")
-                Picker("Mode", selection: layoutBinding) {
-                    ForEach(layouts, id: \.self) { Text(label($0)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                header("Direction")
-                Picker("Direction", selection: directionBinding) {
-                    ForEach([false, true], id: \.self) { Text(label(ltr: $0)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-            }
-        }
-    }
-
-    private func header(_ title: String) -> some View {
-        ListHeader(title)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 32)
-            .padding(.top, 20)
-            .padding(.bottom, 7)
-            .accessibilityHidden(true)
+        ReaderMenuRow(title: "Mode", selection: layoutBinding, options: layouts) { label($0) }
+        ReaderMenuRow(title: "Direction", selection: directionBinding, options: [false, true]) { label(ltr: $0) }
     }
 
     private var layoutBinding: Binding<Layout> {
@@ -458,9 +718,9 @@ struct ReaderLayoutPicker: View {
                     mode = nil
                 case .paged:
                     mode = directionLTR ? .ltr : .rtl
-                case .strip:
+                case .vertical, .webtoon:
                     if rememberedLTR == nil { rememberedLTR = mode == .ltr }
-                    mode = .vertical
+                    mode = choice == .webtoon ? .vertical : .verticalPaged
                 }
             }
         )
@@ -472,9 +732,9 @@ struct ReaderLayoutPicker: View {
             set: { ltr in
                 let shown = directionLTR
                 rememberedLTR = ltr
-                // A segmented control can write its current value when it appears. That must not
-                // turn Strip into paged reading. A different value is the reader choosing a direction.
-                if (mode == .vertical || mode == nil), ltr == shown { return }
+                // A control can write its current value when it appears. That must not
+                // turn a strip into paged reading. A different value is the reader choosing a direction.
+                if (mode?.isVertical ?? true), ltr == shown { return }
                 mode = ltr ? .ltr : .rtl
             }
         )
@@ -531,8 +791,7 @@ struct ReaderSettingsPage<More: View>: View {
                         get: { ReadingMode(rawValue: defaultModeRaw) },
                         set: { defaultModeRaw = $0?.rawValue ?? "auto" }
                     ),
-                    allowsAutomatic: true,
-                    menus: true
+                    allowsAutomatic: true
                 )
                 ReaderMenuRow(title: "Scale", selection: $scale, options: ReaderScale.allCases) { $0.label }
                 ReaderMenuRow(title: "Tap zones", selection: $tapLayout, options: ReaderTapLayout.allCases) { $0.label }

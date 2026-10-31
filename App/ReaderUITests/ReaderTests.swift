@@ -68,7 +68,7 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.isSelected)
         snap("23-reader-overlay-controls")
 
-        app.buttons["All reader settings"].tap()
+        app.buttons["More settings"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
         pick("White", in: "Background")
         snap("25-reader-display-sheet")
@@ -93,7 +93,7 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.waitForExistence(timeout: 5))
         snap("24-reader-mode-reopened")
         XCTAssertTrue(ltr.isSelected)
-        app.buttons["All reader settings"].tap()
+        app.buttons["More settings"].tap()
         XCTAssertTrue(app.switches["Night light"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
         app.switches["Night light"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()

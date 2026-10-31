@@ -11,6 +11,9 @@ struct VerticalReader: View {
     /// Resolved night light for this comic or series. The wash sits on the page image.
     var nightLight = false
     var warmth = NightLight.defaultWarmth
+    /// Vertical mode: each page fitted to the screen and the strip snaps one page at a time.
+    /// Off, it is the webtoon strip: every page as wide as the screen, scrolling freely.
+    var paged = false
     /// Percent of the screen width left empty on each side of the strip.
     @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
     @AppStorage(ReaderTapLayout.key) private var tapLayoutRaw = ReaderTapLayout.sides.rawValue
@@ -58,7 +61,7 @@ struct VerticalReader: View {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.offset) { index, stored in
                             let width = geo.size.width * (1 - CGFloat(sidePadding) / 50)
-                            let height = displayHeight(stored, width: width)
+                            let height = paged ? geo.size.height : displayHeight(stored, width: width)
                             FileImage(
                                 url: urls[index],
                                 maxPixel: min(8192, max(width, height) * displayScale),
@@ -84,7 +87,8 @@ struct VerticalReader: View {
                     }
                     .background(alignment: .topLeading) {
                         VerticalPageTapCatcher(
-                            nudgeToken: nudgeToken, nudgeForward: nudgeForward, layout: ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides, onMenu: onCenterTap
+                            nudgeToken: nudgeToken, nudgeForward: nudgeForward, layout: ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides,
+                            advance: paged ? 1 : ReaderTapZones.verticalAdvanceFraction, onMenu: onCenterTap
                         )
                             .frame(width: 1, height: 1)
                             .allowsHitTesting(false)
@@ -93,6 +97,7 @@ struct VerticalReader: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.always, axes: .vertical)
+                .scrollTargetBehavior(StripTargetBehavior(paged: paged))
                 .coordinateSpace(name: "vertical-reader")
                 .modifier(VerticalPull(overscroll: $overscroll, viewport: $viewport, onSample: notePull, onRelease: releasePull))
                 .onPreferenceChange(PageMinYKey.self) { tops in
@@ -191,6 +196,17 @@ struct VerticalReader: View {
                 value: [index: proxy.frame(in: .named("vertical-reader")).minY]
             )
         }
+    }
+}
+
+/// The paged strip snaps to whole pages, which are exactly one viewport tall; the webtoon strip scrolls freely.
+/// One type for both, so switching mode does not rebuild the scroll view.
+private struct StripTargetBehavior: ScrollTargetBehavior {
+    var paged: Bool
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard paged else { return }
+        PagingScrollTargetBehavior().updateTarget(&target, context: context)
     }
 }
 

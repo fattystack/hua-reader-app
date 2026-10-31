@@ -88,7 +88,8 @@ struct MoreView: View {
 
     private var readerValue: String {
         switch ReadingMode(rawValue: defaultModeRaw) {
-        case .vertical: "Strip"
+        case .vertical: "Webtoon"
+        case .verticalPaged: "Vertical"
         case .ltr, .rtl: "Paged"
         case nil: "Automatic"
         }
