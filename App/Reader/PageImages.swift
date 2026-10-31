@@ -102,7 +102,9 @@ final class PageImageCache: @unchecked Sendable {
     private let images = NSCache<NSString, UIImage>()
 
     init() {
-        images.countLimit = 12
+        // The byte limit bounds memory; a count of 12 also evicted every small cover in a scrolled grid,
+        // so scrolling back re-decoded them and they flashed in again.
+        images.countLimit = 400
         images.totalCostLimit = 150_000_000
     }
 

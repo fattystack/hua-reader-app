@@ -14,8 +14,10 @@ struct FileImage: View {
     private var decodeBox: DecodeBox { box ?? .square(Double(maxPixel)) }
 
     var body: some View {
+        // A cached image draws on the first frame, so a cover scrolled back into a lazy grid doesn't flash its placeholder.
+        let shown = image ?? url.flatMap { PageImageCache.shared.image(for: $0, box: decodeBox) }
         Group {
-            if let image {
+            if let image = shown {
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
