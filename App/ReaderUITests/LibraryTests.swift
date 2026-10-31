@@ -83,7 +83,7 @@ final class LibraryTests: ReaderUITestCase {
 
         tab("More").tap()
         app.buttons["Categories"].tap()
-        let add = app.buttons["New category"]
+        let add = app.navigationBars.buttons["New category"] // the empty state has one too
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
         let field = app.textFields["Name"]

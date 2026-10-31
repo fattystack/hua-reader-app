@@ -386,6 +386,8 @@ struct ReaderQuickSettings: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
+        // Without `.contain` the identifier lands on every child and replaces their own, next-chapter included.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader-quick-sheet")
     }
 

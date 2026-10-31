@@ -49,12 +49,17 @@ public extension UpdateFeed {
         return newestFoundAt > (seenAt ?? .distantPast)
     }
 
-    /// "Checked 5 minutes ago · 6 new": the caption under the segmented control. Nil before the first check.
+    /// "Checked 12 min ago · 6 new": the caption under the segmented control. Nil before the first check.
     static func caption(checkedAt: Date?, now: Date = .now, unread: Int) -> String? {
         guard let checkedAt else { return nil }
+        // The caption is English copy; en_CA would make the units "mins".
+        let ago = RelativeDateTimeFormatter()
+        ago.locale = Locale(identifier: "en_US")
+        ago.unitsStyle = .short
+        ago.dateTimeStyle = .named
         var text = now.timeIntervalSince(checkedAt) < 60
             ? "Checked just now"
-            : "Checked " + checkedAt.formatted(.relative(presentation: .named, unitsStyle: .wide))
+            : "Checked " + ago.localizedString(for: checkedAt, relativeTo: now).replacing(".", with: "")
         if unread > 0 { text += " · \(unread) new" }
         return text
     }

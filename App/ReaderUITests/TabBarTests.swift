@@ -30,7 +30,9 @@ final class TabBarTests: ReaderUITestCase {
         app.buttons["Fixture Komga, komga.test"].tap()
         app.buttons["Fixture Manga"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()
-        let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resume'")).firstMatch
+        let resume = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Start reading' OR label BEGINSWITH 'Continue' OR label BEGINSWITH 'Read again'"
+        )).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
         XCTAssertLessThanOrEqual(resume.frame.maxY, tab("Browse").frame.minY)
         snap("73-tab-bar-series")
@@ -44,7 +46,7 @@ final class TabBarTests: ReaderUITestCase {
         XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 20, accuracy: 0.5)
 
         tab("Browse").tap()
-        let browseRow = app.cells.firstMatch
+        let browseRow = app.buttons["extensions-row"]
         XCTAssertTrue(browseRow.waitForExistence(timeout: 5))
         XCTAssertEqual(browseRow.frame.minX, 20, accuracy: 0.5)
         snap("71-tab-bar-browse")
