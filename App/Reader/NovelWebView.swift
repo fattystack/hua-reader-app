@@ -301,7 +301,7 @@ enum NovelPageScript {
         ticking = true;
         window.requestAnimationFrame(function () { ticking = false; report(); });
       }, { passive: true });
-      window.addEventListener('resize', function () { layout(); report(); });
+      window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
         layout();
         if (pendingTarget !== null) { scrollTo(pendingTarget * length()); pendingTarget = null; }
