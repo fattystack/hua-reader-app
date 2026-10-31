@@ -185,6 +185,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       - name: Test
+        id: test
         run: |
           set -euo pipefail
           if ! xcodebuild -project App/Reader.xcodeproj -scheme Reader -showdestinations 2>/dev/null | grep -q "${{ steps.sim.outputs.udid }}"; then
@@ -210,7 +211,16 @@ jobs:
             -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/xcodebuild-test.log"
+
+      # A UI test run logs thousands of lines, and the failures scroll far above the end, where "Failing tests"
+      # names them without a reason. Repeat each failure with its reason, and any runner restart, at the end.
+      - name: Summarize test failures
+        if: failure() && steps.test.outcome == 'failure'
+        run: |
+          log="$RUNNER_TEMP/xcodebuild-test.log"
+          [ -f "$log" ] || exit 0
+          grep -E ': error: |Restarting after unexpected exit|execution time allowance|crashed|Test Case .* failed \(' "$log" | tail -200 || true
 
       - name: Shut the simulator down
         if: always()

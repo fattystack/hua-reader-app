@@ -21,8 +21,9 @@ final class ProStoreTests: XCTestCase {
         }
 
         let store = ProStore()
-        // storekitd can answer with no products right after the session starts.
-        for _ in 0..<10 where store.products.isEmpty {
+        // storekitd can answer with no products right after the session starts, and for longer on a simulator that
+        // CI has just erased and booted. Ask for up to 30 seconds; a warm simulator answers on the first try.
+        for _ in 0..<60 where store.products.isEmpty {
             await store.load()
             try await Task.sleep(for: .milliseconds(500))
         }

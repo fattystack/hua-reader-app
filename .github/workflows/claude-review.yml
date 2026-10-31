@@ -124,6 +124,9 @@ jobs:
   # Label a PR `hold` to keep it open after approval.
   merge:
     needs: review
+    # Not only on success: a review job that fails after posting its approval (a timeout, an action error) must still
+    # reach the gate, or a PR whose CI already finished stays approved and unmerged. The gate re-reads everything.
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
     runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 5
     permissions:

@@ -132,7 +132,7 @@ private struct TrackingServiceList: View {
         HStack(spacing: 12) {
             AsyncImage(url: entry.coverURL) { $0.resizable().scaledToFill() } placeholder: { Rectangle().fill(.quaternary) }
                 .frame(width: 44, height: 66)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.body).lineLimit(2)

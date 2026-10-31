@@ -75,7 +75,7 @@ private extension View {
     /// The rounded grey row the About section's links sit in; at least 44 pt tall.
     func card() -> some View {
         padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
     }
 }
 
@@ -85,7 +85,7 @@ private struct Chip: View {
     var body: some View {
         Text(text).font(.system(size: 12)).lineLimit(1)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color(.secondarySystemFill), in: Capsule())
+            .background(Theme.raised, in: Capsule())
     }
 }
 
@@ -124,7 +124,7 @@ struct SeriesAboutSection: View {
             HStack(spacing: 8) {
                 Text(count > 0 ? "Show all \(count) titles" : "Details").font(.subheadline)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.chevron)
             }
             .card()
         }
@@ -164,7 +164,7 @@ struct SeriesAboutSection: View {
                     .font(.subheadline)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.chevron)
             }
             .card()
         }
