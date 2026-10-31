@@ -309,6 +309,8 @@ enum NovelPageScript {
       });
       // In pages, a swipe past the first or last page turns to the previous or next chapter, as the manga pager does.
       document.addEventListener('touchstart', function (e) {
+        // A finger takes over from a slide in progress; the next tap turns from wherever it leaves the page.
+        turnTarget = null;
         if (!paged || e.touches.length !== 1) { touchStart = null; return; }
         touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, offset: offset() };
       }, { passive: true });
