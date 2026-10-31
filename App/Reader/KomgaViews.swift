@@ -864,7 +864,15 @@ struct RemoteReaderView: View {
             ))
             Spacer()
             if !showDisplay {
-                ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo, onSettings: { showDisplay = true })
+                ReaderBottomBar(
+                    page: page,
+                    count: count,
+                    rtl: mode == .rtl,
+                    goTo: goTo,
+                    previousChapter: previousChapter.map { link in { openNeighbor(link.id, motion: .backward) } },
+                    nextChapter: nextChapter.map { link in { openNeighbor(link.id, motion: .forward) } },
+                    onSettings: { showDisplay = true }
+                )
                     .padding(.horizontal, 20)
                     .padding(.leading, safeArea.leading)
                     .padding(.trailing, safeArea.trailing)

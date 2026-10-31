@@ -114,9 +114,11 @@ struct ReaderTopBar: View {
     }
 }
 
-/// v4 control pill: bookmark, the page slider with "14 / 22", and the settings button, one row. The 44pt
-/// buttons sit 8pt inside the 60pt pill, so they are concentric with its ends. Right-to-left flips the slider
-/// so it follows the reading order. No bookmark button when the reader has no bookmarks (streamed chapters).
+/// v4 control pill: bookmark, the page slider with "14 / 22" between chapter arrows, and the settings button,
+/// one row. The 44pt buttons sit 8pt inside the 60pt pill, so they are concentric with its ends. Right-to-left
+/// flips the slider and the arrows so both follow the reading order: there the left arrow is the next chapter.
+/// No bookmark button when the reader has no bookmarks (streamed chapters). The arrows are hidden when the
+/// chapter has no neighbor on either side, and a missing neighbor greys out its arrow.
 struct ReaderBottomBar: View {
     let page: Int
     let count: Int
@@ -124,7 +126,11 @@ struct ReaderBottomBar: View {
     var bookmarked = false
     var toggleBookmark: (() -> Void)? = nil
     let goTo: (Int) -> Void
+    var previousChapter: (() -> Void)? = nil
+    var nextChapter: (() -> Void)? = nil
     let onSettings: () -> Void
+
+    private var showsChapterArrows: Bool { previousChapter != nil || nextChapter != nil }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -137,7 +143,10 @@ struct ReaderBottomBar: View {
                     action: toggleBookmark
                 )
             }
-            HStack(spacing: 14) {
+            HStack(spacing: showsChapterArrows ? 8 : 14) {
+                if showsChapterArrows {
+                    rtl ? chapterArrow(next: true) : chapterArrow(next: false)
+                }
                 Slider(
                     value: Binding(
                         get: { Double(page) },
@@ -155,8 +164,11 @@ struct ReaderBottomBar: View {
                     .foregroundStyle(Theme.readerSubtitle)
                     .fixedSize()
                     .accessibilityHidden(true)
+                if showsChapterArrows {
+                    rtl ? chapterArrow(next: false) : chapterArrow(next: true)
+                }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, showsChapterArrows ? 4 : 14)
             ChromeIconButton(symbol: "slider.horizontal.3", label: "Reader settings", bar: true, action: onSettings)
         }
         .padding(8)
@@ -165,6 +177,26 @@ struct ReaderBottomBar: View {
         .background(.ultraThinMaterial, in: Capsule())
         .overlay { Capsule().strokeBorder(Theme.readerBarBorder, lineWidth: 1) }
         .shadow(color: Theme.readerBarShadow, radius: 15, y: 10)
+    }
+
+    /// A bare chevron with a 44pt-tall hit area. Its direction follows where it sits, not which chapter it opens,
+    /// so in right-to-left the left chevron opens the next chapter.
+    private func chapterArrow(next: Bool) -> some View {
+        let action = next ? nextChapter : previousChapter
+        let pointsLeft = next == rtl
+        return Button {
+            action?()
+        } label: {
+            Image(systemName: pointsLeft ? "chevron.left" : "chevron.right")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(action == nil)
+        .opacity(action == nil ? 0.3 : 1)
+        .accessibilityLabel(next ? "Next chapter" : "Previous chapter")
     }
 }
 
