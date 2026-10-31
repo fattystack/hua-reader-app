@@ -53,6 +53,28 @@ final class ExternalLibraryTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<SavedSeries>()), 1)
     }
 
+    func testReadingSavesTheChapterAndPageForContinue() throws {
+        let context = ModelContext(try container())
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", position: 2, chapterCount: 5, page: 3, pageCount: 10
+        )
+
+        let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertFalse(entry.inLibrary, "reading alone does not add the series to the Library")
+        XCTAssertNotNil(entry.externalRoute, "History can open it again")
+        XCTAssertEqual(entry.externalLastRead, LastReadChapter(title: "Chapter 2", position: 2, finished: false))
+        XCTAssertEqual(entry.lastPage, 3)
+
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", position: 2, chapterCount: 5, page: 9, pageCount: 10
+        )
+        XCTAssertEqual(entry.externalLastRead?.finished, true, "the last page finishes the chapter")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SavedSeries>()), 1)
+
+        let added = SavedSeries.addExternal(context, pkg: pkg, source: 0, series: series())
+        XCTAssertEqual(added.externalLastRead?.title, "Chapter 2", "adding to the Library keeps the progress")
+    }
+
     func testCategoryIsStoredAndClearedOnReAdd() throws {
         let context = ModelContext(try container())
         let id = UUID().uuidString
