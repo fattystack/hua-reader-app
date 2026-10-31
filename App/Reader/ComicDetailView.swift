@@ -45,7 +45,7 @@ struct ComicDetailView: View {
                     read: chapter.seriesReadState,
                     progress: progress,
                     open: { reading = true },
-                    markRead: chapter.seriesReadState == .read ? nil : markRead
+                    markRead: chapter.seriesReadState == .read ? nil : { markRead() }
                 ),
             ],
             heading: SeriesDetailCopy.heading(count: 1),
