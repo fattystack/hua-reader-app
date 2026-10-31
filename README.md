@@ -45,7 +45,7 @@ Comics are copied into the app’s documents folder. CBR/RAR and CB7 are not sup
 
 **More → Labs** holds features that are built but not finished. They are off by default and hidden from the rest of the app until switched on.
 
-- **Light novels**: EPUB files import from Files, the watched folder, Komga and Kavita, and open in a text reader (five themes, three fonts, size, spacing, scroll or pages, chapter list, time left). The Library filter gains a Manga / Novels choice. Parsing lives in `ReaderCore` (`EPUB.swift`, `Novel.swift`); the reader serves chapters straight out of the archive under a private URL scheme, so nothing from a book is written to disk as a path. Progress is a chapter plus a fraction of it. Not done yet: Komga progress sync for EPUBs (the request body builder is in `KomgaAPI.progressionBody`), imported fonts, and novel-specific tracker searches.
+- **Light novels**: EPUB files import from Files, the watched folder, Komga and Kavita, and open in a text reader (five themes, three fonts, size, spacing, scroll or pages, chapter list, time left). The Library filter gains a Manga / Novels choice. Parsing lives in `ReaderCore` (`EPUB.swift`, `Novel.swift`); the reader serves chapters straight out of the archive under a private URL scheme, so nothing from a book is written to disk as a path. Progress is a chapter plus a fraction of it. The tracking sheet opened from a novel searches AniList for the NOVEL format and lists MyAnimeList light novels first. Not done yet: Komga and Kavita progress sync for EPUBs (the Komga request body builder is in `KomgaAPI.progressionBody`), imported fonts, and text-to-speech.
 
 ## Tests
 

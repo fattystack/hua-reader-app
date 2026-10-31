@@ -129,7 +129,8 @@ struct LibraryView: View {
                 addedAt: comic.addedAt,
                 lastReadAt: comic.lastReadAt,
                 categoryID: comic.category?.id.uuidString,
-                finished: comic.progress == .finished,
+                // Manga keeps the exact last-page rule; the percentage rounds up and would finish a long file one page early.
+                finished: comic.isNovel ? comic.progress == .finished : comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
                 onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold,
                 contentType: comic.contentType
             )
