@@ -147,7 +147,7 @@ struct ExternalSourceError: LocalizedError, Sendable {
         let lower = text.lowercased()
         let markers = [
             "not connected to the internet", "internet connection appears to be offline", "network connection was lost",
-            "a data connection is not currently allowed", "could not connect to the server",
+            "a data connection is not currently allowed",
         ]
         if markers.contains(where: lower.contains) { return true }
         var rest = lower[...]
@@ -175,8 +175,9 @@ struct ExternalSourceError: LocalizedError, Sendable {
     static func of(_ error: Error) -> ExternalSourceError {
         if let known = error as? ExternalSourceError { return known }
         let ns = error as NSError
-        if ns.domain == NSURLErrorDomain, [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
-            NSURLErrorDataNotAllowed, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost].contains(ns.code) {
+        // Only the phone's own connection: a site that is down or unreachable is not "No internet".
+        if ns.domain == NSURLErrorDomain,
+           [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed].contains(ns.code) {
             return ExternalSourceError(message: offlineMessage, detail: error.localizedDescription, isOffline: true)
         }
         return ExternalSourceError(message: error.localizedDescription)

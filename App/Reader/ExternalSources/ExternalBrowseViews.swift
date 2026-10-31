@@ -590,7 +590,7 @@ struct ExternalSeriesView: View {
     /// This series' downloaded chapters as source chapters, oldest import last, for when the source can't be reached.
     private var downloadedChapters: [ExternalChapter] {
         seriesComics.values
-            .filter { $0.contentTypeRaw.isEmpty }
+            .filter { $0.contentTypeRaw.isEmpty && LibraryFiles.hasFiles(id: $0.id) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedDescending }
             .map { ExternalChapter(name: $0.title, url: "local:\($0.id.uuidString)", date_upload: 0, scanlator: "") }
     }

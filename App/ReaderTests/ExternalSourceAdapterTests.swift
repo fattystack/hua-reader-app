@@ -88,6 +88,7 @@ final class ExternalSourceAdapterTests: XCTestCase {
         let urlError = ExternalSourceError.of(URLError(.notConnectedToInternet))
         XCTAssertTrue(urlError.isOffline)
         XCTAssertFalse(ExternalSourceError.of(URLError(.badServerResponse)).isOffline)
+        XCTAssertFalse(ExternalSourceError.of(URLError(.cannotConnectToHost)).isOffline)
     }
 
     func testEngineReportsAMissingOrBrokenAPKInsteadOfCrashing() async throws {
