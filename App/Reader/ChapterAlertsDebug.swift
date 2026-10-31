@@ -30,8 +30,9 @@ enum ChapterAlertsDebug {
             ("Older Series", "Chapter 2", "Two", -3),
         ]
         for (index, row) in rows.enumerated() {
+            // The id is the fixture feed's entry id, so a tapped row finds its chapter in /all.xml (UX 17).
             let chapter = WatchedChapter(
-                id: "seed\(index)", series: "seed/\(row.0)", seriesTitle: row.0, title: row.1, serverID: server?.id,
+                id: row.2, series: "seed/\(row.0)", seriesTitle: row.0, title: row.1, serverID: server?.id,
                 thumbnail: URL(string: "https://opds.test/t/\(row.2).jpg"), link: URL(string: "https://opds.test/all.xml")
             )
             let day = calendar.date(byAdding: .day, value: row.3, to: today)!
