@@ -110,16 +110,16 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snap("97-external-browse")
-        let names = app.searchFields.firstMatch
+        let names = app.textFields["Search all sources"]
         names.tap()
         names.typeText("nothing like it")
         XCTAssertTrue(app.buttons["Search all sources for \"nothing like it\""].waitForExistence(timeout: 5))
         XCTAssertFalse(row.waitForExistence(timeout: 2), "typing filters installed sources by name")
-        names.buttons["Clear text"].tap()
+        app.buttons["Clear text"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
         row.tap()
@@ -140,7 +140,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
 
-        let all = app.searchFields.firstMatch
+        let all = app.textFields["Search all sources"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         all.tap()
         all.typeText("Three\n")

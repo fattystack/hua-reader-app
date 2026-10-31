@@ -2,8 +2,8 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// More > Library. Statistics, storage, and the watched folder stay one tap away.
-struct LibrarySettingsView: View {
+/// More > Advanced: storage, the watched folder, title languages, and About.
+struct AdvancedSettingsView: View {
     @Environment(WatchedFolderController.self) private var watched
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
@@ -12,14 +12,21 @@ struct LibrarySettingsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Statistics") { StatisticsView() }
                 NavigationLink("Storage") { StorageView() }
             } footer: {
                 Text("Reader stores comics on this device and doesn’t upload them.")
             }
             watchedSection
+            Section {
+                NavigationLink("Title Languages") { TitleLanguagesView() }
+            } footer: {
+                Text("Which languages the series page shows alternative titles in.")
+            }
+            Section {
+                NavigationLink("About") { AboutView() }
+            }
         }
-        .navigationTitle("Library")
+        .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
@@ -49,38 +56,13 @@ struct LibrarySettingsView: View {
     }
 }
 
-/// More > Browse. Title languages. Extensions themselves live in Browse's menu.
-struct BrowseSettingsView: View {
-    var body: some View {
-        List {
-            Section {
-                NavigationLink("Title Languages") { TitleLanguagesView() }
-            }
-        }
-        .navigationTitle("Browse")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// More > Security. Incognito and the in-app browser cookies.
+/// More > Privacy & security. The in-app browser cookies; the Incognito and Downloaded only switches are on More itself.
 struct SecuritySettingsView: View {
-    @AppStorage(Privacy.incognitoKey) private var incognito = false
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var confirmClearCookies = false
     @State private var cookiesCleared = false
 
     var body: some View {
         List {
-            Section {
-                Toggle("Incognito mode", isOn: $incognito)
-            } footer: {
-                Text("Pauses reading history and progress.")
-            }
-            Section {
-                Toggle("Downloaded only", isOn: $downloadedOnly)
-            } footer: {
-                Text("Hides servers and skips update checks.")
-            }
             Section {
                 Button("Clear cookies", role: .destructive) { confirmClearCookies = true }
             } footer: {
@@ -89,7 +71,7 @@ struct SecuritySettingsView: View {
                     : "Forgets the checks and sign-ins Extensions saved in the in-app browser.")
             }
         }
-        .navigationTitle("Security")
+        .navigationTitle("Privacy & security")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Clear cookies?", isPresented: $confirmClearCookies, titleVisibility: .visible) {
             Button("Clear cookies", role: .destructive) {
@@ -125,7 +107,7 @@ struct AppearanceSettingsView: View {
     }
 }
 
-/// More > Backup and restore, plus iCloud when the build has it.
+/// More > Backup & restore, plus iCloud when the build has it.
 struct BackupRestoreView: View {
     @Environment(ProStore.self) private var pro
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
@@ -147,7 +129,7 @@ struct BackupRestoreView: View {
                 }
             }
         }
-        .navigationTitle("Backup and restore")
+        .navigationTitle("Backup & restore")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPaywall) { PaywallView() }
     }

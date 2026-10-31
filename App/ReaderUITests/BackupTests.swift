@@ -5,8 +5,8 @@ final class BackupTests: ReaderUITestCase {
     func testBackupsSection() {
         launch(.seeded)
         tab("More").tap()
-        app.buttons["Backup and restore"].tap()
-        XCTAssertTrue(app.navigationBars["Backup and restore"].waitForExistence(timeout: 5))
+        app.buttons["Backup & restore"].tap()
+        XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
         let create = app.buttons["Create backup"]
         for _ in 0..<4 where !create.isHittable { app.swipeUp() }
         XCTAssertTrue(create.isHittable)

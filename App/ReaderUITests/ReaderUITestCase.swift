@@ -77,16 +77,12 @@ class ReaderUITestCase: XCTestCase {
         menu.tap()
     }
 
+    /// Browse's Extensions row. Switches to the Browse tab when the row isn't on screen.
     func openExtensions() {
-        openBrowseActions()
-        let identified = app.buttons["extensions-menu"]
-        if identified.waitForExistence(timeout: 2) {
-            identified.tap()
-            return
-        }
-        let named = app.buttons["Extensions"]
-        XCTAssertTrue(named.waitForExistence(timeout: 5))
-        named.tap()
+        let row = app.buttons["extensions-row"]
+        if !row.waitForExistence(timeout: 2) { tab("Browse").tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
     }
 
     /// Closes the reader settings sheet: Done on the quick sheet, or a drag down from the navigation bar of
