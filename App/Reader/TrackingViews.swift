@@ -52,9 +52,10 @@ struct TrackingView: View {
     }
 }
 
-/// Link a series on each service (or unlink the current match).
+/// Link a series on each service (or unlink the current match). `novel` searches the services for light novels.
 struct TrackingSheet: View {
     let series: String
+    var novel = false
     @Environment(Trackers.self) private var trackers
     @Environment(\.dismiss) private var dismiss
     @State private var service: TrackingService?
@@ -68,7 +69,7 @@ struct TrackingSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .padding([.horizontal, .bottom])
-                TrackingServiceList(series: series, tracking: selected).id(selected.service)
+                TrackingServiceList(series: series, novel: novel, tracking: selected).id(selected.service)
             }
             .navigationTitle("Tracking")
             .navigationBarTitleDisplayMode(.inline)
@@ -81,14 +82,16 @@ struct TrackingSheet: View {
 /// Search one service for a series and link it (or unlink the current match).
 private struct TrackingServiceList: View {
     let series: String
+    let novel: Bool
     let tracking: TrackingController
     @State private var query: String
     @State private var results: [TrackerEntry] = []
     @State private var searching = false
     @State private var errorMessage: String?
 
-    init(series: String, tracking: TrackingController) {
+    init(series: String, novel: Bool, tracking: TrackingController) {
         self.series = series
+        self.novel = novel
         self.tracking = tracking
         _query = State(initialValue: series)
     }
@@ -133,7 +136,8 @@ private struct TrackingServiceList: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.body).lineLimit(2)
-                Text(entry.totalChapters.map { "\($0) chapters" } ?? "Ongoing").font(.subheadline).foregroundStyle(.secondary)
+                let count = entry.totalChapters.map { "\($0) chapters" } ?? "Ongoing"
+                Text(entry.format == .novel ? "Novel, \(count)" : count).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if linked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).accessibilityHidden(true) }
@@ -147,6 +151,6 @@ private struct TrackingServiceList: View {
         searching = true
         errorMessage = nil
         defer { searching = false }
-        do { results = try await client.search(text) } catch { errorMessage = "Couldn't search \(tracking.service.name). \(error.localizedDescription)" }
+        do { results = try await client.search(text, novels: novel) } catch { errorMessage = "Couldn't search \(tracking.service.name). \(error.localizedDescription)" }
     }
 }

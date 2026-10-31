@@ -19,10 +19,12 @@ public struct OPDSAcquisition: Hashable, Sendable {
             return .image
         case "application/pdf":
             return .pdf
+        case "application/epub+zip":
+            return .epub
         case "application/x-cbr", "application/vnd.comicbook-rar", "application/x-rar-compressed":
             return .unsupported("CBR/RAR isn't supported yet.")
         default:
-            return PageList.kind(forFileName: url.lastPathComponent)
+            return PageList.kind(forFileName: url.lastPathComponent, epub: true)
         }
     }
 
@@ -31,6 +33,7 @@ public struct OPDSAcquisition: Hashable, Sendable {
         switch kind {
         case .archive: "cbz"
         case .pdf: "pdf"
+        case .epub: PageList.epubExtension
         case .image: mimeType.contains("png") ? "png" : mimeType.contains("webp") ? "webp" : mimeType.contains("gif") ? "gif" : "jpg"
         case .unsupported: PageList.fileExtension(url.lastPathComponent)
         }

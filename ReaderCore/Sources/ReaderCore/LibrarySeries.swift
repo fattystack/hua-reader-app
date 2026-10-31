@@ -78,26 +78,30 @@ public struct LibraryFilters: Equatable, Sendable {
     public var started: TriFilter
     public var statuses: Set<SeriesStatus>
     public var sources: Set<LibrarySourceKind>
+    /// Manga, novels, or (empty) both. Only offered while the novels switch is on; a stored choice still applies.
+    public var types: Set<ContentType>
 
     public init(
         unread: TriFilter = .any,
         downloaded: TriFilter = .any,
         started: TriFilter = .any,
         statuses: Set<SeriesStatus> = [],
-        sources: Set<LibrarySourceKind> = []
+        sources: Set<LibrarySourceKind> = [],
+        types: Set<ContentType> = []
     ) {
         self.unread = unread
         self.downloaded = downloaded
         self.started = started
         self.statuses = statuses
         self.sources = sources
+        self.types = types
     }
 
     public static let empty = LibraryFilters()
 
     /// How many filters the summary row and the toolbar dot count. Category tabs are separate.
     public var activeCount: Int {
-        statuses.count + sources.count
+        statuses.count + sources.count + types.count
             + (unread == .any ? 0 : 1)
             + (downloaded == .any ? 0 : 1)
             + (started == .any ? 0 : 1)
@@ -127,6 +131,9 @@ public struct LibraryFilters: Equatable, Sendable {
         for source in LibrarySourceKind.allCases where sources.contains(source) {
             parts.append(source.label)
         }
+        for type in ContentType.allCases where types.contains(type) {
+            parts.append(type.label)
+        }
         return parts
     }
 
@@ -141,7 +148,7 @@ public struct LibraryFilters: Equatable, Sendable {
 
 extension LibraryFilters: Codable {
     private enum CodingKeys: String, CodingKey {
-        case unread, downloaded, started, statuses, sources
+        case unread, downloaded, started, statuses, sources, types
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,6 +158,7 @@ extension LibraryFilters: Codable {
         started = try container.decodeIfPresent(TriFilter.self, forKey: .started) ?? .any
         statuses = try container.decodeIfPresent(Set<SeriesStatus>.self, forKey: .statuses) ?? []
         sources = try container.decodeIfPresent(Set<LibrarySourceKind>.self, forKey: .sources) ?? []
+        types = try container.decodeIfPresent(Set<ContentType>.self, forKey: .types) ?? []
     }
 }
 
@@ -280,6 +288,7 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
     public var onHold: Bool
     public var chapterIDs: [String]
     public var coverChapterID: String?
+    public var contentType: ContentType
 
     public var id: String { origin.id }
 
@@ -298,8 +307,10 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
         finishedChapters: Int = 0,
         onHold: Bool = false,
         chapterIDs: [String] = [],
-        coverChapterID: String? = nil
+        coverChapterID: String? = nil,
+        contentType: ContentType = .manga
     ) {
+        self.contentType = contentType
         self.origin = origin
         self.title = title
         self.alternativeTitles = alternativeTitles
@@ -360,11 +371,13 @@ public struct LibraryChapterInput: Equatable, Sendable, Identifiable {
     public var categoryID: String?
     public var finished: Bool
     public var onHold: Bool
+    public var contentType: ContentType
 
     public init(
         id: String, title: String, seriesName: String?, addedAt: Date, lastReadAt: Date?,
-        categoryID: String?, finished: Bool, onHold: Bool
+        categoryID: String?, finished: Bool, onHold: Bool, contentType: ContentType = .manga
     ) {
+        self.contentType = contentType
         self.id = id
         self.title = title
         self.seriesName = seriesName
@@ -388,11 +401,14 @@ public struct LibrarySavedInput: Equatable, Sendable, Identifiable {
     public var lastChapter: Int
     public var chapterCount: Int
     public var onHold: Bool
+    public var contentType: ContentType
 
     public init(
         id: String, title: String, alternativeTitles: [String] = [], addedAt: Date, lastReadAt: Date?,
-        categoryID: String?, source: LibrarySourceKind, lastChapter: Int, chapterCount: Int, onHold: Bool
+        categoryID: String?, source: LibrarySourceKind, lastChapter: Int, chapterCount: Int, onHold: Bool,
+        contentType: ContentType = .manga
     ) {
+        self.contentType = contentType
         self.id = id
         self.title = title
         self.alternativeTitles = alternativeTitles
@@ -552,6 +568,7 @@ public enum LibraryCatalog {
             guard filters.started.allows(series.started) else { return false }
             if !filters.statuses.isEmpty, !filters.statuses.contains(series.status) { return false }
             if !filters.sources.isEmpty, !filters.sources.contains(series.source) { return false }
+            if !filters.types.isEmpty, !filters.types.contains(series.contentType) { return false }
             if term.isEmpty { return true }
             return TitlePreferences.matches(term, title: series.title, alternativeTitles: series.alternativeTitles)
         }
@@ -639,7 +656,8 @@ public enum LibraryCatalog {
             finishedChapters: total == 0 ? 0 : read,
             onHold: item.onHold || ordered.contains(where: \.onHold),
             chapterIDs: ordered.map(\.id),
-            coverChapterID: coverID(ordered)
+            coverChapterID: coverID(ordered),
+            contentType: item.contentType
         )
     }
 
@@ -660,7 +678,8 @@ public enum LibraryCatalog {
             finishedChapters: counts.finished,
             onHold: ordered.contains(where: \.onHold),
             chapterIDs: ordered.map(\.id),
-            coverChapterID: coverID(ordered)
+            coverChapterID: coverID(ordered),
+            contentType: contentType(of: ordered)
         )
     }
 
@@ -680,8 +699,14 @@ public enum LibraryCatalog {
             finishedChapters: counts.finished,
             onHold: chapter.onHold,
             chapterIDs: [chapter.id],
-            coverChapterID: chapter.id
+            coverChapterID: chapter.id,
+            contentType: chapter.contentType
         )
+    }
+
+    /// A series of novels is a novel; one that mixes files (or has none) counts as manga.
+    private static func contentType(of chapters: [LibraryChapterInput]) -> ContentType {
+        !chapters.isEmpty && chapters.allSatisfy { $0.contentType == .novel } ? .novel : .manga
     }
 
     private static func orderedChapters(_ chapters: [LibraryChapterInput]) -> [LibraryChapterInput] {

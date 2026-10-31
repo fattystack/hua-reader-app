@@ -16,12 +16,18 @@ public struct BackupComic: Codable, Equatable, Sendable {
     public var bookmarks: [Int]?
     /// "onHold" when the series this file belongs to was marked On Hold. Optional so older backups still decode.
     public var seriesStatusRaw: String?
+    /// "novel" for an EPUB; nil or empty for manga. Optional so older backups still decode.
+    public var contentTypeRaw: String?
+    /// How far into its last chapter a novel is, 0...1. Nil for manga and older backups.
+    public var lastProgression: Double?
 
     public init(
         id: String, title: String, pageCount: Int, coverFileName: String, sourceRaw: String,
         addedAt: Date, lastReadAt: Date?, lastPage: Int, modeRaw: String, categoryID: String?,
-        bookmarks: [Int]? = nil, seriesStatusRaw: String? = nil
+        bookmarks: [Int]? = nil, seriesStatusRaw: String? = nil, contentTypeRaw: String? = nil, lastProgression: Double? = nil
     ) {
+        self.contentTypeRaw = contentTypeRaw
+        self.lastProgression = lastProgression
         self.seriesStatusRaw = seriesStatusRaw
         self.bookmarks = bookmarks
         self.id = id
@@ -121,7 +127,7 @@ public struct Backup: Codable, Equatable, Sendable {
         guard comics.count <= Self.maxComics, (savedSeries ?? []).count <= Self.maxComics, categories.count <= Self.maxCategories else { throw BackupError.invalid }
         let text = [settings.appearance, settings.defaultReadingMode].compactMap { $0 }
             + categories.flatMap { [$0.id, $0.name] }
-            + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? "", $0.seriesStatusRaw ?? ""] }
+            + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? "", $0.seriesStatusRaw ?? "", $0.contentTypeRaw ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
         guard (externalRepos ?? []).count <= Self.maxCategories,
               (externalRepos ?? []).allSatisfy({ [$0.url, $0.name, $0.website, $0.fingerprint].allSatisfy { $0.count <= Self.maxTextLength } })
@@ -137,7 +143,8 @@ public struct Backup: Codable, Equatable, Sendable {
         for i in comics.indices {
             guard let id = Self.canonicalID(comics[i].id), Self.isSafeFileName(comics[i].coverFileName),
                   comics[i].pageCount >= 0, comics[i].lastPage >= 0,
-                  (comics[i].bookmarks ?? []).allSatisfy({ $0 >= 0 }) else { throw BackupError.invalid }
+                  (comics[i].bookmarks ?? []).allSatisfy({ $0 >= 0 }),
+                  (comics[i].lastProgression ?? 0).isFinite else { throw BackupError.invalid }
             comics[i].id = id
             comics[i].categoryID = comics[i].categoryID.map { Self.canonicalID($0) ?? $0 }
         }

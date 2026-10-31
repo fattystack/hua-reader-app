@@ -257,7 +257,7 @@ private struct KomgaBooksView: View {
                     progress: book.seriesReadState == .inProgress ? book.statusText : nil,
                     isNew: book.seriesReadState == .unread && newKeys.contains("\(route.server.source.id.uuidString)/komga/\(book.id)"),
                     download: downloadState(book, library: library),
-                    open: { reading = book },
+                    open: { open(book) },
                     markRead: book.seriesReadState == .read ? nil : { markRead([book.id]) },
                     markPreviousRead: previous.isEmpty ? nil : { markRead(previous) }
                 )
@@ -268,7 +268,7 @@ private struct KomgaBooksView: View {
                 ? SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 } : nil,
             resume: resumeBook.map { book in
                 let label = SeriesContinueLabel.text(verb: resumeTarget?.verb ?? .resume, chapterTitle: book.title)
-                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { reading = book }
+                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { open(book) }
             },
             library: SeriesLibraryControl(
                 inLibrary: saved?.inLibrary == true,
@@ -298,7 +298,8 @@ private struct KomgaBooksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser($browser) {}
         .modifier(ReaderCover(comicID: $openComic))
-        .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title) }
+        // shortcut: Komga series carry no content type yet, so the sheet always searches manga.
+        .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title, novel: false) }
         .task(id: reload) { await load() }
         .task { await loadSimilar() }
         .komgaAlert($errorMessage)
@@ -331,6 +332,21 @@ private struct KomgaBooksView: View {
             .id(book.id)
             .readerZoom(in: zoom)
         }
+    }
+
+    /// An EPUB has no pages to stream: a downloaded copy opens in the novel reader, otherwise it is fetched first.
+    /// With novels off, it goes to the page reader as before.
+    private func open(_ book: KomgaBook) {
+        if book.isEPUB, Labs.novelsEnabled() {
+            if let local = seriesComics[DownloadItem.stem(of: book.title)] {
+                openComic = local.id
+            } else {
+                downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
+                              importer: importer, context: modelContext)
+            }
+            return
+        }
+        reading = book
     }
 
     /// Streaming leaves a History entry on the series record, created as not-in-library when needed.

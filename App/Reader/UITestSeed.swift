@@ -34,7 +34,9 @@ enum UITestSeed {
         }
         let history = arguments.contains("-UITestSeedHistory")
         let large = arguments.contains("-UITestSeedLarge")
-        let seed = history || arguments.contains("-UITestSeedLibrary")
+        // `-UITestSeedNovel`: the three comics plus a generated EPUB, with Labs > Light novels switched on.
+        let novel = arguments.contains("-UITestSeedNovel")
+        let seed = history || novel || arguments.contains("-UITestSeedLibrary")
         let onboarding = arguments.contains("-UITestShowOnboarding")
         guard seed || large || onboarding || arguments.contains("-UITestReset") else { return }
         // Only the onboarding run shows the intro; every other UI test skips it.
@@ -48,9 +50,10 @@ enum UITestSeed {
         try? FileManager.default.removeItem(at: LibraryFiles.root())
         // Streamed chapters cache their pages; a run must start without the last run's.
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("external"))
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, BrowseSourceMemory.openedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, BrowseSourceMemory.openedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey, Labs.novelsKey, NovelReaderSettings.key] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        if novel { UserDefaults.standard.set(true, forKey: Labs.novelsKey) }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(RemoteReaderView.modeDefaultsKey("")) || key.hasPrefix(ReaderSessionSettings.keyPrefix) {
             UserDefaults.standard.removeObject(forKey: key)
         }
@@ -78,8 +81,32 @@ enum UITestSeed {
                 }
             }
         }
+        if novel, let record = writeNovel(addedAt: Date.now.addingTimeInterval(-10)) { context.insert(record) }
         if large { seedLarge(into: context) }
         try? context.save()
+    }
+
+    /// A three-chapter EPUB in the library, imported the way the importer lays a novel out.
+    private static func writeNovel(addedAt: Date) -> ComicRecord? {
+        let id = UUID()
+        let directory = LibraryFiles.directory(id: id)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = LibraryFiles.novelURL(id: id)
+            try EPUBWriter.writeSample(to: file, title: "Sample Novel", author: "Reader")
+            let book = try EPUBArchive(url: file).book()
+            let manifest = NovelManifest(title: book.package.title, author: book.package.author, language: book.package.language, chapters: book.chapters)
+            try manifest.encode().write(to: directory.appendingPathComponent(NovelManifest.fileName), options: .atomic)
+            guard let cover = NovelCover.write(title: "Sample Novel", author: "Reader", to: directory) else { return nil }
+            let record = ComicRecord(
+                id: id, title: "Sample Novel", pageCount: book.chapters.count, coverFileName: cover, sourceRaw: "epub",
+                addedAt: addedAt, modeRaw: ReadingMode.ltr.rawValue
+            )
+            record.contentTypeRaw = ContentType.novel.stored
+            return record
+        } catch {
+            return nil
+        }
     }
 
     /// `-UITestImportFixtures`: a generated 3-page PDF and a corrupt CBZ, for the import and error paths.

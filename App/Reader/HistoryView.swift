@@ -135,7 +135,8 @@ private extension SavedSeries {
 
 private extension ComicRecord {
     var pageSummary: String {
-        progress == .finished ? "Finished" : "Page \(lastPage + 1) of \(pageCount)"
+        if progress == .finished { return "Finished" }
+        return isNovel ? "Chapter \(lastPage + 1) of \(pageCount)" : "Page \(lastPage + 1) of \(pageCount)"
     }
 }
 

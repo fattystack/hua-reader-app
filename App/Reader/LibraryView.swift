@@ -129,8 +129,10 @@ struct LibraryView: View {
                 addedAt: comic.addedAt,
                 lastReadAt: comic.lastReadAt,
                 categoryID: comic.category?.id.uuidString,
-                finished: comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
-                onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold
+                // Manga keeps the exact last-page rule; the percentage rounds up and would finish a long file one page early.
+                finished: comic.isNovel ? comic.progress == .finished : comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
+                onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold,
+                contentType: comic.contentType
             )
         }
         let savedInputs = savedSeries.map { series in
@@ -144,7 +146,8 @@ struct LibraryView: View {
                 source: sourceKind(series),
                 lastChapter: series.lastChapter,
                 chapterCount: series.chapterCount,
-                onHold: series.statusRaw == SeriesStatus.storedOnHold
+                onHold: series.statusRaw == SeriesStatus.storedOnHold,
+                contentType: series.contentType
             )
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
@@ -772,7 +775,7 @@ struct ReaderCover: ViewModifier {
             )
         ) {
             if let comicID, let comic = comics.first(where: { $0.id == comicID }) {
-                ReaderView(comic: comic)
+                LibraryReaderView(comic: comic)
             } else {
                 ContentUnavailableView("Comic not found", systemImage: "book.closed")
             }

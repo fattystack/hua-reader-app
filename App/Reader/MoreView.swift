@@ -11,9 +11,10 @@ struct MoreView: View {
     @AppStorage(Privacy.incognitoKey) private var incognito = false
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
+    @AppStorage(Labs.novelsKey) private var novels = false
 
     private let library: [MoreDestination] = [.downloads, .categories, .statistics, .backup]
-    private let settings: [MoreDestination] = [.appearance, .reader, .tracking, .privacy, .advanced]
+    private let settings: [MoreDestination] = [.appearance, .reader, .tracking, .privacy, .advanced, .labs]
 
     var body: some View {
         NavigationStack {
@@ -70,6 +71,7 @@ struct MoreView: View {
         case .backup: CloudSync.isAvailable && iCloudSync ? "iCloud" : ""
         case .appearance: AppearancePreference(rawValue: appearanceRaw)?.title ?? AppearancePreference.system.title
         case .tracking: count(trackers.all.filter(\.isSignedIn).count)
+        case .labs: novels ? "Novels" : ""
         case .statistics, .reader, .privacy, .advanced: ""
         }
     }
@@ -93,6 +95,8 @@ struct MoreView: View {
 private enum MoreDestination: Hashable {
     case downloads, categories, statistics, backup
     case appearance, reader, tracking, privacy, advanced
+    /// Experimental features behind switches; see `LabsView`.
+    case labs
 
     var title: String {
         switch self {
@@ -105,6 +109,7 @@ private enum MoreDestination: Hashable {
         case .tracking: "Tracking"
         case .privacy: "Privacy & security"
         case .advanced: "Advanced"
+        case .labs: "Labs"
         }
     }
 
@@ -119,6 +124,7 @@ private enum MoreDestination: Hashable {
         case .tracking: "link"
         case .privacy: "lock"
         case .advanced: "wrench"
+        case .labs: "flask"
         }
     }
 
@@ -133,6 +139,7 @@ private enum MoreDestination: Hashable {
         case .tracking: TrackingView()
         case .privacy: SecuritySettingsView()
         case .advanced: AdvancedSettingsView()
+        case .labs: LabsView()
         }
     }
 }

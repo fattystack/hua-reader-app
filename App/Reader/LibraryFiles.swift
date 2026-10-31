@@ -16,6 +16,23 @@ enum LibraryFiles {
         return try ComicManifest.decode(try Data(contentsOf: url))
     }
 
+    /// A novel's EPUB, kept whole next to its `novel.json`.
+    static func novelURL(id: UUID, root: URL? = nil) -> URL {
+        directory(id: id, root: root).appendingPathComponent(NovelManifest.bookFileName, isDirectory: false)
+    }
+
+    static func readNovelManifest(id: UUID) throws -> NovelManifest {
+        let url = directory(id: id).appendingPathComponent(NovelManifest.fileName)
+        return try NovelManifest.decode(try Data(contentsOf: url))
+    }
+
+    /// True when the item's files are on this device: a comic's page manifest or a novel's manifest.
+    static func hasFiles(id: UUID) -> Bool {
+        let folder = directory(id: id)
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+            || FileManager.default.fileExists(atPath: folder.appendingPathComponent(NovelManifest.fileName).path)
+    }
+
     /// Only a single path component we generated ourselves. Archive entry names never reach the disk.
     static func pageURL(id: UUID, file: String) -> URL? {
         guard isSafeFileName(file) else { return nil }

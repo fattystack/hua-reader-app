@@ -4,6 +4,8 @@ public enum ImportFileKind: Equatable, Sendable {
     case archive
     case image
     case pdf
+    /// An EPUB novel. Only reported when the caller allows it (the Labs switch); otherwise EPUB is unsupported.
+    case epub
     case unsupported(String)
 }
 
@@ -12,6 +14,7 @@ public enum PageList {
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "heic", "heif",
     ]
     public static let archiveExtensions: Set<String> = ["cbz", "zip"]
+    public static let epubExtension = "epub"
 
     /// File name only, ignoring any directory components the picker included.
     public static func fileName(_ path: String) -> String {
@@ -42,12 +45,14 @@ public enum PageList {
         return imageExtensions.contains(fileExtension(base))
     }
 
-    public static func kind(forFileName name: String) -> ImportFileKind {
+    /// `epub` says whether EPUB novels may be imported (More > Labs). Off, an EPUB is unsupported like any other file.
+    public static func kind(forFileName name: String, epub: Bool = false) -> ImportFileKind {
         let base = fileName(name)
         let ext = fileExtension(base)
         if archiveExtensions.contains(ext) { return .archive }
         if imageExtensions.contains(ext) { return .image }
         if ext == "pdf" { return .pdf }
+        if ext == epubExtension, epub { return .epub }
         let message: String
         switch ext {
         case "cbr", "rar":

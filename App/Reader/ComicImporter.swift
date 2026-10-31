@@ -14,10 +14,13 @@ struct StagedFile: Sendable {
 struct BuiltComic: Sendable {
     var id: UUID
     var title: String
+    /// Pages of a comic, or chapters of a novel.
     var pageCount: Int
     var coverFileName: String
     var sourceRaw: String
     var modeRaw: String
+    /// `ContentType.stored`: "" for manga, "novel" for an EPUB.
+    var contentTypeRaw = ""
 }
 
 struct ImportEvent: Sendable {
@@ -90,23 +93,25 @@ enum ComicImporter {
         return staged
     }
 
+    /// `novels` allows EPUB files (More > Labs); otherwise they are refused like any other unsupported type.
     nonisolated static func build(
         staged: [StagedFile],
         libraryRoot: URL,
         fallbackDate: String,
         pdfLongSide: CGFloat,
+        novels: Bool = false,
         progress: @escaping @Sendable (ImportEvent) -> Void
     ) -> ImportBatch {
         var comics: [BuiltComic] = []
         var errors = staged.compactMap(\.rejection)
         let ready = staged.filter { $0.rejection == nil }
-        // Archives, PDFs and folders are one comic each. Loose images together are one comic.
+        // Archives, PDFs, EPUBs and folders are one comic each. Loose images together are one comic.
         var singles: [StagedFile] = []
         var images: [StagedFile] = []
         for file in ready {
             if file.isFolder { singles.append(file); continue }
-            switch PageList.kind(forFileName: file.originalName) {
-            case .archive, .pdf: singles.append(file)
+            switch PageList.kind(forFileName: file.originalName, epub: novels) {
+            case .archive, .pdf, .epub: singles.append(file)
             case .image: images.append(file)
             case .unsupported(let message): errors.append(message)
             }
@@ -123,10 +128,13 @@ enum ComicImporter {
             }
             do {
                 let comic: BuiltComic
+                let kind = PageList.kind(forFileName: file.originalName, epub: novels)
                 if file.isFolder {
                     comic = try importFolder(file, title: title, libraryRoot: libraryRoot, progress: report)
-                } else if PageList.kind(forFileName: file.originalName) == .pdf {
+                } else if kind == .pdf {
                     comic = try importPDF(file, title: title, longSide: pdfLongSide, libraryRoot: libraryRoot, progress: report)
+                } else if kind == .epub {
+                    comic = try importEPUB(file, title: title, libraryRoot: libraryRoot, progress: report)
                 } else {
                     comic = try importArchive(file, title: title, libraryRoot: libraryRoot, progress: report)
                 }
@@ -279,6 +287,58 @@ enum ComicImporter {
         }
     }
 
+    /// A novel is kept as its EPUB plus `novel.json`; the reader serves chapters out of the archive. The cover is
+    /// the book's own cover image, or a plain generated one when the book has none.
+    private nonisolated static func importEPUB(
+        _ file: StagedFile,
+        title: String,
+        libraryRoot: URL,
+        progress: (Int, Int) -> Void
+    ) throws -> BuiltComic {
+        let id = UUID()
+        let directory = stagingDirectory(near: file.url, id: id)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let (book, coverData) = try readBook(file.url)
+            progress(1, 3)
+            let manifest = NovelManifest(
+                title: book.package.title.isEmpty ? title : book.package.title, author: book.package.author,
+                language: book.package.language, chapters: book.chapters
+            )
+            try manifest.encode().write(to: directory.appendingPathComponent(NovelManifest.fileName), options: .atomic)
+            try FileManager.default.moveItem(at: file.url, to: directory.appendingPathComponent(NovelManifest.bookFileName))
+            progress(2, 3)
+            var cover: String?
+            if let coverData, let coverPath = book.package.coverPath {
+                let ext = PageList.fileExtension(coverPath)
+                let source = directory.appendingPathComponent("cover-source." + (PageList.imageExtensions.contains(ext) ? ext : "img"))
+                try coverData.write(to: source)
+                cover = PageDecoder.writeCover(from: source, to: directory)
+                try? FileManager.default.removeItem(at: source)
+            }
+            if cover == nil { cover = NovelCover.write(title: manifest.title, author: manifest.author, to: directory) }
+            guard let cover else { throw ImportFailure.corruptImage("cover") }
+            try FileManager.default.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: directory, to: LibraryFiles.directory(id: id, root: libraryRoot))
+            progress(3, 3)
+            return BuiltComic(
+                id: id, title: title, pageCount: book.chapters.count, coverFileName: cover, sourceRaw: "epub",
+                modeRaw: ReadingMode.ltr.rawValue, contentTypeRaw: ContentType.novel.stored
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    /// Reads the package and the cover image before the file moves; the archive closes when this returns.
+    private nonisolated static func readBook(_ url: URL) throws -> (EPUBBook, Data?) {
+        let archive = try EPUBArchive(url: url)
+        let book = try archive.book()
+        let cover = book.package.coverPath.flatMap { try? archive.data(at: $0) }
+        return (book, cover)
+    }
+
     private nonisolated static func importImages(
         _ files: [StagedFile],
         title: String,
@@ -371,7 +431,7 @@ enum ComicImporter {
         let ext = PageList.fileExtension(name)
         let allowed = PageList.imageExtensions
             .union(PageList.archiveExtensions)
-            .union(["pdf", "cbr", "rar", "cb7", "7z"])
+            .union(["pdf", "cbr", "rar", "cb7", "7z", PageList.epubExtension])
         guard allowed.contains(ext) else { return "" }
         return ext
     }

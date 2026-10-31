@@ -17,6 +17,12 @@ struct OPDSBook: Hashable {
     var feed: URL?
 }
 
+private extension OPDSEntry {
+    /// An EPUB has no pages to stream: with novels on it is downloaded and read in the novel reader, like a Komga EPUB.
+    /// `downloadAcquisition` only falls back to EPUB when the flag is on and nothing else is downloadable.
+    var opensAsNovel: Bool { Labs.novelsEnabled() && downloadAcquisition?.kind == .epub }
+}
+
 struct OPDSFeedView: View {
     let location: OPDSLocation
     @State private var entries: [OPDSEntry] = []
@@ -289,7 +295,13 @@ private struct KavitaSeriesScreen: View {
                     read: state,
                     progress: state == .inProgress ? progressText(entry) : nil,
                     download: downloadState(entry),
-                    open: { opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url) },
+                    open: {
+                        if entry.opensAsNovel {
+                            openNovel(entry)
+                        } else {
+                            opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url)
+                        }
+                    },
                     markRead: canMarkRead && entry.stream != nil && state != .read ? { markRead([entry]) } : nil,
                     markPreviousRead: previous.isEmpty ? nil : { markRead(entries.filter { previous.contains($0.id) }) }
                 )
@@ -298,11 +310,13 @@ private struct KavitaSeriesScreen: View {
             showsChapters: true,
             sort: SeriesDetailCapabilities.kavita.sort ? SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 } : nil,
             resume: resumeEntry.flatMap { entry in
-                guard entry.stream != nil, location.source.kavita != nil, let target else { return nil }
+                guard let target, location.source.kavita != nil, entry.stream != nil || entry.opensAsNovel else { return nil }
                 let label = SeriesContinueLabel.text(verb: target.verb, chapterTitle: entry.title)
                 return SeriesResumeControl(
                     title: label, accessibilityLabel: "\(label) \(entry.title)", busy: opening
-                ) { Task { await read(entry) } }
+                ) {
+                    if entry.opensAsNovel { openNovel(entry) } else { Task { await read(entry) } }
+                }
             },
             library: libraryControl,
             tracking: nil,
@@ -388,7 +402,6 @@ private struct KavitaSeriesScreen: View {
     }
 
     private func downloadState(_ entry: OPDSEntry) -> SeriesChapterDownload {
-        let stem = DownloadItem.stem(of: entry.title)
         let offer = SeriesDownloadOffer.offer(
             sourceDownloads: SeriesDetailCapabilities.kavita.downloads, canFetch: entry.downloadAcquisition != nil, status: status(of: entry)
         )
@@ -400,7 +413,7 @@ private struct KavitaSeriesScreen: View {
         case .busy:
             return .busy
         case .done:
-            let comic = comics.first { $0.title == stem || $0.title == entry.title }
+            let comic = localCopy(of: entry)
             return .done(open: comic.map { comic -> () -> Void in { openComic = comic.id } })
         }
     }
@@ -456,6 +469,23 @@ private struct KavitaSeriesScreen: View {
             } catch {
                 if let reason = LoadFailure.reason(error) { errorMessage = reason }
             }
+        }
+    }
+
+    /// The library copy the queue imported for this chapter, matched by title like the row's open button.
+    private func localCopy(of entry: OPDSEntry) -> ComicRecord? {
+        let stem = DownloadItem.stem(of: entry.title)
+        return comics.first { $0.title == stem || $0.title == entry.title }
+    }
+
+    /// An EPUB has no pages to stream: a downloaded copy opens in the novel reader, otherwise it is fetched first.
+    // shortcut: the novel reader keeps its progress locally; Kavita-side progress for EPUBs is not read or written,
+    // so Start/Continue here follows the streamed chapters only.
+    private func openNovel(_ entry: OPDSEntry) {
+        if let local = localCopy(of: entry) {
+            openComic = local.id
+        } else {
+            downloads.add([entry], series: location.title, source: location.source, importer: importer, context: modelContext)
         }
     }
 
@@ -590,8 +620,20 @@ struct OPDSBookView: View {
     @State private var errorMessage: String?
     /// The summary and titles parsed out of the entry's description, once when the page appears.
     @State private var parsed: SeriesDescription?
+    @State private var openComic: UUID?
 
     private var acquisition: OPDSAcquisition? { book.entry.downloadAcquisition }
+
+    /// Kavita streams the pages of anything that is not an EPUB read as a novel.
+    private var streams: Bool { book.source.kavita != nil && book.entry.stream != nil && !book.entry.opensAsNovel }
+
+    /// The downloaded copy of an EPUB entry, which Read opens in the novel reader.
+    // shortcut: the novel reader keeps its progress locally; Kavita-side progress for EPUBs is not synced.
+    private var localNovel: ComicRecord? {
+        guard book.entry.opensAsNovel else { return nil }
+        let stem = DownloadItem.stem(of: book.entry.title)
+        return comics.first { $0.title == stem || $0.title == book.entry.title }
+    }
 
     private var queued: DownloadItem? { acquisition.flatMap { downloads.item($0.url) } }
 
@@ -656,7 +698,17 @@ struct OPDSBookView: View {
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 10) {
-                if let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
+                if let local = localNovel {
+                    Button {
+                        openComic = local.id
+                    } label: {
+                        HStack {
+                            Image(systemName: "book.fill")
+                            Text("Read")
+                        }
+                    }
+                    .buttonStyle(CapsuleButtonStyle())
+                } else if streams, let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
                     Button {
                         Task { await read(api, stream, ids) }
                     } label: {
@@ -677,7 +729,7 @@ struct OPDSBookView: View {
                             Text(label)
                         }
                     }
-                    .buttonStyle(CapsuleButtonStyle(filled: book.source.kavita == nil || book.entry.stream == nil))
+                    .buttonStyle(CapsuleButtonStyle(filled: !streams && localNovel == nil))
                     .disabled(added || queued?.state == .waiting || queued?.state == .downloading)
                 }
             }
@@ -685,6 +737,7 @@ struct OPDSBookView: View {
         }
         .navigationTitle(book.entry.title)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(
                 cache: item.session.api.cacheKey(chapter: item.ids.chapterId).map { "kavita/" + $0 }, count: item.stream.count, start: item.start, source: book.source,

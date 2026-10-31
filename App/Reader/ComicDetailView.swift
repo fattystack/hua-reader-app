@@ -29,6 +29,7 @@ struct ComicDetailView: View {
     /// "Page 3 of 8" while the file is part-way through.
     private var progress: String? {
         guard chapter.seriesReadState == .inProgress else { return nil }
+        if comic.isNovel { return "Chapter \(comic.lastPage + 1) of \(comic.pageCount)" }
         return SeriesDetailCopy.pageText(page: comic.lastPage + 1, of: comic.pageCount)
     }
 
@@ -36,7 +37,7 @@ struct ComicDetailView: View {
         SeriesDetailView(
             title: comic.title,
             author: nil,
-            meta: "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
+            meta: comic.isNovel ? SeriesDetailCopy.heading(count: comic.pageCount).lowercased() : "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
             about: SeriesAboutInfo(title: comic.title),
             chapters: [
                 SeriesChapterItem(
@@ -64,8 +65,8 @@ struct ComicDetailView: View {
         )
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
-        .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic).readerZoom(in: zoom) }
+        .sheet(isPresented: $tracking) { TrackingSheet(series: series, novel: comic.isNovel) }
+        .fullScreenCover(isPresented: $reading) { LibraryReaderView(comic: comic).readerZoom(in: zoom) }
     }
 
     /// The last page is the saved position, which is what finishing the file in the reader leaves behind.
