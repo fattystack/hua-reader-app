@@ -1,7 +1,7 @@
 import ReaderCore
 import SwiftUI
 
-/// Sheets use one ease-out, like the rest of the app. Reduce Motion keeps the system sheet, with no custom movement.
+/// Sheets use an ease-out, as the polish pass asks for. Reduce Motion keeps the system sheet, with no custom movement.
 enum ReaderMotion {
     static let sheetDuration = 0.4
 
