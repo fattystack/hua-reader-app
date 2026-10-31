@@ -5,6 +5,8 @@ public enum ReaderScale: String, CaseIterable, Sendable {
     case fitScreen
     /// The page fills the width and a page taller than the screen scrolls inside its slot.
     case fitWidth
+    /// One page pixel per screen pixel, never enlarged. A page wider than the screen fits the width instead.
+    case original
 
     public static let key = "readerScale"
 
@@ -12,6 +14,16 @@ public enum ReaderScale: String, CaseIterable, Sendable {
         switch self {
         case .fitScreen: "Fit screen"
         case .fitWidth: "Fit width"
+        case .original: "Original"
+        }
+    }
+
+    /// The reader sheet's segmented control: Screen | Width | Original.
+    public var shortLabel: String {
+        switch self {
+        case .fitScreen: "Screen"
+        case .fitWidth: "Width"
+        case .original: "Original"
         }
     }
 }
