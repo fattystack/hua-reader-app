@@ -34,6 +34,8 @@ struct ChromeIconButton: View {
     var disabled = false
     /// Sits in the top bar or the control pill.
     var bar = false
+    /// No disc or glass of its own: the caller draws the surface (the bottom bar's discs).
+    var bare = false
     let action: () -> Void
 
     var body: some View {
@@ -46,7 +48,7 @@ struct ChromeIconButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .modifier(CircleChrome(bar: bar))
+        .modifier(CircleChrome(bar: bar, bare: bare))
         .disabled(disabled)
         .accessibilityLabel(label)
     }
@@ -54,10 +56,13 @@ struct ChromeIconButton: View {
 
 private struct CircleChrome: ViewModifier {
     var bar: Bool
+    var bare = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if bar {
+        if bare {
+            content
+        } else if bar {
             content.background(Theme.readerButtonFill, in: Circle())
         } else {
             content.chromeGlass(Circle())
@@ -114,11 +119,12 @@ struct ReaderTopBar: View {
     }
 }
 
-/// v4 control pill: bookmark, the page slider with "14 / 22" between chapter arrows, and the settings button,
-/// one row. The 44pt buttons sit 8pt inside the 60pt pill, so they are concentric with its ends. Right-to-left
-/// flips the slider and the arrows so both follow the reading order: there the left arrow is the next chapter.
-/// No bookmark button when the reader has no bookmarks (streamed chapters). The arrows are hidden when the
-/// chapter has no neighbor on either side, and a missing neighbor greys out its arrow.
+/// v5 control bar, three floating pieces with 12pt of page between them: the bookmark disc, the pill with the page
+/// slider and "14 / 22" between the chapter arrows, and the settings disc. The 44pt buttons sit 8pt inside their
+/// 60pt discs, so the bar keeps v4's outer edges. Right-to-left flips the slider and the arrows so both follow the
+/// reading order: there the left arrow is the next chapter. No bookmark disc when the reader has no bookmarks
+/// (streamed chapters). The arrows are hidden when the chapter has no neighbor on either side, and a missing
+/// neighbor greys out its arrow.
 struct ReaderBottomBar: View {
     let page: Int
     let count: Int
@@ -133,32 +139,23 @@ struct ReaderBottomBar: View {
     private var showsChapterArrows: Bool { previousChapter != nil || nextChapter != nil }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 12) {
             if let toggleBookmark {
                 ChromeIconButton(
                     symbol: bookmarked ? "bookmark.fill" : "bookmark",
                     label: bookmarked ? "Remove bookmark" : "Bookmark page",
                     tint: bookmarked ? Theme.accent : .white,
-                    bar: true,
+                    bare: true,
                     action: toggleBookmark
                 )
+                .padding(8)
+                .readerBarSurface(Circle())
             }
-            HStack(spacing: showsChapterArrows ? 8 : 14) {
+            HStack(spacing: showsChapterArrows ? 6 : 14) {
                 if showsChapterArrows {
                     rtl ? chapterArrow(next: true) : chapterArrow(next: false)
                 }
-                Slider(
-                    value: Binding(
-                        get: { Double(page) },
-                        set: { goTo(Int($0.rounded())) }
-                    ),
-                    in: 0...Double(max(count - 1, 1)),
-                    step: 1
-                ) { Text("Page") }
-                .tint(Theme.accent)
-                .disabled(count <= 1)
-                .accessibilityValue("Page \(page + 1) of \(max(count, 1))")
-                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+                PageSlider(page: page, count: count, rtl: rtl, goTo: goTo)
                 Text("\(page + 1) / \(max(count, 1))")
                     .font(.system(size: 13, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.readerSubtitle)
@@ -168,15 +165,13 @@ struct ReaderBottomBar: View {
                     rtl ? chapterArrow(next: false) : chapterArrow(next: true)
                 }
             }
-            .padding(.horizontal, showsChapterArrows ? 4 : 14)
-            ChromeIconButton(symbol: "slider.horizontal.3", label: "Reader settings", bar: true, action: onSettings)
+            .padding(.horizontal, showsChapterArrows ? 6 : 18)
+            .frame(height: 60)
+            .readerBarSurface(Capsule())
+            ChromeIconButton(symbol: "slider.horizontal.3", label: "Reader settings", tint: .white, bare: true, action: onSettings)
+                .padding(8)
+                .readerBarSurface(Circle())
         }
-        .padding(8)
-        .frame(height: 60)
-        .background(Theme.readerPillFill, in: Capsule())
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(Theme.readerBarBorder, lineWidth: 1) }
-        .shadow(color: Theme.readerBarShadow, radius: 15, y: 10)
     }
 
     /// A bare chevron with a 44pt-tall hit area. Its direction follows where it sits, not which chapter it opens,
@@ -197,6 +192,80 @@ struct ReaderBottomBar: View {
         .disabled(action == nil)
         .opacity(action == nil ? 0.3 : 1)
         .accessibilityLabel(next ? "Next chapter" : "Previous chapter")
+    }
+}
+
+extension View {
+    /// The dark frosted fill, hairline border and drop shadow of each piece of the reader's bottom bar.
+    func readerBarSurface<S: InsettableShape>(_ shape: S) -> some View {
+        background(Theme.readerPillFill, in: shape)
+            .background(.ultraThinMaterial, in: shape)
+            .overlay { shape.strokeBorder(Theme.readerBarBorder, lineWidth: 1) }
+            .shadow(color: Theme.readerBarShadow, radius: 15, y: 10)
+    }
+}
+
+/// The page slider, drawn here so its thumb can be smaller than the system slider's: a 30x18 white capsule on a
+/// 4pt track, accent up to the thumb. The whole 44pt-tall row takes the drag, so the small thumb keeps a full-size
+/// hit area. Right-to-left puts page 1 at the right end. VoiceOver and UI tests see a system slider named "Page".
+struct PageSlider: View {
+    let page: Int
+    let count: Int
+    let rtl: Bool
+    let goTo: (Int) -> Void
+
+    private static let thumb = CGSize(width: 30, height: 18)
+    private var last: Int { max(count - 1, 1) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let travel = max(width - Self.thumb.width, 1)
+            let fraction = CGFloat(min(max(page, 0), last)) / CGFloat(last)
+            let thumbX = (rtl ? 1 - fraction : fraction) * travel
+            let center = thumbX + Self.thumb.width / 2
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(height: 4)
+                Capsule()
+                    .fill(Theme.accent)
+                    .frame(width: rtl ? width - center : center, height: 4)
+                    .offset(x: rtl ? center : 0)
+                Capsule()
+                    .fill(.white)
+                    .frame(width: Self.thumb.width, height: Self.thumb.height)
+                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                    .offset(x: thumbX)
+            }
+            .frame(width: width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0).onChanged { drag in
+                    guard count > 1 else { return }
+                    var f = min(max((drag.location.x - Self.thumb.width / 2) / travel, 0), 1)
+                    if rtl { f = 1 - f }
+                    let target = Int((f * CGFloat(last)).rounded())
+                    if target != page { goTo(target) }
+                }
+            )
+            // The offsets and drag math are absolute, so a right-to-left system language must not mirror them again.
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .frame(height: 44)
+        .opacity(count <= 1 ? 0.5 : 1)
+        .accessibilityRepresentation {
+            Slider(
+                value: Binding(
+                    get: { Double(page) },
+                    set: { goTo(Int($0.rounded())) }
+                ),
+                in: 0...Double(last),
+                step: 1
+            ) { Text("Page") }
+            .disabled(count <= 1)
+            .accessibilityValue("Page \(page + 1) of \(max(count, 1))")
+        }
     }
 }
 

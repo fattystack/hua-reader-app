@@ -30,12 +30,12 @@ final class ReaderChromeTests: ReaderUITestCase {
         for label in ["Left to right", "Right to left", "Vertical", "Webtoon", "Previous chapter", "Next chapter"] {
             XCTAssertFalse(app.buttons[label].exists, label)
         }
-        // One row: bookmark, the slider, settings. The buttons sit inside the pill.
+        // One row of three pieces: the bookmark disc, the slider pill, the settings disc.
         let bar = app.buttons["Bookmark page"].frame.union(app.buttons["Reader settings"].frame)
         XCTAssertTrue(bar.contains(app.sliders["Page"].frame), "the slider sits between the two buttons")
         XCTAssertEqual(app.buttons["Bookmark page"].frame.midY, app.buttons["Reader settings"].frame.midY, accuracy: 1)
         XCTAssertEqual(app.buttons["Bookmark page"].frame.height, 44, accuracy: 1)
-        // The pill is 20pt in from each side and the buttons 8pt inside it.
+        // The bar is 20pt in from each side and the buttons 8pt inside their discs.
         XCTAssertEqual(app.buttons["Bookmark page"].frame.minX, 28, accuracy: 1)
         XCTAssertEqual(app.buttons["Reader settings"].frame.maxX, app.windows.firstMatch.frame.width - 28, accuracy: 1)
     }
