@@ -52,10 +52,10 @@ final class NovelPageController {
     }
 }
 
-/// One chapter of an EPUB in a web view. Resources are served straight out of the archive under a private scheme,
-/// so nothing from the book touches the file system and the book's own relative links keep working.
+/// One chapter of a novel in a web view. Resources come from `content` (an EPUB's archive, or a plugin's chapter)
+/// under a private scheme, so nothing from the book touches the file system and the book's relative links keep working.
 struct NovelWebView: UIViewRepresentable {
-    let archive: EPUBArchive
+    let content: any NovelContent
     let chapterPath: String
     /// A new value loads `chapterPath` again, even when it is the same document.
     let loadToken: Int
@@ -75,7 +75,7 @@ struct NovelWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(EPUBSchemeHandler(archive: archive), forURLScheme: Self.scheme)
+        configuration.setURLSchemeHandler(NovelSchemeHandler(content: content), forURLScheme: Self.scheme)
         configuration.userContentController.addUserScript(
             WKUserScript(source: NovelPageScript.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
@@ -173,19 +173,17 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Serves `reader-epub://book/<entry path>` out of the open archive. Reads happen off the main thread; replies go
-/// back on the main thread, where WebKit started the task. Tasks are kept by identity so a stopped one is dropped.
-/// Every reply carries a content security policy that lets a document use only the book's own files (plus inline
-/// styles and data URLs), so nothing in a book can reach the network.
-private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
-    static let contentSecurityPolicy = "default-src \(NovelWebView.scheme): data: blob: 'unsafe-inline'; script-src 'none'; connect-src 'none'; form-action 'none'"
-
-    private let archive: EPUBArchive
+/// Serves `reader-epub://book/<path>` from the novel's content. Reads happen off the main thread; replies go back on
+/// the main thread, where WebKit started the task. Tasks are kept by identity so a stopped one is dropped.
+/// Every reply carries the content's security policy: an EPUB may use only its own files, and a plugin chapter may
+/// also show images from the web. Neither may run scripts or make requests of its own.
+private final class NovelSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
+    private let content: any NovelContent
     private let lock = NSLock()
     private var pending: [ObjectIdentifier: any WKURLSchemeTask] = [:]
 
-    init(archive: EPUBArchive) {
-        self.archive = archive
+    init(content: any NovelContent) {
+        self.content = content
     }
 
     /// The entry path in a scheme URL, percent-decoded, without the leading slash.
@@ -209,12 +207,11 @@ private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked 
         pending[id] = urlSchemeTask
         lock.unlock()
         let path = Self.entryPath(url)
-        let archive = self.archive
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let loaded: Result<Data, any Error> = Result { try archive.data(at: path) }
-            DispatchQueue.main.async { [self] in
-                MainActor.assumeIsolated { finish(id, url: url, path: path, loaded: loaded) }
-            }
+        let content = self.content
+        Task.detached(priority: .userInitiated) { [self] in
+            let loaded: Result<NovelResource, any Error>
+            do { loaded = .success(try await content.resource(at: path)) } catch { loaded = .failure(error) }
+            await MainActor.run { finish(id, url: url, loaded: loaded) }
         }
     }
 
@@ -224,30 +221,28 @@ private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked 
         lock.unlock()
     }
 
-    private func finish(_ id: ObjectIdentifier, url: URL, path: String, loaded: Result<Data, any Error>) {
+    @MainActor
+    private func finish(_ id: ObjectIdentifier, url: URL, loaded: Result<NovelResource, any Error>) {
         lock.lock()
         let task = pending.removeValue(forKey: id)
         lock.unlock()
         guard let task else { return }
-        MainActor.assumeIsolated {
-            switch loaded {
-            case .success(let data):
-                let mime = EPUB.mimeType(forPath: path)
-                let headers = [
-                    "Content-Type": EPUB.isText(mimeType: mime) ? "\(mime); charset=utf-8" : mime,
-                    "Content-Length": "\(data.count)",
-                    "Content-Security-Policy": Self.contentSecurityPolicy,
-                ]
-                guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
-                    task.didFailWithError(URLError(.badServerResponse))
-                    return
-                }
-                task.didReceive(response)
-                task.didReceive(data)
-                task.didFinish()
-            case .failure:
-                task.didFailWithError(URLError(.fileDoesNotExist))
+        switch loaded {
+        case .success(let resource):
+            let headers = [
+                "Content-Type": EPUB.isText(mimeType: resource.mimeType) ? "\(resource.mimeType); charset=utf-8" : resource.mimeType,
+                "Content-Length": "\(resource.data.count)",
+                "Content-Security-Policy": content.contentSecurityPolicy,
+            ]
+            guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
+                task.didFailWithError(URLError(.badServerResponse))
+                return
             }
+            task.didReceive(response)
+            task.didReceive(resource.data)
+            task.didFinish()
+        case .failure(let error):
+            task.didFailWithError(error)
         }
     }
 }

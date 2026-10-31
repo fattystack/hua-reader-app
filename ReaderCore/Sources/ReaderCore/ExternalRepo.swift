@@ -89,13 +89,16 @@ public struct BackupExternalRepo: Codable, Equatable, Sendable {
     public var website: String
     public var fingerprint: String
     public var addedAt: Date
+    /// "lnreader" for a novel plugin repository; nil (older backups) or "" for an extension repository.
+    public var kind: String?
 
-    public init(url: String, name: String, website: String, fingerprint: String, addedAt: Date) {
+    public init(url: String, name: String, website: String, fingerprint: String, addedAt: Date, kind: String? = nil) {
         self.url = url
         self.name = name
         self.website = website
         self.fingerprint = fingerprint
         self.addedAt = addedAt
+        self.kind = kind
     }
 }
 

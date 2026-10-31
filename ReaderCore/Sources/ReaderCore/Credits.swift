@@ -88,4 +88,29 @@ public enum Credits {
             copyright: "Runs external sources. Unmodified Apache-2.0 license, no copyright line."
         ),
     ]
+
+    /// JavaScript libraries bundled into the novel plugin runtime (App/NovelPluginRuntime), which runs only while
+    /// More > Labs > Light novels is on. Their dependencies' licenses are in Licenses/novel-runtime-LICENSES.txt too.
+    public static let scriptLibraries: [DependencyCredit] = [
+        DependencyCredit(
+            name: "cheerio", version: "1.0.0-rc.12", license: "MIT",
+            url: "https://github.com/cheeriojs/cheerio", copyright: "Copyright (c) 2022 The Cheerio contributors"
+        ),
+        DependencyCredit(
+            name: "htmlparser2", version: "9.1.0", license: "MIT",
+            url: "https://github.com/fb55/htmlparser2", copyright: "Copyright 2010, 2011, Chris Winberry"
+        ),
+        DependencyCredit(
+            name: "dayjs", version: "1.11.21", license: "MIT",
+            url: "https://github.com/iamkun/dayjs", copyright: "Copyright (c) 2018-present, iamkun"
+        ),
+        DependencyCredit(
+            name: "@noble/ciphers", version: "2.2.0", license: "MIT",
+            url: "https://github.com/paulmillr/noble-ciphers", copyright: "Copyright (c) 2022 Paul Miller"
+        ),
+        DependencyCredit(
+            name: "protobufjs", version: "7.5.4", license: "BSD-3-Clause",
+            url: "https://github.com/protobufjs/protobuf.js", copyright: "Copyright (c) 2016, Daniel Wirtz"
+        ),
+    ]
 }

@@ -1,0 +1,577 @@
+import ReaderCore
+import SwiftData
+import SwiftUI
+
+struct NovelPluginSourceRoute: Hashable {
+    let pluginID: String
+    let name: String
+    var icon: URL?
+}
+
+struct NovelPluginNovelRoute: Hashable {
+    let pluginID: String
+    let novel: NovelPluginNovel
+}
+
+// MARK: Library entries
+
+/// A novel from a plugin, kept as a SavedSeries: `externalPkg` is "lnreader:<plugin id>", `seriesID` the novel's path,
+/// `externalSeries` the novel as the plugin listed it. Position is the chapter (`lastChapter`, 1-based, and
+/// `lastChapterTitle`) plus `lastProgression` inside it.
+extension SavedSeries {
+    var novelPluginRoute: NovelPluginNovelRoute? {
+        guard let pluginID = NovelPlugins.pluginID(fromPackage: externalPkg) else { return nil }
+        let novel = externalSeries.flatMap { try? JSONDecoder().decode(NovelPluginNovel.self, from: $0) }
+            ?? NovelPluginNovel(name: title, path: seriesID, cover: thumbnailURL)
+        return NovelPluginNovelRoute(pluginID: pluginID, novel: novel)
+    }
+
+    static func findNovelPlugin(_ context: ModelContext, pluginID: String, path: String) -> SavedSeries? {
+        let package = NovelPlugins.package(pluginID)
+        let all = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.seriesID == path }))) ?? []
+        return all.first { $0.externalPkg == package }
+    }
+
+    /// The entry for this novel, created outside the Library when there is none yet.
+    static func novelPluginEntry(_ context: ModelContext, pluginID: String, novel: NovelPluginNovel) -> SavedSeries {
+        if let found = findNovelPlugin(context, pluginID: pluginID, path: novel.path) { return found }
+        let entry = SavedSeries(serverID: UUID(), seriesID: novel.path, title: novel.name, thumbnailURL: novel.cover)
+        entry.serverID = nil
+        entry.externalPkg = NovelPlugins.package(pluginID)
+        entry.contentType = .novel
+        entry.externalSeries = try? JSONEncoder().encode(novel)
+        context.insert(entry)
+        return entry
+    }
+
+    /// Notes where the reader is. Skipped in incognito, like every other reading record.
+    static func recordNovelPlugin(
+        _ context: ModelContext, pluginID: String, novel: NovelPluginNovel, chapters: [NovelPluginChapter], location: NovelLocation
+    ) {
+        guard Privacy.recordsProgress, chapters.indices.contains(location.chapter) else { return }
+        let entry = novelPluginEntry(context, pluginID: pluginID, novel: novel)
+        entry.lastChapter = location.chapter + 1
+        entry.chapterCount = chapters.count
+        entry.lastChapterTitle = chapters[location.chapter].name
+        entry.lastProgression = location.progression
+        entry.lastPage = 0
+        entry.lastReadAt = .now
+    }
+
+    /// Where reading resumes in `chapters`: the saved chapter, found by title first since lists shift as chapters are added.
+    func novelPluginLocation(in chapters: [NovelPluginChapter]) -> NovelLocation? {
+        guard lastReadAt != nil, !chapters.isEmpty else { return nil }
+        let index = lastChapterTitle.flatMap { title in chapters.firstIndex { $0.name == title } } ?? (lastChapter - 1)
+        guard chapters.indices.contains(index) else { return nil }
+        return NovelLocation(chapter: index, progression: lastProgression)
+    }
+}
+
+// MARK: Covers
+
+/// A cover from a plugin: a link fetched with the headers the plugin asks for (a Referer, usually), or a data URL.
+struct NovelPluginCover: View {
+    let pluginID: String
+    let url: String?
+    var fills = false
+    var radius: CGFloat = Theme.coverRadius
+    @State private var image: UIImage?
+    private static let cache = NSCache<NSString, UIImage>()
+    private static let maxBytes = 5 * 1024 * 1024
+
+    var body: some View {
+        let tile = Rectangle().fill(.quaternary)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+        Group {
+            if fills {
+                tile.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                tile.aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: url) {
+            image = nil
+            guard let url, !url.isEmpty else { return }
+            if let cached = Self.cache.object(forKey: url as NSString) { image = cached; return }
+            guard let loaded = await Self.load(url, pluginID: pluginID) else { return }
+            Self.cache.setObject(loaded, forKey: url as NSString)
+            image = loaded
+        }
+    }
+
+    private static func load(_ text: String, pluginID: String) async -> UIImage? {
+        if text.hasPrefix("data:image/"), let comma = text.firstIndex(of: ","),
+           let data = Data(base64Encoded: String(text[text.index(after: comma)...]), options: .ignoreUnknownCharacters) {
+            return UIImage(data: data)
+        }
+        guard let url = NovelPluginRepo.webURL(text) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        if let headers = try? await NovelPluginRuntime.shared.descriptor(pluginID).imageHeaders {
+            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maxBytes else { return nil }
+        return UIImage(data: data)
+    }
+}
+
+// MARK: Repository
+
+/// The plugins one novel repository lists, with Install, Update and Uninstall.
+struct NovelPluginRepoView: View {
+    let repo: ExternalRepoRecord
+    @Environment(\.modelContext) private var context
+    @Query private var installed: [InstalledNovelPluginRecord]
+    @State private var items: [NovelPluginItem]?
+    @State private var error: String?
+    @State private var language: String?
+    @State private var query = ""
+    @State private var working: Set<String> = []
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            if let items {
+                let languages = NovelPluginRepo.languages(items)
+                if languages.count > 1 {
+                    Section {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                chip("All", tag: nil)
+                                ForEach(languages, id: \.self) { chip($0, tag: $0) }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                    }
+                }
+                let shown = items.filter {
+                    (language == nil || $0.language == language) && (query.isEmpty || $0.name.localizedStandardContains(query))
+                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                if shown.isEmpty && !query.isEmpty {
+                    ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
+                }
+                Section {
+                    ForEach(shown) { item in
+                        HStack(spacing: 12) {
+                            SourceIcon(url: item.iconURL, name: item.name)
+                            VStack(alignment: .leading) {
+                                Text(item.name)
+                                Text([item.language, item.version].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            trailing(for: item)
+                        }
+                        .swipeActions {
+                            if let record = record(for: item) {
+                                Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(record, in: context) }
+                            }
+                        }
+                        .contextMenu {
+                            if let record = record(for: item) {
+                                Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(record, in: context) }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Novel sources are scripts made by third parties. They run in a sandbox and reach the web only through Reader.")
+                }
+            } else if let error {
+                ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
+            } else {
+                ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+        }
+        .navigationTitle(repo.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sources")
+        .alert("Couldn’t install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(failure ?? "")
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        NovelPlugins.pruneMissing(installed, in: context)
+        guard let url = URL(string: repo.url) else { return }
+        do {
+            let fresh = try await NovelPlugins.loadRepo(url)
+            items = fresh
+            error = nil
+            repo.apply(novelPlugins: fresh)
+            NovelPlugins.noteUpdates(from: fresh, repoURL: repo.url, in: context)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func record(for item: NovelPluginItem) -> InstalledNovelPluginRecord? { installed.first { $0.pluginID == item.id } }
+
+    @ViewBuilder
+    private func trailing(for item: NovelPluginItem) -> some View {
+        let record = record(for: item)
+        if working.contains(item.id) {
+            ProgressView().accessibilityLabel("Installing")
+        } else if let record, record.repoURL != repo.url {
+            Text("Installed from another repository").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        } else if let record, !item.isUpdate(over: record.version) {
+            Text("Installed · \(record.version)").font(.footnote).foregroundStyle(.secondary)
+        } else {
+            Button(record == nil ? "Install" : "Update") { install(item) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("install-novel-\(item.id)")
+        }
+    }
+
+    private func install(_ item: NovelPluginItem) {
+        working.insert(item.id)
+        Task {
+            defer { working.remove(item.id) }
+            do { try await NovelPlugins.install(item, from: repo, in: context) } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func chip(_ title: String, tag: String?) -> some View {
+        Button(title) { language = tag }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .foregroundStyle(language == tag ? Theme.label : Theme.secondary)
+            .background(language == tag ? Theme.raised : .clear, in: Capsule())
+            .buttonStyle(.plain)
+    }
+}
+
+// MARK: Source
+
+/// A plugin's Popular or Latest list, or its search results, as a cover grid that loads more as it scrolls.
+struct NovelPluginSourceView: View {
+    let route: NovelPluginSourceRoute
+    @State private var items: [NovelPluginNovel] = []
+    @State private var page = 1
+    @State private var hasNext = false
+    @State private var loading = false
+    @State private var failure: String?
+    @State private var text = ""
+    @State private var term = ""
+    @State private var latest = false
+    @State private var generation = 0
+    @State private var site: URL?
+    @Environment(\.openURL) private var openURL
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
+
+    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+
+    var body: some View {
+        let package = NovelPlugins.package(route.pluginID)
+        let saved = Set(savedSeries.filter { $0.externalPkg == package }.map(\.seriesID))
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(items) { novel in
+                    NavigationLink(value: NovelPluginNovelRoute(pluginID: route.pluginID, novel: novel)) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            NovelPluginCover(pluginID: route.pluginID, url: novel.cover).libraryBadge(saved.contains(novel.path))
+                            Text(novel.name).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(.coverPress)
+                    .onAppear { if novel == items.last, hasNext, !loading { Task { await load(reset: false) } } }
+                }
+            }
+            .padding(.horizontal, 16)
+            if loading { ProgressView().frame(maxWidth: .infinity).padding() }
+        }
+        .overlay { status }
+        .navigationTitle(route.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")
+        .onSubmit(of: .search) {
+            term = text.trimmingCharacters(in: .whitespaces)
+            Task { await load(reset: true) }
+        }
+        .onChange(of: text) { _, new in
+            if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let site {
+                    Button { openURL(site) } label: { Image(systemName: "safari") }
+                        .accessibilityLabel("Open in browser")
+                }
+                Picker("List", selection: $latest) {
+                    Text("Popular").tag(false)
+                    Text("Latest").tag(true)
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("novel-plugin-feed")
+            }
+        }
+        .onChange(of: latest) { _, _ in Task { await load(reset: true) } }
+        .task {
+            site = (try? await NovelPluginRuntime.shared.descriptor(route.pluginID)).flatMap { NovelPluginRepo.webURL($0.site) }
+            await load(reset: true)
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if let failure, items.isEmpty {
+            ContentUnavailableView {
+                Label("Couldn’t load", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(failure)
+            } actions: {
+                Button("Try again") { Task { await load(reset: true) } }.accentButton()
+            }
+        } else if !loading && items.isEmpty && generation > 0 {
+            if term.isEmpty { ContentUnavailableView("Nothing here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
+        }
+    }
+
+    private func load(reset: Bool) async {
+        if reset { page = 1; items = []; hasNext = false }
+        generation += 1
+        let mine = generation
+        loading = true
+        failure = nil
+        defer { if mine == generation { loading = false } }
+        do {
+            let runtime = NovelPluginRuntime.shared
+            let result = term.isEmpty
+                ? try await runtime.popular(route.pluginID, page: page, latest: latest)
+                : try await runtime.search(route.pluginID, term: term, page: page)
+            guard mine == generation else { return }
+            let known = Set(items.map(\.path))
+            let fresh = result.filter { !known.contains($0.path) }
+            items += fresh
+            // Plugins say nothing about further pages; a page with nothing new is the end.
+            hasNext = !fresh.isEmpty
+            page += 1
+        } catch {
+            guard mine == generation else { return }
+            failure = error.localizedDescription
+        }
+    }
+}
+
+// MARK: Novel
+
+/// Where the reader opens: a chapter and how far into it.
+private struct NovelPluginReading: Identifiable {
+    let location: NovelLocation
+    var id: String { "\(location.chapter)" }
+}
+
+/// A plugin novel's page: details, the chapter list (every page of it), Start or Continue, and Add to Library.
+struct NovelPluginNovelView: View {
+    let route: NovelPluginNovelRoute
+    @State private var detail: NovelPluginDetail?
+    @State private var chapters: [NovelPluginChapter] = []
+    @State private var loadingPages = false
+    @State private var failure: String?
+    @State private var newestFirst = false
+    @State private var reading: NovelPluginReading?
+    @State private var sourceName = ""
+    @State private var confirmingRemove = false
+    @Namespace private var zoom
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.openURL) private var openURL
+    @Query(filter: #Predicate<SavedSeries> { $0.externalPkg != nil }) private var savedPlugins: [SavedSeries]
+
+    private var entry: SavedSeries? {
+        let package = NovelPlugins.package(route.pluginID)
+        return savedPlugins.first { $0.externalPkg == package && $0.seriesID == route.novel.path }
+    }
+
+    private var novel: NovelPluginNovel {
+        guard let detail else { return route.novel }
+        return NovelPluginNovel(
+            name: detail.name.isEmpty ? route.novel.name : detail.name, path: route.novel.path, cover: detail.cover ?? route.novel.cover
+        )
+    }
+
+    private var resumeLocation: NovelLocation? { entry?.novelPluginLocation(in: chapters) }
+
+    var body: some View {
+        let shown = newestFirst ? Array(chapters.enumerated().reversed()) : Array(chapters.enumerated())
+        let current = resumeLocation?.chapter
+        SeriesDetailView(
+            title: novel.name,
+            author: detail?.author,
+            meta: [detail?.statusText, sourceName.isEmpty ? nil : sourceName].compactMap { $0 }.joined(separator: " · "),
+            about: about,
+            chapters: shown.map { index, chapter in
+                SeriesChapterItem(
+                    id: chapter.path,
+                    title: chapter.name,
+                    subtitle: chapter.releaseTime,
+                    read: state(index, current: current),
+                    progress: index == current ? progressText : nil,
+                    open: { reading = NovelPluginReading(location: NovelLocation(chapter: index, progression: 0)) }
+                )
+            },
+            heading: SeriesDetailCopy.heading(count: chapters.count) + (loadingPages ? " · loading more" : ""),
+            showsChapters: !chapters.isEmpty,
+            sort: SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 },
+            resume: resume,
+            library: SeriesLibraryControl(
+                inLibrary: entry?.inLibrary == true,
+                hint: SeriesDetailCopy.libraryHint(inLibrary: entry?.inLibrary == true),
+                haptics: true,
+                action: changeLibrary,
+                longPress: changeLibrary
+            ),
+            tracking: nil,
+            download: nil,
+            more: SeriesMoreMenu(
+                openInWebView: { Task { if let url = await NovelPluginRuntime.shared.webURL(route.pluginID, path: route.novel.path, isNovel: true) { openURL(url) } } },
+                categories: SeriesCategoriesTarget(seriesName: novel.name, saved: entry?.inLibrary == true ? entry : nil)
+            ),
+            isLoading: detail == nil && failure == nil,
+            isEmpty: detail != nil && chapters.isEmpty && !loadingPages,
+            cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true)),
+            banner: AnyView(failureBanner),
+            zoom: zoom
+        )
+        .navigationTitle(novel.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove from Library", role: .destructive) {
+                entry?.removeFromLibrary(modelContext)
+            }
+        } message: {
+            Text("“\(novel.name)” will no longer be in your Library.")
+        }
+        .fullScreenCover(item: $reading) { start in
+            NovelBookReader { book(start: start.location) }
+                .readerZoom(in: zoom)
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private var about: SeriesAboutInfo {
+        let parsed = SeriesDescription.parse(detail?.summary ?? "", title: novel.name)
+        return SeriesAboutInfo(
+            title: novel.name, author: detail?.author, artist: detail?.artist, status: detail?.statusText,
+            sourceName: sourceName.isEmpty ? nil : sourceName, genres: detail?.genreList ?? [],
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
+            cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true))
+        )
+    }
+
+    private var progressText: String? {
+        guard let location = resumeLocation, location.progression > 0 else { return nil }
+        return "\(Int((location.progression * 100).rounded()))%"
+    }
+
+    /// Chapters before the saved one count as read, the saved one as in progress, the rest as unread.
+    private func state(_ index: Int, current: Int?) -> SeriesReadState {
+        guard let current else { return .unread }
+        if index < current { return .read }
+        return index == current ? .inProgress : .unread
+    }
+
+    private var resume: SeriesResumeControl? {
+        guard !chapters.isEmpty else { return nil }
+        if let location = resumeLocation {
+            let label = SeriesContinueLabel.text(verb: .resume, chapterTitle: chapters[location.chapter].name)
+            return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(novel.name)", identifier: "read-button") {
+                reading = NovelPluginReading(location: location)
+            }
+        }
+        let label = SeriesContinueLabel.text(verb: .start, chapterTitle: chapters[0].name)
+        return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(novel.name)", identifier: "read-button") {
+            reading = NovelPluginReading(location: .start)
+        }
+    }
+
+    @ViewBuilder private var failureBanner: some View {
+        if let failure {
+            Label(failure, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+        }
+    }
+
+    private func changeLibrary() {
+        if entry?.inLibrary == true {
+            confirmingRemove = true
+            return
+        }
+        let saved = SavedSeries.novelPluginEntry(modelContext, pluginID: route.pluginID, novel: novel)
+        saved.inLibrary = true
+        saved.addedAt = .now
+        saved.title = novel.name
+        saved.thumbnailURL = novel.cover
+        if !chapters.isEmpty { saved.chapterCount = chapters.count }
+        try? modelContext.save()
+        AccessibilityNotification.Announcement("Added to Library").post()
+    }
+
+    private func book(start: NovelLocation) -> NovelBook {
+        let chapters = chapters
+        let pluginID = route.pluginID
+        let novel = novel
+        let context = modelContext
+        return NovelBook(
+            title: novel.name,
+            chapters: chapters.enumerated().map { NovelChapter(path: PluginNovelContent.path(forChapter: $0.offset), title: $0.element.name) },
+            content: PluginNovelContent(pluginID: pluginID, chapters: chapters),
+            start: start,
+            record: { location in
+                SavedSeries.recordNovelPlugin(context, pluginID: pluginID, novel: novel, chapters: chapters, location: location)
+            },
+            save: { try? context.save() }
+        )
+    }
+
+    /// The novel's page, then the rest of its chapter list one page at a time, for sources that split it.
+    private func load() async {
+        let runtime = NovelPluginRuntime.shared
+        do {
+            let descriptor = try await runtime.descriptor(route.pluginID)
+            sourceName = descriptor.name
+            let fresh = try await runtime.novel(route.pluginID, path: route.novel.path)
+            detail = fresh
+            chapters = fresh.chapters
+            failure = nil
+            if let entry {
+                entry.title = fresh.name.isEmpty ? entry.title : fresh.name
+                if let cover = fresh.cover { entry.thumbnailURL = cover }
+            }
+            guard descriptor.hasParsePage, fresh.chapterPages > 1 else { return finishLoading() }
+            loadingPages = true
+            defer { loadingPages = false }
+            var all = fresh.chapters
+            // Page 1 is usually what parseNovel already returned; ask for it only when it gave no chapters.
+            for page in (fresh.chapters.isEmpty ? 1 : 2)...fresh.chapterPages {
+                let more = try await runtime.chapterPage(route.pluginID, path: route.novel.path, page: page)
+                let known = Set(all.map(\.path))
+                all += more.chapters.filter { !known.contains($0.path) }
+                chapters = all
+            }
+            finishLoading()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func finishLoading() {
+        if let entry, entry.inLibrary, !chapters.isEmpty, entry.chapterCount != chapters.count {
+            entry.chapterCount = chapters.count
+            try? modelContext.save()
+        }
+    }
+}

@@ -6,6 +6,8 @@ enum LibraryCover {
     case file(UUID, String)
     case remote(URL?, ServerSource)
     case external(String, Int, String)
+    /// A novel plugin's id and the cover link it gave.
+    case novelPlugin(String, String?)
     case empty
 }
 
@@ -22,6 +24,8 @@ struct LibraryCoverView: View {
             OPDSThumbnail(url: url, source: source, fills: true)
         case .external(let pkg, let source, let url):
             ExternalCover(pkg: pkg, source: source, url: url, fills: true, keep: true)
+        case .novelPlugin(let pluginID, let url):
+            NovelPluginCover(pluginID: pluginID, url: url, fills: true)
         case .empty:
             Rectangle().fill(.quaternary)
         }

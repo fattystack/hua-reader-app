@@ -25,9 +25,16 @@ struct SavedSeriesLink<Label: View>: View {
     @ViewBuilder let label: () -> Label
     @Query private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
 
     var body: some View {
-        if let pkg = series.externalPkg {
+        if let pluginID = NovelPlugins.pluginID(fromPackage: series.externalPkg) {
+            if novelPlugins.contains(where: { $0.pluginID == pluginID && $0.hasFile }), let route = series.novelPluginRoute {
+                NavigationLink(value: route, label: label)
+            } else {
+                label().accessibilityHint("Install the source to open this series")
+            }
+        } else if let pkg = series.externalPkg {
             let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
             if installed, let route = series.externalRoute {
                 NavigationLink(value: route, label: label)
@@ -60,11 +67,40 @@ struct SavedSeriesRow: View {
     let subtitle: String
     @Query private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
 
     var body: some View {
         SavedSeriesLink(series: series) {
-            if let pkg = series.externalPkg { externalRow(pkg) } else { serverRow }
+            if let pluginID = NovelPlugins.pluginID(fromPackage: series.externalPkg) {
+                novelPluginRow(pluginID)
+            } else if let pkg = series.externalPkg {
+                externalRow(pkg)
+            } else {
+                serverRow
+            }
         }
+    }
+
+    /// A novel from a plugin; without the plugin it is listed but cannot open.
+    private func novelPluginRow(_ pluginID: String) -> some View {
+        let plugin = novelPlugins.first { $0.pluginID == pluginID && $0.hasFile }
+        return layout(
+            Group {
+                if plugin != nil {
+                    NovelPluginCover(pluginID: pluginID, url: series.thumbnailURL, radius: Theme.thumbRadius)
+                } else {
+                    Rectangle().fill(.quaternary).aspectRatio(2.0 / 3.0, contentMode: .fit)
+                }
+            },
+            Group {
+                if let plugin {
+                    Text(plugin.name).font(.caption).foregroundStyle(Theme.tertiary)
+                } else {
+                    Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                }
+            },
+            label: "\(series.title), \(subtitle), \(plugin?.name ?? "Source not installed")"
+        )
     }
 
     private func layout(_ thumbnail: some View, _ source: some View, label: String) -> some View {
@@ -122,9 +158,16 @@ struct SavedSeriesCover: View {
     let series: SavedSeries
     @Query private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
 
     var body: some View {
-        if let pkg = series.externalPkg {
+        if let pluginID = NovelPlugins.pluginID(fromPackage: series.externalPkg) {
+            if novelPlugins.contains(where: { $0.pluginID == pluginID && $0.hasFile }) {
+                NovelPluginCover(pluginID: pluginID, url: series.thumbnailURL, fills: true)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+        } else if let pkg = series.externalPkg {
             if extensions.contains(where: { $0.pkg == pkg && $0.hasFile }) {
                 ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", fills: true, keep: true)
             } else {

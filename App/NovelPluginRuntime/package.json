@@ -1,0 +1,21 @@
+{
+  "name": "reader-novel-plugin-runtime",
+  "private": true,
+  "description": "Runs LNReader-format novel source plugins inside the app's hidden web view. Built into dist/lnreader-runtime.js.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/runtime.test.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.2.0",
+    "cheerio": "1.0.0-rc.12",
+    "dayjs": "1.11.21",
+    "htmlparser2": "9.1.0",
+    "protobufjs": "7.5.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

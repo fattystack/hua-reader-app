@@ -58,6 +58,24 @@ with a small patch (`ExternalSources/dexvm-shims.patch`) that adds missing Java
 classes. The text is in `Licenses/dexvm-LICENSE.txt`. dexvm's own Rust
 dependencies are not listed here.
 
+### Novel source runtime
+
+The novel plugin runtime (`App/NovelPluginRuntime`, built into
+`dist/lnreader-runtime.js`) runs LNReader-format novel sources. It is used only
+while More → Labs → Light novels is on. It bundles these JavaScript libraries:
+
+| Library | Version | License | Copyright |
+| --- | --- | --- | --- |
+| cheerio | 1.0.0-rc.12 | MIT | Copyright (c) 2022 The Cheerio contributors |
+| htmlparser2 | 9.1.0 | MIT | Copyright 2010, 2011, Chris Winberry |
+| dayjs | 1.11.21 | MIT | Copyright (c) 2018-present, iamkun |
+| @noble/ciphers | 2.2.0 | MIT | Copyright (c) 2022 Paul Miller |
+| protobufjs | 7.5.4 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz |
+
+Their own dependencies (parse5, css-select, domutils, entities, the
+`@protobufjs` helpers and others) are bundled too. `build.mjs` writes the
+license text of every bundled package to `Licenses/novel-runtime-LICENSES.txt`.
+
 XcodeGen is a development tool used to generate the Xcode project. It is not
 linked into the app.
 

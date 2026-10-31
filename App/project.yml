@@ -31,6 +31,9 @@ targets:
           - Info.plist
       - path: ../Licenses
         buildPhase: resources
+      # The novel plugin runtime, built from App/NovelPluginRuntime (npm run build). Loaded only for Labs > Light novels.
+      - path: NovelPluginRuntime/dist/lnreader-runtime.js
+        buildPhase: resources
     dependencies:
       - package: ReaderCore
         product: ReaderCore
