@@ -66,14 +66,15 @@ private struct CircleChrome: ViewModifier {
 }
 
 /// v4 top bar: close on the left, the series over the chapter in the middle, and an empty 44pt slot on the
-/// right so the titles stay centered. Full width and under the status bar; `topInset` is the safe area it covers.
+/// right so the titles stay centered. Full width and under the status bar: `safeArea` is the screen's safe area,
+/// which the glass covers and the controls stay inside (the notch side in landscape included).
 struct ReaderTopBar: View {
     let title: String
     var subtitle: String?
     var incognito = false
     let backSymbol: String
     let backLabel: String
-    var topInset: CGFloat = 0
+    var safeArea = EdgeInsets()
     let onBack: () -> Void
 
     var body: some View {
@@ -104,7 +105,9 @@ struct ReaderTopBar: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .padding(.top, topInset)
+        .padding(.top, safeArea.top)
+        .padding(.leading, safeArea.leading)
+        .padding(.trailing, safeArea.trailing)
         .padding(.bottom, 10)
         .background(Theme.readerTopBarFill)
         .background(.ultraThinMaterial)
@@ -262,8 +265,9 @@ struct ReaderSettingsSheet: View {
     @Binding var cropBorders: Bool
     /// The app's appearance, for the full page. `preferredColorScheme(nil)` does not undo the quick sheet's dark.
     var appScheme: ColorScheme = .light
-    /// Named in the footer: the series, or the comic when it has none.
-    var scopeTitle = ""
+    /// Named in the footer: the series, or the comic when it has none. Nil when nothing is saved (a streamed
+    /// book with no series key), and the footer says so instead.
+    var scopeTitle: String? = nil
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
     /// The series in reading order, for the All chapters list.
@@ -353,7 +357,7 @@ struct ReaderQuickSettings: View {
     @Binding var scale: ReaderScale
     @Binding var background: ReaderBackground
     @Binding var cropBorders: Bool
-    var scopeTitle = ""
+    var scopeTitle: String? = nil
     var previousChapter: ReaderChapterLink? = nil
     var nextChapter: ReaderChapterLink? = nil
     var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
@@ -594,7 +598,7 @@ struct ReaderQuickSettings: View {
 
     private var footer: some View {
         HStack {
-            Text("Saved for \(scopeTitle) only")
+            Text(scopeTitle.map { "Saved for \($0) only" } ?? "Not saved for this book")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.readerFootnote)
                 .lineLimit(1)

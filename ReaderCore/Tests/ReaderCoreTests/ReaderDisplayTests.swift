@@ -97,11 +97,16 @@ import Testing
         #expect(resolved.cropBorders == false)
         #expect(ReaderSessionSettings.load(from: store, scope: "other").resolved(app).scale == ReaderScale.fitWidth.rawValue)
 
-        // An unknown scale name is no override, and the brightness override drops out for the global slider.
-        let odd = ReaderSessionSettings(brightness: 0.5, scale: "huge").clamped()
+        // An unknown scale name is no override. Only the sheet's three choices survive: brightness is global
+        // and a night light or spreads override from an older build has no control to clear it.
+        let odd = ReaderSessionSettings(background: "gray", brightness: 0.5, spreads: false, nightLight: true, scale: "huge").clamped()
         #expect(odd.scale == nil)
-        #expect(odd.withoutBrightness.brightness == nil)
-        #expect(odd.withoutBrightness.resolved(.default).brightness == 1)
+        #expect(odd.sheetChoices == ReaderSessionSettings(background: "gray"))
+        let kept = odd.sheetChoices.resolved(.default)
+        #expect(kept.brightness == 1)
+        #expect(kept.nightLight == false)
+        #expect(kept.spreads == true)
+        #expect(kept.background == "gray")
     }
 
     @Test func aSessionSavedBeforeScaleExistedStillLoads() {

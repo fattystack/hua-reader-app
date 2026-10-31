@@ -128,7 +128,7 @@ struct ReaderView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     if chrome {
-                        chromeOverlay(topInset: geo.safeAreaInsets.top)
+                        chromeOverlay(safeArea: geo.safeAreaInsets)
                             .transition(.opacity)
                     } else {
                         pagePill
@@ -196,7 +196,7 @@ struct ReaderView: View {
     /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which
     /// "More settings" edits too. Brightness is the app-wide value.
     private var display: ReaderDisplaySettings {
-        settings.withoutBrightness.display(
+        settings.sheetChoices.display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
@@ -239,7 +239,8 @@ struct ReaderView: View {
 
     /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
     /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
-    private func chromeOverlay(topInset: CGFloat) -> some View {
+    /// Only the top and bottom safe areas are covered; in landscape the controls stay off the notch side.
+    private func chromeOverlay(safeArea: EdgeInsets) -> some View {
         let edgeNote = ChapterCatalog.subtitle(
             currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
         )
@@ -251,7 +252,7 @@ struct ReaderView: View {
                 incognito: incognito,
                 backSymbol: "chevron.backward",
                 backLabel: "Back to library",
-                topInset: topInset,
+                safeArea: safeArea,
                 onBack: { dismiss() }
             )
             .modifier(ChapterJumpActions(
@@ -273,6 +274,8 @@ struct ReaderView: View {
                     onSettings: { showDisplay = true }
                 )
                 .padding(.horizontal, 20)
+                .padding(.leading, safeArea.leading)
+                .padding(.trailing, safeArea.trailing)
                 .padding(.bottom, 34)
             }
         }
