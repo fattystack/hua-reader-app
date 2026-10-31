@@ -126,8 +126,14 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let one = app.buttons["Fixture Popular One"]
         XCTAssertTrue(one.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Fixture Popular Five"].exists)
-        XCTAssertTrue(app.buttons["Open in browser"].waitForExistence(timeout: 5))
         snap("98-external-source")
+        // Popular/Latest, the source and Open in browser share one compact toolbar menu.
+        let feed = app.buttons["external-feed"]
+        XCTAssertTrue(feed.waitForExistence(timeout: 5))
+        feed.tap()
+        XCTAssertTrue(app.buttons["Open in browser"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Latest"].exists)
+        app.buttons["Popular"].firstMatch.tap() // already selected: closes the menu without reloading
 
         let search = app.searchFields.firstMatch
         search.tap()
