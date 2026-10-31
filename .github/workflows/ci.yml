@@ -23,6 +23,8 @@ jobs:
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
       )
     runs-on: [self-hosted, manga-reader]
+    # A hung simulator session once held the runner for most of an hour; GitHub's default would hold it for six.
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -124,25 +126,39 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec App/project.yml
 
-      - name: Select an iPhone simulator
+      # CI gets a simulator of its own, named manga-reader-ci, so a local test run on this Mac never shares (or erases)
+      # the device the job is using. It is created once, on the newest iOS runtime, and reused after that.
+      - name: Select the CI iPhone simulator
         id: sim
         run: |
           set -euo pipefail
           UDID=$(python3 -c '
-          import json, subprocess, sys
-          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"])
-          data = json.loads(raw)
-          candidates = []
-          for runtime, devices in data.get("devices", {}).items():
-              if "iOS" not in runtime:
-                  continue
+          import json, re, subprocess, sys
+
+          NAME = "manga-reader-ci"
+
+          def simctl(*args):
+              return subprocess.check_output(["xcrun", "simctl", *args], text=True)
+
+          for devices in json.loads(simctl("list", "devices", "-j"))["devices"].values():
               for device in devices:
-                  if device.get("isAvailable") and str(device.get("name", "")).startswith("iPhone"):
-                      candidates.append((runtime, device["name"], device["udid"]))
-          if not candidates:
-              sys.exit("No available iPhone simulator")
-          candidates.sort()
-          print(candidates[-1][2])
+                  if device.get("name") == NAME and device.get("isAvailable"):
+                      print(device["udid"])
+                      sys.exit(0)
+          runtimes = [r for r in json.loads(simctl("list", "runtimes", "-j"))["runtimes"] if r.get("isAvailable") and r.get("platform") == "iOS"]
+          if not runtimes:
+              sys.exit("No available iOS simulator runtime")
+          runtimes.sort(key=lambda r: [int(p) for p in r["version"].split(".") if p.isdigit()])
+          runtime = runtimes[-1]
+          phones = [t for t in runtime.get("supportedDeviceTypes", []) if t["name"].startswith("iPhone")]
+          if not phones:
+              sys.exit("No iPhone device type for " + runtime["name"])
+          # A plain iPhone with the highest number, before a Pro, Plus or SE of the same generation.
+          def rank(device_type):
+              plain = re.match(r"iPhone (\d+)$", device_type["name"])
+              return (1 if plain else 0, int(plain.group(1)) if plain else 0, device_type["name"])
+          phones.sort(key=rank)
+          print(simctl("create", NAME, phones[-1]["identifier"], runtime["identifier"]).strip())
           ')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
@@ -158,6 +174,16 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      # A fresh boot every run. The runner once lost most of an hour to a simulator whose automation layer had stopped
+      # answering ("Error getting main window", the test runner exiting mid-test), and erasing is cheaper than diagnosing.
+      - name: Reset the simulator
+        run: |
+          set -euo pipefail
+          udid="${{ steps.sim.outputs.udid }}"
+          xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+          xcrun simctl erase "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
       - name: Test
         run: |
           set -euo pipefail
@@ -166,11 +192,22 @@ jobs:
             echo "CoreSimulator on this Mac is older than the selected Xcode, and sudo xcodebuild -runFirstLaunch needs a password."
             exit 1
           fi
+          # Time allowances turn a hung UI test into one failure instead of a stalled job; one retry absorbs a
+          # single runner hiccup without hiding a real failure, which fails twice.
           xcodebuild test \
             -project App/Reader.xcodeproj \
             -scheme Reader \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -clonedSourcePackagesDirPath "$PWD/SourcePackages" \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            -maximum-test-execution-time-allowance 600 \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+      - name: Shut the simulator down
+        if: always()
+        run: xcrun simctl shutdown "${{ steps.sim.outputs.udid }}" >/dev/null 2>&1 || true
