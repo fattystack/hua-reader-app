@@ -226,7 +226,6 @@ private struct KavitaSeriesScreen: View {
     @Query private var comics: [ComicRecord]
     @Query private var servers: [ServerRecord]
     @Query private var savedSeries: [SavedSeries]
-    @Query private var updates: [UpdateRecord]
     @State private var newestFirst = false
     @State private var opened: OPDSBook?
     @State private var browser: BrowserRequest?
@@ -289,7 +288,6 @@ private struct KavitaSeriesScreen: View {
                     title: entry.title,
                     read: state,
                     progress: state == .inProgress ? progressText(entry) : nil,
-                    isNew: isNew(entry, state: state),
                     download: downloadState(entry),
                     open: { opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url) },
                     markRead: canMarkRead && entry.stream != nil && state != .read ? { markRead([entry]) } : nil,
@@ -432,12 +430,6 @@ private struct KavitaSeriesScreen: View {
     private func progressText(_ entry: OPDSEntry) -> String? {
         guard let saved, saved.lastReadAt != nil else { return nil }
         return SeriesDetailCopy.pageText(page: saved.lastPage + 1, of: entry.stream?.count ?? 0)
-    }
-
-    /// The Updates check found this chapter after the series was already followed, and it has not been opened since.
-    private func isNew(_ entry: OPDSEntry, state: SeriesReadState) -> Bool {
-        guard state == .unread else { return false }
-        return updates.contains { $0.serverID == location.source.id && $0.key.hasSuffix("/" + entry.id) }
     }
 
     /// The series in Kavita's own web app, or the server when the feed gives no chapter ids to build the page from.

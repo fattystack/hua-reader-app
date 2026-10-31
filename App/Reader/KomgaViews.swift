@@ -240,6 +240,7 @@ private struct KomgaBooksView: View {
         let resumeBook = resumeTarget.flatMap { target in books.first { $0.id == target.id } }
         let longPress: (() -> Void)? = SeriesDetailCapabilities.komga.libraryLongPress ? { toggleSaved() } : nil
         let library = seriesComics
+        let newKeys = newChapterKeys
         let readingOrder = SeriesChapterOrder.readingOrder(books, storedNewestFirst: SeriesDetailCapabilities.komga.storedNewestFirst)
             .map { SeriesChapterState(id: $0.id, read: $0.seriesReadState) }
         SeriesDetailView(
@@ -254,7 +255,7 @@ private struct KomgaBooksView: View {
                     title: book.title,
                     read: book.seriesReadState,
                     progress: book.seriesReadState == .inProgress ? book.statusText : nil,
-                    isNew: isNew(book),
+                    isNew: book.seriesReadState == .unread && newKeys.contains("\(route.server.source.id.uuidString)/komga/\(book.id)"),
                     download: downloadState(book, library: library),
                     open: { reading = book },
                     markRead: book.seriesReadState == .read ? nil : { markRead([book.id]) },
@@ -397,10 +398,9 @@ private struct KomgaBooksView: View {
         }
     }
 
-    /// The Updates check found this book after the series was already followed, and it has not been opened since.
-    private func isNew(_ book: KomgaBook) -> Bool {
-        guard book.seriesReadState == .unread else { return false }
-        return updates.contains { $0.serverID == route.server.source.id && $0.key.hasSuffix("/" + book.id) }
+    /// Update keys ("<server>/komga/<book>", as `ChapterAlerts` writes them) of the books found after the series was followed. Built once per render.
+    private var newChapterKeys: Set<String> {
+        Set(updates.lazy.filter { $0.serverID == route.server.source.id }.map(\.key))
     }
 
     /// Marks each book complete on the server, as reaching its last page would, then reloads the list.

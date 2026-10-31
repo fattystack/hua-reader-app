@@ -133,7 +133,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Another Series'")).firstMatch
         XCTAssertTrue(series.waitForExistence(timeout: 10))
         series.tap()
-        XCTAssertTrue(app.staticTexts["1 Chapter"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 chapter"].waitForExistence(timeout: 10))
         XCTAssertFalse(strip.exists)
         XCTAssertFalse(app.staticTexts["ALSO KNOWN AS"].exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres:'")).firstMatch.exists)
