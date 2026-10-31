@@ -13,6 +13,8 @@ enum Theme {
     static let secondary = Color(.systemGray)
     /// Authors and sub-titles in bars.
     static let tertiary = adaptive(dark: 0xAEAEB2, light: 0x636366)
+    /// Long body copy such as a synopsis: lighter than a label, brighter than a caption.
+    static let bodyText = adaptive(dark: 0xC7C7CC, light: 0x3A3A3C)
     static let chevron = adaptive(dark: 0x636366, light: 0xC7C7CC)
     /// One primary action per screen, progress, unread dots. Keep it in step with the AccentColor asset.
     /// The light value keeps 4.5:1 against a white page and against `onAccent` text.
@@ -26,20 +28,63 @@ enum Theme {
     /// The fill is translucent, so the design's 50% would show through it on a light page.
     static let tabBarShadow = Color(UIColor { .black.withAlphaComponent($0.userInterfaceStyle == .dark ? 0.5 : 0.14) })
 
+    // Reader chrome (UX 20). The reader forces a dark scheme on its bars and sheet, so these are fixed dark values.
+    /// Full-width top bar: rgba(20,20,22,0.86) over a blur.
+    static let readerTopBarFill = fixed(0x141416, alpha: 0.86)
+    /// The floating control pill: rgba(28,28,30,0.88) over a blur.
+    static let readerPillFill = fixed(0x1C1C1E, alpha: 0.88)
+    /// The settings sheet: rgba(28,28,30,0.96) over a blur.
+    static let readerSheetFill = fixed(0x1C1C1E, alpha: 0.96)
+    /// The 44pt round buttons in both bars.
+    static let readerButtonFill = Color.white.opacity(0.10)
+    static let readerBarBorder = Color.white.opacity(0.08)
+    static let readerBarShadow = Color.black.opacity(0.5)
+    /// Slider track, grabber, hairlines and the selected segment.
+    static let readerTrack = fixed(0x48484A)
+    /// Mode tiles, the settings card and the chapter buttons.
+    static let readerTile = fixed(0x2C2C2E)
+    static let readerTileSelected = fixed(0x3A3A3C)
+    /// The segmented control's track inside a card.
+    static let readerSegmentTrack = fixed(0x1C1C1E)
+    /// The sheet footer and the small sun.
+    static let readerFootnote = fixed(0x8E8E93)
+    /// Sub-titles in the reader bars.
+    static let readerSubtitle = fixed(0xAEAEB2)
+
     static let largeTitle = Font.largeTitle.bold()
     static let largeTitleTracking: CGFloat = -0.6
     static let sectionHeader = Font.title3.bold()
     static let sectionHeaderTracking: CGFloat = -0.3
     static let row = Font.callout
     static let caption = Font.footnote
+    /// Uppercase label above an inset group, as on More.
+    static let groupHeader = Font.footnote.weight(.semibold)
+    static let groupHeaderTracking: CGFloat = 0.3
 
     /// Side margin of every screen.
     static let margin: CGFloat = 20
     static let sectionGap: CGFloat = 30
     static let rowHeight: CGFloat = 52
     static let cardRadius: CGFloat = 18
+    /// Inset groups of rows (More, settings pages, Browse's source lists). Tighter than `cardRadius`.
+    static let groupRadius: CGFloat = 16
     static let buttonRadius: CGFloat = 14
+    /// In-content search fields.
+    static let fieldRadius: CGFloat = 12
     static let coverRadius: CGFloat = 10
+    /// Monochrome icon tile at the start of a settings row.
+    static let tileSize: CGFloat = 30
+    static let tileRadius: CGFloat = 8
+    /// Rows in a grouped source card: one line of name over one line of detail.
+    static let sourceRowHeight: CGFloat = 60
+    static let hairline: CGFloat = 0.5
+
+    /// One value in both appearances, for chrome that is always dark.
+    private static func fixed(_ hex: UInt32, alpha: Double = 1) -> Color {
+        Color(
+            red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255
+        ).opacity(alpha)
+    }
 
     private static func adaptive(dark: UInt32, light: UInt32, alpha: CGFloat = 1) -> Color {
         Color(UIColor { traits in
@@ -115,37 +160,39 @@ struct CoverTitleOverlay: View {
     }
 }
 
-/// Small colored initial used on a Browse source row. The color is stable for a name.
+/// The initial of a source that has no icon, on a raised tile. 32pt and r8 by default, the Browse source row size.
 struct SourceInitialTile: View {
     let name: String
-
-    private static let palette: [Color] = [
-        Color(red: 255 / 255, green: 103 / 255, blue: 64 / 255),
-        Color(red: 46 / 255, green: 107 / 255, blue: 255 / 255),
-        Color(red: 43 / 255, green: 147 / 255, blue: 72 / 255),
-        Color(red: 138 / 255, green: 92 / 255, blue: 246 / 255),
-        Color(red: 224 / 255, green: 161 / 255, blue: 0),
-    ]
+    var size: CGFloat = 32
 
     private var letter: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(trimmed.first ?? "?").uppercased()
     }
 
-    private var fill: Color {
-        let hash = name.unicodeScalars.reduce(0) { partial, scalar in
-            (partial &* 33 &+ Int(scalar.value)) % 10_000
-        }
-        return Self.palette[abs(hash) % Self.palette.count]
-    }
-
     var body: some View {
         Text(letter)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .font(.system(size: size * 14 / 32, weight: .bold))
+            .foregroundStyle(Theme.label)
+            .frame(width: size, height: size)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// A v4 group label above an inset group: small, semibold and uppercase on screen, sentence case for VoiceOver and UI tests.
+struct GroupHeader: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(Theme.groupHeader)
+            .tracking(Theme.groupHeaderTracking)
+            .textCase(.uppercase)
+            .foregroundStyle(Theme.secondary)
+            .accessibilityLabel(title)
     }
 }
 

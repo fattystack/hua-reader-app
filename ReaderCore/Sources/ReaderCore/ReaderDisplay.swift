@@ -15,6 +15,10 @@ public struct ReaderDisplaySettings: Equatable, Sendable {
     public var spreads: Bool
     public var nightLight: Bool
     public var warmth: Double
+    /// A `ReaderScale` raw value. Paged reading only.
+    public var scale: String
+    /// Trim plain margins. Paged reading only.
+    public var cropBorders: Bool
 
     public init(
         background: String,
@@ -22,7 +26,9 @@ public struct ReaderDisplaySettings: Equatable, Sendable {
         keepAwake: Bool,
         spreads: Bool,
         nightLight: Bool,
-        warmth: Double
+        warmth: Double,
+        scale: String = ReaderScale.fitScreen.rawValue,
+        cropBorders: Bool = false
     ) {
         self.background = background
         self.brightness = Self.clampedBrightness(brightness)
@@ -30,6 +36,8 @@ public struct ReaderDisplaySettings: Equatable, Sendable {
         self.spreads = spreads
         self.nightLight = nightLight
         self.warmth = NightLight.clampedWarmth(warmth)
+        self.scale = scale
+        self.cropBorders = cropBorders
     }
 
     public static let `default` = ReaderDisplaySettings(
@@ -55,7 +63,9 @@ public struct ReaderDisplaySettings: Equatable, Sendable {
             keepAwake: (defaults.object(forKey: keepAwakeKey) as? Bool) ?? true,
             spreads: (defaults.object(forKey: spreadsKey) as? Bool) ?? true,
             nightLight: (defaults.object(forKey: NightLight.enabledKey) as? Bool) ?? false,
-            warmth: warmth
+            warmth: warmth,
+            scale: defaults.string(forKey: ReaderScale.key) ?? ReaderScale.fitScreen.rawValue,
+            cropBorders: (defaults.object(forKey: PageLayoutSettings.cropBordersKey) as? Bool) ?? false
         )
     }
 
@@ -66,11 +76,15 @@ public struct ReaderDisplaySettings: Equatable, Sendable {
         defaults.set(spreads, forKey: Self.spreadsKey)
         defaults.set(nightLight, forKey: NightLight.enabledKey)
         defaults.set(NightLight.clampedWarmth(warmth), forKey: NightLight.warmthKey)
+        defaults.set(scale, forKey: ReaderScale.key)
+        defaults.set(cropBorders, forKey: PageLayoutSettings.cropBordersKey)
     }
 }
 
 /// Display choices for one comic or series. A nil field uses the app default.
 /// Reading mode stays where it already lives (the comic, or `readingMode:` plus the series key).
+/// Scale, background and crop borders are the per-series choices of the reader sheet. Brightness is global
+/// since the v4 sheet; a stored value is kept for older builds but the reader no longer applies it.
 public struct ReaderSessionSettings: Equatable, Sendable, Codable {
     public static let keyPrefix = "readerSession:"
 
@@ -80,6 +94,9 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
     public var spreads: Bool?
     public var nightLight: Bool?
     public var warmth: Double?
+    /// A `ReaderScale` raw value.
+    public var scale: String?
+    public var cropBorders: Bool?
 
     public init(
         background: String? = nil,
@@ -87,7 +104,9 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
         keepAwake: Bool? = nil,
         spreads: Bool? = nil,
         nightLight: Bool? = nil,
-        warmth: Double? = nil
+        warmth: Double? = nil,
+        scale: String? = nil,
+        cropBorders: Bool? = nil
     ) {
         self.background = background
         self.brightness = brightness
@@ -95,6 +114,8 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
         self.spreads = spreads
         self.nightLight = nightLight
         self.warmth = warmth
+        self.scale = scale
+        self.cropBorders = cropBorders
     }
 
     public static func storageKey(scope: String) -> String { keyPrefix + scope }
@@ -107,8 +128,16 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
             keepAwake: clamped.keepAwake ?? defaults.keepAwake,
             spreads: clamped.spreads ?? defaults.spreads,
             nightLight: clamped.nightLight ?? defaults.nightLight,
-            warmth: clamped.warmth ?? defaults.warmth
+            warmth: clamped.warmth ?? defaults.warmth,
+            scale: clamped.scale ?? defaults.scale,
+            cropBorders: clamped.cropBorders ?? defaults.cropBorders
         )
+    }
+
+    /// Only what the v4 sheet edits for a series: background, scale and crop borders. Brightness is global,
+    /// and the other fields have no control, so a value an older build stored must not come back.
+    public var sheetChoices: ReaderSessionSettings {
+        ReaderSessionSettings(background: background, scale: scale, cropBorders: cropBorders)
     }
 
     public func clamped() -> ReaderSessionSettings {
@@ -118,7 +147,9 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
             keepAwake: keepAwake,
             spreads: spreads,
             nightLight: nightLight,
-            warmth: warmth.map(NightLight.clampedWarmth)
+            warmth: warmth.map(NightLight.clampedWarmth),
+            scale: scale.flatMap { ReaderScale(rawValue: $0)?.rawValue },
+            cropBorders: cropBorders
         )
     }
 

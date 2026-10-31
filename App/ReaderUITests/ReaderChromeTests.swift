@@ -21,9 +21,18 @@ final class ReaderChromeTests: ReaderUITestCase {
         app.sliders["Page"].adjust(toNormalizedSliderPosition: 0)
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reader settings"].exists)
-        for label in ["Left to right", "Right to left", "Paged", "Strip"] {
+        XCTAssertTrue(app.buttons["Bookmark page"].exists)
+        for label in ["Left to right", "Right to left", "Vertical", "Webtoon", "Previous chapter", "Next chapter"] {
             XCTAssertFalse(app.buttons[label].exists, label)
         }
+        // One row: bookmark, the slider, settings. The buttons sit inside the pill.
+        let bar = app.buttons["Bookmark page"].frame.union(app.buttons["Reader settings"].frame)
+        XCTAssertTrue(bar.contains(app.sliders["Page"].frame), "the slider sits between the two buttons")
+        XCTAssertEqual(app.buttons["Bookmark page"].frame.midY, app.buttons["Reader settings"].frame.midY, accuracy: 1)
+        XCTAssertEqual(app.buttons["Bookmark page"].frame.height, 44, accuracy: 1)
+        // The pill is 20pt in from each side and the buttons 8pt inside it.
+        XCTAssertEqual(app.buttons["Bookmark page"].frame.minX, 28, accuracy: 1)
+        XCTAssertEqual(app.buttons["Reader settings"].frame.maxX, app.windows.firstMatch.frame.width - 28, accuracy: 1)
     }
 
     func testReaderSheetAndAllSettings() {
@@ -38,16 +47,52 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(app.sliders["Page"].waitForExistence(timeout: 5))
 
         app.buttons["Reader settings"].tap()
-        for label in ["Paged", "Strip", "Right to left", "Left to right", "All reader settings"] {
+        for label in ["Left to right", "Right to left", "Vertical", "Webtoon", "Fit screen", "Fit width", "Original",
+                      "Black background", "Gray background", "White background", "All chapters", "More settings", "Done"] {
             XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
         }
-        XCTAssertTrue(app.buttons["Paged"].isSelected)
+        XCTAssertTrue(app.staticTexts["Reading"].exists)
         XCTAssertTrue(app.buttons["Right to left"].isSelected)
+        XCTAssertFalse(app.buttons["Left to right"].isSelected)
+        XCTAssertTrue(app.buttons["Fit screen"].isSelected)
+        XCTAssertTrue(app.buttons["Black background"].isSelected)
         XCTAssertTrue(app.sliders["Brightness"].exists)
+        XCTAssertEqual(app.switches["Crop borders"].value as? String, "0")
         XCTAssertFalse(app.switches["Night light"].exists)
         XCTAssertFalse(app.sliders["Page"].exists) // the page bar hides while the sheet is open
+        // A one-chapter series: both jumps are present but off.
+        XCTAssertFalse(app.buttons["previous-chapter"].isEnabled)
+        XCTAssertFalse(app.buttons["next-chapter"].isEnabled)
+        // Top to bottom: mode tiles, brightness, the card, chapters, the footer.
+        XCTAssertLessThan(app.buttons["Webtoon"].frame.maxY, app.sliders["Brightness"].frame.minY)
+        XCTAssertLessThan(app.sliders["Brightness"].frame.maxY, app.buttons["Fit screen"].frame.minY)
+        XCTAssertLessThan(app.buttons["Fit screen"].frame.maxY, app.buttons["Black background"].frame.minY)
+        XCTAssertLessThan(app.buttons["Black background"].frame.maxY, app.switches["Crop borders"].frame.minY)
+        XCTAssertLessThan(app.switches["Crop borders"].frame.maxY, app.buttons["All chapters"].frame.minY)
+        XCTAssertLessThan(app.buttons["All chapters"].frame.maxY, app.buttons["More settings"].frame.minY)
+        XCTAssertTrue(app.staticTexts["Saved for Sample Manga only"].exists)
         snap("26-reader-quick-sheet")
-        app.buttons["All reader settings"].tap()
+
+        // Each control changes the page behind the sheet and is remembered for the series.
+        app.buttons["White background"].tap()
+        XCTAssertTrue(app.buttons["White background"].isSelected)
+        app.buttons["Fit width"].tap()
+        XCTAssertTrue(app.buttons["Fit width"].isSelected)
+        app.switches["Crop borders"].tap()
+        XCTAssertEqual(app.switches["Crop borders"].value as? String, "1")
+        snap("28-reader-quick-sheet-changed")
+        dismissReaderSheet()
+        XCTAssertTrue(app.sliders["Page"].waitForExistence(timeout: 5))
+        app.buttons["Reader settings"].tap()
+        XCTAssertTrue(app.buttons["White background"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["White background"].isSelected)
+        XCTAssertTrue(app.buttons["Fit width"].isSelected)
+        XCTAssertEqual(app.switches["Crop borders"].value as? String, "1")
+        app.buttons["Black background"].tap()
+        app.buttons["Fit screen"].tap()
+        app.switches["Crop borders"].tap()
+
+        app.buttons["More settings"].tap()
         XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
         for (row, value) in [("Mode", "Automatic"), ("Direction", "Right to left"), ("Scale", "Fit screen"),
                              ("Tap zones", "Left and right"), ("Side padding", "0%"), ("Background", "Black")] {
@@ -59,5 +104,27 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(app.switches["Night light"].exists)
         XCTAssertFalse(app.sliders["Warmth"].exists)
         snap("27-reader-all-settings")
+    }
+
+    func testAllChaptersListsTheSeries() {
+        app.launchArguments = ["-UITestSeedLibrary", "-UITestMigrate", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let card = comicCard("Fixture Series (Scanlated)")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        tapRead()
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Page '")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Reader settings"].waitForExistence(timeout: 5))
+        app.buttons["Reader settings"].tap()
+        XCTAssertTrue(app.buttons["All chapters"].waitForExistence(timeout: 5))
+        app.buttons["All chapters"].tap()
+        XCTAssertTrue(app.navigationBars["Chapters"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Fixture Vol. 1 (Scan)"].exists)
+        XCTAssertTrue(app.buttons["Fixture Vol. 2 (Scan)"].exists)
+        snap("29-reader-all-chapters")
+        dismissReaderSheet()
     }
 }

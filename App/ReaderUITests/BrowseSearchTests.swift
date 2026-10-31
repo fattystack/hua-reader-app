@@ -12,17 +12,18 @@ final class BrowseSearchTests: ReaderUITestCase {
     func testSearchAllSourcesGroupsResultsByServer() {
         launchFixtures()
         snap("50-browse-sources")
-        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["extensions-row"].exists)
         XCTAssertTrue(app.buttons["Fixture Komga, komga.test"].exists)
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].exists)
-        let field = app.searchFields["Search all sources"]
+        let field = app.textFields["Search all sources"]
         field.tap()
         field.typeText("komga")
         XCTAssertTrue(app.buttons["Search all sources for \"komga\""].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Fixture Komga, komga.test"].exists)
         XCTAssertFalse(app.buttons["Fixture Library, opds.test"].exists)
         XCTAssertFalse(app.buttons["Import from Files and iCloud Drive"].exists)
-        field.buttons["Clear text"].tap()
+        app.buttons["Clear text"].tap()
 
         field.typeText("fixture")
         app.buttons["Search all sources for \"fixture\""].tap()
@@ -35,10 +36,10 @@ final class BrowseSearchTests: ReaderUITestCase {
         snap("51-browse-search-results")
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["2 Chapters"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["2 chapters"].waitForExistence(timeout: 10))
     }
 
-    func testLatestOpensRecentSeries() {
+    func testLongPressOffersLatestPinAndSettings() {
         launchFixtures()
         // Komga's Latest is in the row menu immediately; the row must not wait on a network check to lay it out.
         let komga = app.buttons["Fixture Komga, komga.test"]
@@ -46,35 +47,52 @@ final class BrowseSearchTests: ReaderUITestCase {
         komga.press(forDuration: 1.2)
         let latest = app.buttons["Latest"]
         XCTAssertTrue(latest.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Pin"].exists)
+        XCTAssertTrue(app.buttons["Source settings"].exists)
+        snap("53-browse-row-menu")
         latest.tap()
         XCTAssertTrue(app.staticTexts["Another Series"].waitForExistence(timeout: 10))
         snap("52-browse-latest")
     }
 
-    func testPinMovesTheSourceOutOfItsTypeSection() {
+    func testPinMovesTheSourceIntoPinned() {
         launchFixtures()
         let komga = app.buttons["Fixture Komga, komga.test"]
+        let files = app.buttons["Import from Files and iCloud Drive"]
         XCTAssertTrue(komga.waitForExistence(timeout: 10))
-        komga.swipeRight()
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Pinned"].exists)
+        XCTAssertLessThan(files.frame.minY, komga.frame.minY)
+        komga.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 5))
         app.buttons["Pin"].tap()
-        let files = app.buttons["Import from Files and iCloud Drive"]
-        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["All sources"].exists)
         XCTAssertLessThan(komga.frame.minY, files.frame.minY)
-        XCTAssertTrue(app.staticTexts["Your sources"].exists)
+
+        komga.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout: 5))
+        app.buttons["Unpin"].tap()
+        XCTAssertFalse(app.staticTexts["Pinned"].waitForExistence(timeout: 2))
     }
 
-    func testOpeningASourceMovesItToRecent() {
+    func testSourceSettingsDeletesAServer() {
         launchFixtures()
         let komga = app.buttons["Fixture Komga, komga.test"]
-        let files = app.buttons["Import from Files and iCloud Drive"]
         XCTAssertTrue(komga.waitForExistence(timeout: 10))
-        XCTAssertTrue(files.waitForExistence(timeout: 5))
-        XCTAssertLessThan(files.frame.minY, komga.frame.minY)
-        komga.tap()
-        XCTAssertTrue(app.navigationBars["Fixture Komga"].waitForExistence(timeout: 10))
-        app.navigationBars["Fixture Komga"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
-        XCTAssertLessThan(komga.frame.minY, files.frame.minY)
+        komga.press(forDuration: 1.2)
+        let settings = app.buttons["Source settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Fixture Komga"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["komga.test"].exists)
+        snap("54-browse-source-settings")
+        app.buttons["source-remove"].tap()
+        let confirm = app.sheets.firstMatch.buttons["Delete Server"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertFalse(komga.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Fixture Library, opds.test"].exists)
     }
 }

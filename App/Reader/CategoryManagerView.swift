@@ -2,8 +2,26 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+/// Categories as a sheet from the Library, with a Done button.
 struct CategoryManagerView: View {
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CategoryManagerPage()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// Categories as a page: pushed from More, or inside the Library's sheet.
+struct CategoryManagerPage: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
     @State private var draft: CategoryDraft?
@@ -11,76 +29,69 @@ struct CategoryManagerView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if categories.isEmpty {
-                    ContentUnavailableView {
-                        Label("No categories", systemImage: "folder")
-                    } description: {
-                        Text("Group comics you import, then filter the library by category.")
-                    } actions: {
-                        Button("New Category") { draft = .create }
-                    }
-                } else {
-                    List {
-                        ForEach(categories) { category in
-                            Button(category.name) { draft = .rename(category.id) }
-                                .swipeActions {
-                                    Button("Delete", role: .destructive) { pendingDelete = category }
-                                }
-                        }
+        Group {
+            if categories.isEmpty {
+                ContentUnavailableView {
+                    Label("No categories", systemImage: "folder")
+                } description: {
+                    Text("Group comics you import, then filter the library by category.")
+                } actions: {
+                    Button("New Category") { draft = .create }
+                }
+            } else {
+                List {
+                    ForEach(categories) { category in
+                        Button(category.name) { draft = .rename(category.id) }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { pendingDelete = category }
+                            }
                     }
                 }
-            }
-            .navigationTitle("Categories")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("New Category", systemImage: "plus") { draft = .create }
-                        .accessibilityLabel("New category")
-                }
-            }
-            .sheet(item: $draft) { draft in
-                CategoryNameSheet(
-                    title: draft.title,
-                    initialName: initialName(for: draft),
-                    onSave: { name in save(name, draft: draft) }
-                )
-            }
-            .confirmationDialog(
-                "Delete category?",
-                isPresented: Binding(
-                    get: { pendingDelete != nil },
-                    set: { if !$0 { pendingDelete = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingDelete
-            ) { category in
-                Button("Delete “\(category.name)”", role: .destructive) {
-                    modelContext.delete(category)
-                    try? modelContext.save()
-                    pendingDelete = nil
-                }
-            } message: { _ in
-                Text("Comics in this category stay in your library.")
-            }
-            .alert(
-                "Category",
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: { if !$0 { errorMessage = nil } }
-                )
-            ) {
-                Button("OK") { errorMessage = nil }
-            } message: {
-                Text(errorMessage ?? "")
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .navigationTitle("Categories")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("New Category", systemImage: "plus") { draft = .create }
+                    .accessibilityLabel("New category")
+            }
+        }
+        .sheet(item: $draft) { draft in
+            CategoryNameSheet(
+                title: draft.title,
+                initialName: initialName(for: draft),
+                onSave: { name in save(name, draft: draft) }
+            )
+        }
+        .confirmationDialog(
+            "Delete category?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { category in
+            Button("Delete “\(category.name)”", role: .destructive) {
+                modelContext.delete(category)
+                try? modelContext.save()
+                pendingDelete = nil
+            }
+        } message: { _ in
+            Text("Comics in this category stay in your library.")
+        }
+        .alert(
+            "Category",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        ) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
     }
 
     private func initialName(for draft: CategoryDraft) -> String {

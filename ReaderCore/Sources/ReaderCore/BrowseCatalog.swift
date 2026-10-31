@@ -1,10 +1,10 @@
 import Foundation
 
-/// A Browse source's type. Pinned and recent are placement, not types.
+/// A Browse source's type. v4 lists every type together; the type still answers a typed filter ("komga", "external").
 public enum BrowseSourceKind: String, Sendable, Equatable {
     case local, komga, kavita, opds, external
 
-    /// The section title used when this type is shown on its own.
+    /// The name a filter matches on, and what a settings page calls the type.
     public var title: String {
         switch self {
         case .local: "On This Device"
@@ -24,45 +24,27 @@ public struct BrowseCatalogEntry: Identifiable, Equatable, Sendable {
     public let kind: BrowseSourceKind
     /// Place in the pinned list. Nil when the source is not pinned. Lower comes first.
     public let pinIndex: Int?
-    /// When the source was last opened. Nil when it never has been.
-    public let openedAt: Date?
 
     public var isPinned: Bool { pinIndex != nil }
 
-    public init(id: String, name: String, detail: String, kind: BrowseSourceKind, pinIndex: Int?, openedAt: Date?) {
+    public init(id: String, name: String, detail: String, kind: BrowseSourceKind, pinIndex: Int?) {
         self.id = id
         self.name = name
         self.detail = detail
         self.kind = kind
         self.pinIndex = pinIndex
-        self.openedAt = openedAt
     }
 }
 
-/// A headed group of Browse rows. Pinned, then recent, then one section per source type.
+/// A headed group of Browse rows: Pinned, then All sources.
 public struct BrowseCatalogSection: Identifiable, Equatable, Sendable {
     public enum Group: String, Sendable, Equatable {
-        case pinned, recent, local, komga, kavita, opds, external
+        case pinned, all
 
         public var title: String {
             switch self {
             case .pinned: "Pinned"
-            case .recent: "Recent"
-            case .local: BrowseSourceKind.local.title
-            case .komga: BrowseSourceKind.komga.title
-            case .kavita: BrowseSourceKind.kavita.title
-            case .opds: BrowseSourceKind.opds.title
-            case .external: BrowseSourceKind.external.title
-            }
-        }
-
-        fileprivate init(_ kind: BrowseSourceKind) {
-            switch kind {
-            case .local: self = .local
-            case .komga: self = .komga
-            case .kavita: self = .kavita
-            case .opds: self = .opds
-            case .external: self = .external
+            case .all: "All sources"
             }
         }
     }
@@ -78,17 +60,11 @@ public struct BrowseCatalogSection: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Groups Browse the way the v3 source list does: pinned, then recently opened, then by type.
+/// Groups Browse the way the v4 source list does: pinned sources first, then every other source in one list.
 public enum BrowseCatalog {
-    /// How many recently opened sources stay in Recent. Older ones fall back to their type.
-    public static let recentLimit = 5
-
-    /// The type order under the leading sections, matching the v3 Browse frame.
-    public static let typeOrder: [BrowseSourceKind] = [.local, .komga, .kavita, .opds, .external]
-
-    /// Sections for `entries`. A pinned or recent source is listed once, in that leading section, not again under its type.
+    /// Sections for `entries`. A pinned source is listed once, under Pinned, not again under All sources.
+    /// All sources puts Files first and the rest in name order.
     /// `query` narrows every section by name, detail, type title, or type id ("local", "komga", …). Empty sections are dropped.
-    /// Filtering does not move a source into a different section.
     public static func sections(_ entries: [BrowseCatalogEntry], matching query: String) -> [BrowseCatalogSection] {
         let placed = place(entries)
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,21 +77,10 @@ public enum BrowseCatalog {
 
     private static func place(_ entries: [BrowseCatalogEntry]) -> [BrowseCatalogSection] {
         let pinned = entries.filter(\.isPinned).sorted(by: byPin)
-        let pinnedIDs = Set(pinned.map(\.id))
-        let recent = entries
-            .filter { !pinnedIDs.contains($0.id) && $0.openedAt != nil }
-            .sorted(by: byRecent)
-            .prefix(recentLimit)
-        let recentIDs = Set(recent.map(\.id))
-        let rest = entries.filter { !pinnedIDs.contains($0.id) && !recentIDs.contains($0.id) }
-
+        let rest = entries.filter { !$0.isPinned }.sorted(by: byPlace)
         var sections: [BrowseCatalogSection] = []
         if !pinned.isEmpty { sections.append(BrowseCatalogSection(group: .pinned, entries: pinned)) }
-        if !recent.isEmpty { sections.append(BrowseCatalogSection(group: .recent, entries: Array(recent))) }
-        for kind in typeOrder {
-            let rows = rest.filter { $0.kind == kind }.sorted(by: byName)
-            if !rows.isEmpty { sections.append(BrowseCatalogSection(group: .init(kind), entries: rows)) }
-        }
+        if !rest.isEmpty { sections.append(BrowseCatalogSection(group: .all, entries: rest)) }
         return sections
     }
 
@@ -128,6 +93,12 @@ public enum BrowseCatalog {
         text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
 
+    /// Files on this device leads All sources; everything else follows by name.
+    private static func byPlace(_ lhs: BrowseCatalogEntry, _ rhs: BrowseCatalogEntry) -> Bool {
+        if (lhs.kind == .local) != (rhs.kind == .local) { return lhs.kind == .local }
+        return byName(lhs, rhs)
+    }
+
     private static func byName(_ lhs: BrowseCatalogEntry, _ rhs: BrowseCatalogEntry) -> Bool {
         let order = naturalCompare(lhs.name, rhs.name)
         if order == 0 { return lhs.id < rhs.id }
@@ -138,13 +109,6 @@ public enum BrowseCatalog {
         let left = lhs.pinIndex ?? .max
         let right = rhs.pinIndex ?? .max
         if left != right { return left < right }
-        return byName(lhs, rhs)
-    }
-
-    private static func byRecent(_ lhs: BrowseCatalogEntry, _ rhs: BrowseCatalogEntry) -> Bool {
-        let left = lhs.openedAt ?? .distantPast
-        let right = rhs.openedAt ?? .distantPast
-        if left != right { return left > right }
         return byName(lhs, rhs)
     }
 }

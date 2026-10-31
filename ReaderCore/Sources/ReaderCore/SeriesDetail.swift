@@ -214,12 +214,26 @@ public struct SeriesChapterState: Equatable, Sendable {
 }
 
 public enum SeriesDetailCopy {
+    /// "248 chapters", the v4 list header.
     public static func heading(count: Int) -> String {
-        "\(count) \(count == 1 ? "Chapter" : "Chapters")"
+        "\(count) \(count == 1 ? "chapter" : "chapters")"
     }
 
     public static func sortValue(newestFirst: Bool) -> String {
         newestFirst ? "Newest first" : "Oldest first"
+    }
+
+    /// What VoiceOver reads on the sort/filter button: the order, then "Downloaded" while that filter is on.
+    public static func sortFilterValue(newestFirst: Bool?, downloadedOnly: Bool) -> String {
+        var parts: [String] = []
+        if let newestFirst { parts.append(sortValue(newestFirst: newestFirst)) }
+        if downloadedOnly { parts.append("Downloaded") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// "Page 14 of 22" for the chapter in progress; `page` is 1-based.
+    public static func pageText(page: Int, of count: Int) -> String {
+        count > 0 ? "Page \(page) of \(count)" : "Page \(page)"
     }
 
     public static func libraryHint(inLibrary: Bool) -> String {
@@ -242,5 +256,117 @@ public enum SeriesDownloadOffer: Equatable, Sendable {
         case .inProgress: return .busy
         case .downloaded: return .done
         }
+    }
+}
+
+/// The one Continue button on the v4 series page.
+public enum SeriesContinueLabel {
+    /// "Start reading" for an unread series, "Continue Ch. 112" (or just "Continue") while one is under way, "Read again" once every chapter is read.
+    public static func text(verb: SeriesResumeVerb, chapterTitle: String?) -> String {
+        switch verb {
+        case .start: "Start reading"
+        case .readAgain: "Read again"
+        case .resume: chapterTitle.flatMap(shortTitle).map { "Continue \($0)" } ?? "Continue"
+        }
+    }
+
+    /// "Ch. 112" from "Chapter 112: The Fall" or "Ch.112", "Vol. 3" from "Fixture Volume 3"; nil when the title has no numbered chapter or volume.
+    public static func shortTitle(_ title: String) -> String? {
+        let tokens = tokens(title)
+        let chapterWords: Set<String> = ["chapter", "chap", "ch", "episode", "ep"]
+        let volumeWords: Set<String> = ["volume", "vol", "v"]
+        for (index, token) in tokens.enumerated() where index + 1 < tokens.count {
+            let next = tokens[index + 1]
+            guard next.first?.isNumber == true else { continue }
+            if chapterWords.contains(token) { return "Ch. \(next)" }
+            if volumeWords.contains(token) { return "Vol. \(next)" }
+        }
+        return nil
+    }
+
+    /// Lowercased runs of letters and runs of digits (a decimal point inside a number stays, "12.5"); everything else separates.
+    private static func tokens(_ title: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var numeric = false
+        func flush() {
+            let trimmed = current.hasSuffix(".") ? String(current.dropLast()) : current
+            if !trimmed.isEmpty { tokens.append(trimmed) }
+            current = ""
+        }
+        for character in title.lowercased() {
+            if character.isLetter {
+                if numeric { flush() }
+                numeric = false
+                current.append(character)
+            } else if character.isNumber {
+                if !numeric { flush() }
+                numeric = true
+                current.append(character)
+            } else if character == ".", numeric, !current.isEmpty, !current.contains(".") {
+                current.append(character)
+            } else {
+                flush()
+                numeric = false
+            }
+        }
+        flush()
+        return tokens
+    }
+}
+
+/// What the Download button on the series page offers.
+public enum SeriesDownloadScope: CaseIterable, Hashable, Sendable {
+    case next
+    case unread
+    case all
+
+    public static let nextCount = 5
+
+    public var title: String {
+        switch self {
+        case .next: "Next \(Self.nextCount)"
+        case .unread: "Unread"
+        case .all: "All"
+        }
+    }
+}
+
+/// One chapter as the Download menu sees it: its read state and whether a copy is already on the device (or on its way).
+public struct SeriesDownloadCandidate: Equatable, Sendable {
+    public var id: String
+    public var read: SeriesReadState
+    public var downloaded: Bool
+
+    public init(id: String, read: SeriesReadState, downloaded: Bool) {
+        self.id = id
+        self.read = read
+        self.downloaded = downloaded
+    }
+}
+
+public enum SeriesDownloadPick {
+    /// The chapter ids a scope downloads, from `chapters` in reading order. Chapters already downloaded or downloading are skipped.
+    /// Next counts from the chapter Continue would open: the one in progress, else the first unread. Nothing when every chapter is read.
+    public static func ids(_ scope: SeriesDownloadScope, in chapters: [SeriesDownloadCandidate]) -> [String] {
+        switch scope {
+        case .all:
+            return chapters.filter { !$0.downloaded }.map(\.id)
+        case .unread:
+            return chapters.filter { !$0.downloaded && $0.read != .read }.map(\.id)
+        case .next:
+            let states = chapters.map { SeriesChapterState(id: $0.id, read: $0.read) }
+            guard let target = SeriesResume.target(in: states, readAgain: false),
+                  let start = chapters.firstIndex(where: { $0.id == target.id }) else { return [] }
+            return Array(chapters[start...].filter { !$0.downloaded }.prefix(SeriesDownloadScope.nextCount).map(\.id))
+        }
+    }
+}
+
+public enum SeriesMarkRead {
+    /// The chapters before `id` in reading order that are not read yet: what "Mark previous as read" marks.
+    public static func previous(of id: String, in chapters: [SeriesChapterState]) -> [String] {
+        guard let index = chapters.firstIndex(where: { $0.id == id }) else { return [] }
+        return chapters[..<index].filter { $0.read != .read }.map(\.id)
     }
 }

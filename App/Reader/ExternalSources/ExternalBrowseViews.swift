@@ -6,6 +6,8 @@ struct ExternalSourceRoute: Hashable {
     let pkg: String
     let name: String
     var icon: URL?
+    /// Open on the Latest list instead of Popular (the row's long-press menu).
+    var latest = false
 }
 
 struct ExternalSeriesRoute: Hashable {
@@ -20,28 +22,13 @@ extension ExternalSources {
     static func adapter(_ pkg: String) async -> any ExternalSourceAdapter { await ExternalSourceRegistry.shared.adapter(for: pkg) }
 }
 
-/// Browse's "External" rows: one per installed package.
-struct ExternalSourceRow: View {
-    let package: ExternalPackage
-
-    var body: some View {
-        NavigationLink(value: ExternalSourceRoute(pkg: package.pkg, name: package.name, icon: package.icon)) {
-            SourceLine(
-                name: package.name,
-                detail: [package.lang, package.sourceCount > 1 ? ExternalSources.count(package.sourceCount, "source") : nil]
-                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-                showsChevron: false
-            )
-        }
-        .accessibilityIdentifier("external-source-\(package.pkg)")
-    }
-}
-
 /// A package's icon: the copy saved at install, else its repository's link (http/https, 2 MB cap); its first letter while loading or on failure.
 struct SourceIcon: View {
     let url: URL?
     var file: URL?
     let name: String
+    /// 32pt and r8 by default, the Browse source row size.
+    var size: CGFloat = 32
     private static let maxBytes = 2 << 20
     private static let cache = NSCache<NSURL, UIImage>()
     @State private var image: UIImage?
@@ -52,13 +39,14 @@ struct SourceIcon: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: size * 14 / 32, weight: .bold))
+                    .foregroundStyle(Theme.label)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.raised)
             }
         }
-        .frame(width: 30, height: 30)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
         .accessibilityHidden(true)
         .task(id: [file, url]) {
             if let file, let local = UIImage(contentsOfFile: file.path) { image = local; return }
@@ -140,6 +128,11 @@ struct ExternalSourceView: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+
+    init(route: ExternalSourceRoute) {
+        self.route = route
+        _feed = State(initialValue: route.latest ? .latest : .popular)
+    }
 
     var body: some View {
         let saved = savedSeries.externalByKey
@@ -320,8 +313,6 @@ struct ExternalSeriesView: View {
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)))
     }
 
-    private var missing: [ExternalChapter] { chapters.filter { status(of: $0, library: seriesComics) == .notDownloaded } }
-
     private var sourceBase: String { route.baseURL.isEmpty ? resolvedBase : route.baseURL }
 
     /// The series page, or the source's site when the series link is only a path.
@@ -354,6 +345,7 @@ struct ExternalSeriesView: View {
             readAgain: SeriesDetailCapabilities.external.readAgainWhenFinished
         ).flatMap { target in chapters.first { $0.url == target.id } }
         let longPress: (() -> Void)? = SeriesDetailCapabilities.external.libraryLongPress ? { changeLibrary() } : nil
+        let localComics = seriesComics
         SeriesDetailView(
             title: series.title,
             author: series.author.isEmpty ? nil : series.author,
@@ -362,20 +354,24 @@ struct ExternalSeriesView: View {
             chapters: shown.map { chapter in
                 SeriesChapterItem(
                     id: chapter.url,
-                    label: AnyView(ExternalChapterRow(chapter: chapter, opening: opening == chapter)),
-                    trailing: AnyView(downloadButton(chapter, library: seriesComics)),
+                    title: chapter.name,
+                    subtitle: Self.detail(of: chapter),
+                    read: .unread,
+                    download: downloadState(chapter, library: localComics),
                     enabled: opening == nil,
+                    opening: opening == chapter,
                     open: { open(chapter) }
                 )
             },
             heading: SeriesDetailCopy.heading(count: chapters.count),
             showsChapters: !chapters.isEmpty,
             sort: SeriesDetailCapabilities.external.sort
-                ? SeriesSortControl(newestFirst: !oldestFirst) { oldestFirst.toggle() } : nil,
+                ? SeriesSortControl(newestFirst: !oldestFirst) { oldestFirst = !$0 } : nil,
             resume: resumeChapter.map { chapter in
-                SeriesResumeControl(
-                    title: SeriesResumeTitles.streaming.start,
-                    accessibilityLabel: "Start \(chapter.name)",
+                let label = SeriesContinueLabel.text(verb: .start, chapterTitle: chapter.name)
+                return SeriesResumeControl(
+                    title: label,
+                    accessibilityLabel: "\(label) \(chapter.name)",
                     busy: opening != nil
                 ) { open(chapter) }
             },
@@ -386,8 +382,16 @@ struct ExternalSeriesView: View {
                 action: changeLibrary,
                 longPress: longPress
             ),
-            share: nil,
             tracking: nil,
+            download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics) : nil,
+            more: SeriesMoreMenu(
+                share: nil,
+                openInWebView: seriesBrowserURL.map { url -> () -> Void in
+                    { browser = BrowserRequest(url: url, packageID: route.pkg) }
+                },
+                migrateName: series.title,
+                categories: SeriesCategoriesTarget(seriesName: series.title, saved: saved)
+            ),
             isLoading: false,
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)),
@@ -403,22 +407,6 @@ struct ExternalSeriesView: View {
         }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let url = seriesBrowserURL {
-                        Button("Open in Browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
-                    }
-                    Button("Download All Chapters") {
-                        downloads.add(missing, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
-                    }
-                    .disabled(missing.isEmpty)
-                } label: {
-                    Image(systemName: "arrow.down.circle")
-                }
-                .accessibilityLabel("Download options")
-            }
-        }
         .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil }) { original in
@@ -527,20 +515,44 @@ struct ExternalSeriesView: View {
         return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: chapter.name), library: Set(library.keys))
     }
 
-    private func downloadButton(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> some View {
+    private func downloadState(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> SeriesChapterDownload {
         let status = status(of: chapter, library: library)
-        let comic = library[DownloadItem.stem(of: chapter.name)]
-        return SeriesDownloadButton(
-            title: chapter.name,
-            offer: SeriesDownloadOffer.offer(
-                sourceDownloads: SeriesDetailCapabilities.external.downloads, canFetch: true, status: status
-            ),
-            download: {
-                downloads.add([chapter], series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
-            },
-            open: { openComic = comic?.id },
-            canOpen: comic != nil
-        )
+        let offer = SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.external.downloads, canFetch: true, status: status)
+        switch offer {
+        case .hidden:
+            return .unavailable
+        case .ready:
+            return .ready { download([chapter]) }
+        case .busy:
+            return .busy
+        case .done:
+            return .done(open: library[DownloadItem.stem(of: chapter.name)].map { comic -> () -> Void in { openComic = comic.id } })
+        }
+    }
+
+    private func download(_ chapters: [ExternalChapter]) {
+        downloads.add(chapters, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
+    }
+
+    /// Next 5, Unread and All, in reading order. The source reports no progress, so Unread is every chapter not on the device.
+    private func downloadControl(library: [String: ComicRecord]) -> SeriesDownloadControl {
+        let ordered = SeriesChapterOrder.readingOrder(chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst)
+        let candidates = ordered.map {
+            SeriesDownloadCandidate(id: $0.url, read: .unread, downloaded: status(of: $0, library: library) != .notDownloaded)
+        }
+        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
+        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
+            let ids = Set(picks[scope] ?? [])
+            download(ordered.filter { ids.contains($0.url) })
+        }
+    }
+
+    /// Scanlator and upload date, whichever the source gave; nil with neither.
+    private static func detail(of chapter: ExternalChapter) -> String? {
+        let date = chapter.date_upload > 0
+            ? Date(timeIntervalSince1970: TimeInterval(chapter.date_upload) / 1000).formatted(date: .abbreviated, time: .omitted) : ""
+        let parts = [chapter.scanlator, date].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func load() async {
@@ -559,35 +571,6 @@ struct ExternalSeriesView: View {
                 failedChapter = nil
             }
         }
-    }
-}
-
-private struct ExternalChapterRow: View {
-    let chapter: ExternalChapter
-    let opening: Bool
-
-    /// Scanlator and upload date, whichever the source gave.
-    private var detail: String {
-        let date = chapter.date_upload > 0
-            ? Date(timeIntervalSince1970: TimeInterval(chapter.date_upload) / 1000).formatted(date: .abbreviated, time: .omitted) : ""
-        return [chapter.scanlator, date].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(chapter.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            }
-            Spacer(minLength: 0)
-            if opening { ProgressView() }
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 

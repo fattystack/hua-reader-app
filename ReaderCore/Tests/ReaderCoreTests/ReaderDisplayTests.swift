@@ -82,6 +82,44 @@ import Testing
         #expect(resolved.warmth == 0)
     }
 
+    @Test func scaleAndCropFollowTheSeriesThenTheDefaults() {
+        let (store, name) = defaults()
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(ReaderScale.fitWidth.rawValue, forKey: ReaderScale.key)
+        store.set(true, forKey: PageLayoutSettings.cropBordersKey)
+        let app = ReaderDisplaySettings.load(from: store)
+        #expect(app.scale == ReaderScale.fitWidth.rawValue)
+        #expect(app.cropBorders == true)
+
+        ReaderSessionSettings(scale: ReaderScale.original.rawValue, cropBorders: false).save(to: store, scope: "series")
+        let resolved = ReaderSessionSettings.load(from: store, scope: "series").resolved(app)
+        #expect(resolved.scale == ReaderScale.original.rawValue)
+        #expect(resolved.cropBorders == false)
+        #expect(ReaderSessionSettings.load(from: store, scope: "other").resolved(app).scale == ReaderScale.fitWidth.rawValue)
+
+        // An unknown scale name is no override. Only the sheet's three choices survive: brightness is global
+        // and a night light or spreads override from an older build has no control to clear it.
+        let odd = ReaderSessionSettings(background: "gray", brightness: 0.5, spreads: false, nightLight: true, scale: "huge").clamped()
+        #expect(odd.scale == nil)
+        #expect(odd.sheetChoices == ReaderSessionSettings(background: "gray"))
+        let kept = odd.sheetChoices.resolved(.default)
+        #expect(kept.brightness == 1)
+        #expect(kept.nightLight == false)
+        #expect(kept.spreads == true)
+        #expect(kept.background == "gray")
+    }
+
+    @Test func aSessionSavedBeforeScaleExistedStillLoads() {
+        let (store, name) = defaults()
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(Data(#"{"background":"white","brightness":0.6}"#.utf8), forKey: ReaderSessionSettings.storageKey(scope: "old"))
+        let loaded = ReaderSessionSettings.load(from: store, scope: "old")
+        #expect(loaded.background == "white")
+        #expect(loaded.brightness == 0.6)
+        #expect(loaded.scale == nil)
+        #expect(loaded.cropBorders == nil)
+    }
+
     @Test func garbageSessionDataIsNoOverride() {
         let (store, name) = defaults()
         defer { store.removePersistentDomain(forName: name) }

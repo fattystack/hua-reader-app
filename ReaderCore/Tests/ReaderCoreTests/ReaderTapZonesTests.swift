@@ -3,7 +3,7 @@ import Testing
 @testable import ReaderCore
 
 @Suite struct ReaderTapZonesTests {
-    @Test(arguments: [ReadingMode.ltr, .rtl, .vertical])
+    @Test(arguments: [ReadingMode.ltr, .rtl, .vertical, .verticalPaged])
     func bandsTileTheWidthAndMatchTheHitTest(mode: ReadingMode) {
         let zones = ReaderTapZones.zones(for: mode)
         #expect(zones.count == 3)
@@ -28,7 +28,7 @@ import Testing
     }
 
     @Test func leftToRightAndVerticalPutNextOnTheRight() {
-        for mode in [ReadingMode.ltr, .vertical] {
+        for mode in [ReadingMode.ltr, .vertical, .verticalPaged] {
             #expect(ReaderTapZones.action(xFraction: 0.1, mode: mode) == .previous)
             #expect(ReaderTapZones.action(xFraction: 0.5, mode: mode) == .menu)
             #expect(ReaderTapZones.action(xFraction: 0.9, mode: mode) == .next)
@@ -37,6 +37,7 @@ import Testing
         #expect(ReaderTapZones.visualStep(for: .next, mode: .ltr) == 1)
         #expect(ReaderTapZones.visualStep(for: .previous, mode: .ltr) == -1)
         #expect(ReaderTapZones.visualStep(for: .next, mode: .vertical) == nil)
+        #expect(ReaderTapZones.visualStep(for: .previous, mode: .verticalPaged) == nil)
         #expect(ReaderTapZones.visualStep(for: .menu, mode: .ltr) == nil)
     }
 
@@ -66,9 +67,23 @@ import Testing
         #expect(ReaderTapZones.scrolledOffset(current: limit - 10, viewport: 800, content: 5000, forward: true) == limit)
         #expect(ReaderTapZones.scrolledOffset(current: 40, viewport: 800, content: 200, forward: true) == 0)
         #expect(ReaderTapZones.scrolledOffset(current: -30, viewport: 800, content: 5000, forward: true) == 570)
+        // The paged strip moves a whole page per tap.
+        #expect(ReaderTapZones.scrolledOffset(current: 800, viewport: 800, content: 5000, forward: true, advance: 1) == 1600)
+        #expect(ReaderTapZones.scrolledOffset(current: 800, viewport: 800, content: 5000, forward: false, advance: 1) == 0)
     }
 
-    @Test(arguments: [ReadingMode.ltr, .rtl, .vertical])
+    @Test func bothStripsCountAsVerticalAndTheLabelsMatchTheSheet() {
+        #expect(ReadingMode.vertical.isVertical)
+        #expect(ReadingMode.verticalPaged.isVertical)
+        #expect(!ReadingMode.ltr.isVertical)
+        #expect(!ReadingMode.rtl.isVertical)
+        #expect(ReadingMode.vertical.label == "Webtoon")
+        #expect(ReadingMode.verticalPaged.label == "Vertical")
+        #expect(ReadingMode(rawValue: "vertical") == .vertical)
+        #expect(ReaderScale.allCases.map(\.shortLabel) == ["Screen", "Width", "Original"])
+    }
+
+    @Test(arguments: [ReadingMode.ltr, .rtl, .vertical, .verticalPaged])
     func lShapeTurnsOnTheTopAndBottomBandsAndKeepsTheSidesInTheMiddle(mode: ReadingMode) {
         let zones = ReaderTapZones.zones(for: mode, layout: .lShape)
         #expect(zones.count == 5)

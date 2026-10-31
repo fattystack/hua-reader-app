@@ -3,7 +3,11 @@ import Foundation
 public enum ReadingMode: String, Codable, CaseIterable, Sendable, Identifiable {
     case ltr
     case rtl
+    /// The continuous strip, every page as wide as the screen with no gap between them. Shown as Webtoon.
+    /// The raw value is the one stored since the first release, when this was the only vertical mode.
     case vertical
+    /// Pages stacked top to bottom, each fitted to the screen, snapping one page at a time. Shown as Vertical.
+    case verticalPaged
 
     public var id: String { rawValue }
 
@@ -11,7 +15,8 @@ public enum ReadingMode: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .ltr: "Left to Right"
         case .rtl: "Right to Left"
-        case .vertical: "Vertical"
+        case .vertical: "Webtoon"
+        case .verticalPaged: "Vertical"
         }
     }
 
@@ -20,6 +25,15 @@ public enum ReadingMode: String, Codable, CaseIterable, Sendable, Identifiable {
         case .ltr: "Comics"
         case .rtl: "Manga"
         case .vertical: "Webtoon"
+        case .verticalPaged: "Pages"
+        }
+    }
+
+    /// True for both strips: pages are stacked and the reader scrolls down.
+    public var isVertical: Bool {
+        switch self {
+        case .vertical, .verticalPaged: true
+        case .ltr, .rtl: false
         }
     }
 

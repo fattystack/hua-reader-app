@@ -8,7 +8,9 @@ extension ReaderSessionSettings {
         keepAwake: Bool,
         spreads: Bool,
         nightLight: Bool,
-        warmth: Double
+        warmth: Double,
+        scale: String = ReaderScale.fitScreen.rawValue,
+        cropBorders: Bool = false
     ) -> ReaderDisplaySettings {
         resolved(ReaderDisplaySettings(
             background: background,
@@ -16,9 +18,21 @@ extension ReaderSessionSettings {
             keepAwake: keepAwake,
             spreads: spreads,
             nightLight: nightLight,
-            warmth: warmth
+            warmth: warmth,
+            scale: scale,
+            cropBorders: cropBorders
         ))
     }
+
+    /// Where the library reader keeps a series' choices: the series name, or the comic itself when it has none.
+    static func libraryScope(series: String?, comicID: UUID) -> String {
+        if let series, !series.isEmpty { return "library:" + series }
+        return comicID.uuidString
+    }
+}
+
+extension ReaderDisplaySettings {
+    var readerScale: ReaderScale { ReaderScale(rawValue: scale) ?? .fitScreen }
 }
 
 /// A control binding for one field of the open comic or series. Nil in the session means the app default (`fallback`).
@@ -40,5 +54,14 @@ func readerOverrideBinding<T>(
                 next.save(to: .standard, scope: scope)
             }
         }
+    )
+}
+
+/// A raw-value binding as its enum, for the sheet's pickers. An unknown stored value reads as `fallback`.
+@MainActor
+func readerEnumBinding<Value: RawRepresentable>(_ raw: Binding<Value.RawValue>, fallback: Value) -> Binding<Value> {
+    Binding(
+        get: { Value(rawValue: raw.wrappedValue) ?? fallback },
+        set: { raw.wrappedValue = $0.rawValue }
     )
 }

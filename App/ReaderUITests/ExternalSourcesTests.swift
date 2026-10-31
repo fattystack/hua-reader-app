@@ -110,16 +110,16 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snap("97-external-browse")
-        let names = app.searchFields.firstMatch
+        let names = app.textFields["Search all sources"]
         names.tap()
         names.typeText("nothing like it")
         XCTAssertTrue(app.buttons["Search all sources for \"nothing like it\""].waitForExistence(timeout: 5))
         XCTAssertFalse(row.waitForExistence(timeout: 2), "typing filters installed sources by name")
-        names.buttons["Clear text"].tap()
+        app.buttons["Clear text"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
         row.tap()
@@ -140,7 +140,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
 
-        let all = app.searchFields.firstMatch
+        let all = app.textFields["Search all sources"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         all.tap()
         all.typeText("Three\n")
@@ -177,7 +177,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         revealReaderChrome()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        let webtoon = app.buttons["Strip"]
+        let webtoon = app.buttons["Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Left to right"].isSelected)
         webtoon.tap()
@@ -197,15 +197,28 @@ final class ExternalSourcesTests: ReaderUITestCase {
         dismissReaderSheet()
         app.buttons["Close"].tap()
 
-        let download = app.buttons["Download Chapter 1"]
-        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        // No icon on the row: Download is on the swipe, and the downloaded copy opens from the long-press.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        let download = app.buttons["Download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5))
         download.tap()
-        let done = app.buttons["Downloaded Chapter 1"]
-        XCTAssertTrue(done.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Download Chapter 2"].exists)
+
+        // Downloaded is a filter, not a glyph: the sheet narrows the list to the chapter once its file is in.
+        app.buttons["Sort and filter chapters"].tap()
+        let downloaded = app.switches["Downloaded"]
+        XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
+        downloaded.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 2,'")).firstMatch.exists)
         snap("102-external-downloaded")
 
-        done.tap()
+        row.press(forDuration: 1)
+        let open = app.buttons["Open Downloaded Copy"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
     }
 
@@ -236,7 +249,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         settings.tap()
-        let webtoon = app.buttons["Strip"]
+        let webtoon = app.buttons["Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         webtoon.tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))

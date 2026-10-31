@@ -18,7 +18,7 @@ final class NovelTests: ReaderUITestCase {
     func testLabsSwitchIsOffByDefault() {
         launch(.seeded)
         tab("More").tap()
-        let labs = app.buttons["more-labs"]
+        let labs = app.buttons["Labs"]
         XCTAssertTrue(labs.waitForExistence(timeout: 5))
         labs.tap()
         let toggle = app.switches["labs-novels"]

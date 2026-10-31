@@ -132,7 +132,7 @@ public enum ReaderTapZones {
     /// scrolling do not turn a paged slot.
     public static func visualStep(for action: ReaderTapAction, mode: ReadingMode) -> Int? {
         switch (action, mode) {
-        case (.menu, _), (_, .vertical):
+        case (.menu, _), (_, .vertical), (_, .verticalPaged):
             nil
         case (.next, .rtl):
             -1
@@ -147,9 +147,12 @@ public enum ReaderTapZones {
 
     /// The content offset after a vertical next (`forward`) or previous tap.
     /// Clamped to the scrollable range, so the ends of a chapter stay put.
-    public static func scrolledOffset(current: Double, viewport: Double, content: Double, forward: Bool) -> Double {
+    /// `advance` is the fraction of the viewport one tap moves: the webtoon step, or a whole page in the paged strip.
+    public static func scrolledOffset(
+        current: Double, viewport: Double, content: Double, forward: Bool, advance: Double = verticalAdvanceFraction
+    ) -> Double {
         let viewport = max(0, viewport)
-        let travel = viewport * verticalAdvanceFraction
+        let travel = viewport * max(0, advance)
         let proposed = current + (forward ? travel : -travel)
         let limit = max(0, content - viewport)
         return min(max(0, proposed), limit)

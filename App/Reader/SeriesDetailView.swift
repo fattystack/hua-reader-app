@@ -1,19 +1,52 @@
 import ReaderCore
+import SwiftData
 import SwiftUI
 
-/// One chapter row on the shared series page. The label and the download control stay with the source,
-/// so a row keeps the wording and actions it already had.
+/// One chapter row on the shared series page. The row draws itself from these fields, so every source gets the same quiet row:
+/// title, an optional date line, the page in progress in accent, and a dot for a chapter that is new. Actions live on swipe and long-press.
 struct SeriesChapterItem: Identifiable {
     var id: String
-    var label: AnyView
-    var trailing: AnyView
-    var enabled: Bool = true
+    var title: String
+    /// Date or scanlator under the title; nil leaves the row to its title and progress.
+    var subtitle: String?
+    var read: SeriesReadState
+    /// "Page 14 of 22" for the chapter in progress, drawn in accent after the subtitle.
+    var progress: String?
+    /// A chapter the Updates check found and the reader has not opened yet.
+    var isNew = false
+    var download: SeriesChapterDownload = .unavailable
+    var enabled = true
+    /// A spinner while the source fetches the chapter's pages.
+    var opening = false
     var open: () -> Void
+    /// Nil when the source cannot store read state for this chapter.
+    var markRead: (() -> Void)?
+    /// Nil when there is nothing before this chapter to mark, or the source cannot.
+    var markPreviousRead: (() -> Void)?
+}
+
+/// Whether a chapter can be downloaded, is downloading, or is already on the device.
+enum SeriesChapterDownload {
+    case unavailable
+    case ready(() -> Void)
+    case busy
+    /// `open` shows the downloaded copy; nil while the file is still being imported.
+    case done(open: (() -> Void)?)
+
+    var isDownloaded: Bool {
+        if case .done = self { return true }
+        return false
+    }
+
+    var isOffered: Bool {
+        if case .unavailable = self { return false }
+        return true
+    }
 }
 
 struct SeriesSortControl {
     var newestFirst: Bool
-    var toggle: () -> Void
+    var set: (Bool) -> Void
 }
 
 struct SeriesResumeControl {
@@ -43,8 +76,26 @@ struct SeriesTrackingControl {
     var action: () -> Void
 }
 
-/// The series page every source uses: cover and title, About, Add to Library, Continue/Start, and the chapter list.
-/// The cover is one view, 112 by 168, clipped to `Theme.coverRadius`. It is the source of the reader zoom when the caller passes `zoom`.
+/// The Download icon button: Next 5, Unread and All, each disabled when it has nothing to fetch.
+struct SeriesDownloadControl {
+    var counts: [SeriesDownloadScope: Int]
+    var download: (SeriesDownloadScope) -> Void
+}
+
+/// What the ⋯ menu in the navigation bar offers. Items the source cannot do are left nil and hidden.
+struct SeriesMoreMenu {
+    var share: SeriesShareControl?
+    /// Opens the series on the source's own site in the in-app browser.
+    var openInWebView: (() -> Void)?
+    /// The Library name Migrate searches the other sources for.
+    var migrateName: String?
+    var categories: SeriesCategoriesTarget?
+
+    var isEmpty: Bool { share == nil && openInWebView == nil && migrateName == nil && categories == nil }
+}
+
+/// The series page every source uses: cover and title, one Continue button with three icon buttons, About, and the chapter list.
+/// The cover is one view, 116 by 174, clipped to `Theme.coverRadius`. It is the source of the reader zoom when the caller passes `zoom`.
 struct SeriesDetailView: View {
     var title: String
     var author: String?
@@ -56,8 +107,9 @@ struct SeriesDetailView: View {
     var sort: SeriesSortControl?
     var resume: SeriesResumeControl?
     var library: SeriesLibraryControl?
-    var share: SeriesShareControl?
     var tracking: SeriesTrackingControl?
+    var download: SeriesDownloadControl?
+    var more = SeriesMoreMenu()
     var isLoading: Bool
     var isEmpty: Bool
     var cover: AnyView
@@ -67,19 +119,58 @@ struct SeriesDetailView: View {
     var zoom: Namespace.ID?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var downloadedOnly = false
+    @State private var showingSortFilter = false
+    @State private var migrating = false
+    @State private var editingCategories: SeriesCategoriesTarget?
+
+    @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
+
+    private var rowInsets: EdgeInsets { EdgeInsets(top: 0, leading: Theme.margin, bottom: 0, trailing: Theme.margin) }
+
+    private var hasDownloadableChapters: Bool { chapters.contains { $0.download.isOffered } }
+    private var hasSortFilter: Bool { sort != nil || hasDownloadableChapters }
+    private var shownChapters: [SeriesChapterItem] { downloadedOnly ? chapters.filter { $0.download.isDownloaded } : chapters }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+        List {
+            Group {
                 header
                 if hasActions { actionRow }
                 SeriesAboutSection(info: about)
                 banner
-                if showsChapters { chapterSection }
-                footer
+                if showsChapters { chapterHeader }
             }
-            .padding(.bottom, 24)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            if showsChapters {
+                ForEach(shownChapters) { chapter in
+                    SeriesChapterRow(item: chapter)
+                        .listRowInsets(rowInsets)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                if downloadedOnly, shownChapters.isEmpty, !chapters.isEmpty {
+                    Text("No downloaded chapters")
+                        .font(Theme.row)
+                        .foregroundStyle(Theme.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .listRowInsets(rowInsets)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            footer
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .overlay {
             if isLoading {
                 ProgressView()
@@ -87,150 +178,345 @@ struct SeriesDetailView: View {
                 ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let resume {
-                resumeButton(resume)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: .infinity)
+        .toolbar {
+            if !more.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
             }
+        }
+        .sheet(isPresented: $showingSortFilter) {
+            SeriesSortFilterSheet(sort: sort, showsFilter: hasDownloadableChapters, downloadedOnly: $downloadedOnly)
+        }
+        .sheet(item: $editingCategories) { SeriesCategoriesSheet(target: $0) }
+        .navigationDestination(isPresented: $migrating) {
+            if let name = more.migrateName { MigrateTargetView(seriesName: name) }
         }
     }
 
-    /// A single cover view. Do not wrap it: it is the zoom source, so it has to be the view that is 112 by 168.
+    // MARK: Header
+
+    /// A single cover view. Do not wrap it: it is the zoom source, so it has to be the view that is 116 by 174.
     private var header: some View {
-        HStack(alignment: .bottom, spacing: 16) {
+        HStack(alignment: .bottom, spacing: 18) {
             cover
-                .frame(width: 112, height: 168)
+                .frame(width: 116, height: 174)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
                 .readerZoomSource(in: zoom)
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                Text(title)
+                    .font(.system(size: titleSize, weight: .bold))
+                    .tracking(-0.5)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let author, !author.isEmpty {
-                    Text(author).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(author).font(.subheadline).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let meta, !meta.isEmpty {
-                    Text(meta).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(meta).font(Theme.caption).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(.bottom, 4)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.horizontal, Theme.margin)
+        .padding(.top, 16)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var hasActions: Bool { library != nil || share != nil || tracking != nil }
+    // MARK: Actions
 
-    private var actionItems: [AnyView] {
-        var items: [AnyView] = []
-        if let library { items.append(AnyView(libraryButton(library))) }
-        if let share { items.append(AnyView(shareButton(share))) }
-        if let tracking { items.append(AnyView(trackingButton(tracking))) }
-        return items
-    }
+    private var hasActions: Bool { resume != nil || library != nil || tracking != nil || download != nil }
 
+    /// Continue takes the width that is left; the icon buttons are 50 points square. Accessibility sizes stack the two groups.
     private var actionRow: some View {
-        let items = actionItems
-        return Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: 0) { ForEach(Array(items.enumerated()), id: \.offset) { $0.element } }
-            } else {
-                HStack(alignment: .top, spacing: 0) { ForEach(Array(items.enumerated()), id: \.offset) { $0.element } }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    private func libraryButton(_ control: SeriesLibraryControl) -> some View {
-        LibraryAddButton(control: control)
-    }
-
-    private func shareButton(_ share: SeriesShareControl) -> some View {
         Group {
-            if let url = share.url {
-                ShareLink(item: url, subject: Text(share.title)) { actionLabel("Share", "square.and.arrow.up") }
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 10) {
+                    if let resume { continueButton(resume) }
+                    HStack(spacing: 10) { iconButtons }
+                }
             } else {
-                ShareLink(item: share.title) { actionLabel("Share", "square.and.arrow.up") }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("Share \(share.title)")
-    }
-
-    private func trackingButton(_ control: SeriesTrackingControl) -> some View {
-        Button(action: control.action) { actionLabel("Tracking", "chart.line.uptrend.xyaxis", highlighted: control.linked) }
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Tracking")
-    }
-
-    private func actionLabel(_ title: String, _ symbol: String, highlighted: Bool = false) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).font(.title3).frame(height: 28)
-            Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(highlighted ? Theme.label : .secondary)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .contentShape(Rectangle())
-    }
-
-    private var chapterSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(heading).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                if let sort {
-                    Button(action: sort.toggle) {
-                        Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Sort chapters")
-                    .accessibilityValue(SeriesDetailCopy.sortValue(newestFirst: sort.newestFirst))
+                HStack(spacing: 10) {
+                    if let resume { continueButton(resume) } else { Spacer(minLength: 0) }
+                    iconButtons
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-            ForEach(chapters) { chapter in
-                HStack(spacing: 0) {
-                    Button(action: chapter.open) { chapter.label }
-                        .buttonStyle(.plain)
-                        .disabled(!chapter.enabled)
-                    chapter.trailing
-                }
-                Divider().padding(.leading, 16)
-            }
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.margin)
+        .padding(.top, 24)
     }
 
-    private func resumeButton(_ resume: SeriesResumeControl) -> some View {
+    @ViewBuilder private var iconButtons: some View {
+        if let library { LibraryBookmarkButton(control: library) }
+        if let tracking { trackingButton(tracking) }
+        if let download { downloadButton(download) }
+    }
+
+    /// The one accent-filled control on the page.
+    private func continueButton(_ resume: SeriesResumeControl) -> some View {
         Button(action: resume.action) {
             HStack(spacing: 8) {
                 if resume.busy {
                     ProgressView().tint(Theme.onAccent)
                 } else {
-                    Image(systemName: "book.fill")
+                    Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
                 }
-                Text(resume.title).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                Text(resume.title).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .font(.headline)
-            .padding(.horizontal, 22)
-            .frame(minHeight: 50)
+            .font(Theme.row.weight(.semibold))
             .foregroundStyle(Theme.onAccent)
-            .background(Theme.accent, in: Capsule())
-            .shadow(color: Theme.accent.opacity(resume.busy ? 0 : 0.4), radius: 12, y: 6)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .opacity(resume.busy ? 0.55 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
         .disabled(resume.busy)
         .accessibilityLabel(resume.accessibilityLabel)
         .modifier(ResumeIdentifier(identifier: resume.identifier))
     }
+
+    private func trackingButton(_ control: SeriesTrackingControl) -> some View {
+        Button(action: control.action) { SeriesIconTile(symbol: "link", tint: Theme.label) }
+            .accessibilityLabel("Tracking")
+            .accessibilityValue(control.linked ? "Linked" : "")
+    }
+
+    private func downloadButton(_ control: SeriesDownloadControl) -> some View {
+        Menu {
+            ForEach(SeriesDownloadScope.allCases, id: \.self) { scope in
+                let count = control.counts[scope] ?? 0
+                Button(scope.title) { control.download(scope) }
+                    .disabled(count == 0)
+            }
+        } label: {
+            SeriesIconTile(symbol: "arrow.down.to.line", tint: Theme.label)
+        }
+        .menuStyle(.button)
+        .accessibilityLabel("Download chapters")
+    }
+
+    // MARK: Chapters
+
+    private var chapterHeader: some View {
+        HStack(spacing: 0) {
+            Text(heading)
+                .font(Theme.sectionHeader)
+                .tracking(Theme.sectionHeaderTracking)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if hasSortFilter {
+                Button { showingSortFilter = true } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sort and filter chapters")
+                .accessibilityValue(SeriesDetailCopy.sortFilterValue(newestFirst: sort?.newestFirst, downloadedOnly: downloadedOnly))
+            }
+        }
+        .padding(.leading, Theme.margin)
+        .padding(.trailing, hasSortFilter ? 12 : Theme.margin)
+        .padding(.top, Theme.sectionGap)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: More
+
+    private var moreMenu: some View {
+        Menu {
+            if let share = more.share {
+                if let url = share.url {
+                    ShareLink(item: url, subject: Text(share.title)) { Label("Share", systemImage: "square.and.arrow.up") }
+                } else {
+                    ShareLink(item: share.title) { Label("Share", systemImage: "square.and.arrow.up") }
+                }
+            }
+            if let openInWebView = more.openInWebView {
+                Button("Open in WebView", systemImage: "globe", action: openInWebView)
+            }
+            if more.migrateName != nil {
+                Button("Migrate", systemImage: "arrow.triangle.swap") { migrating = true }
+            }
+            if let categories = more.categories {
+                Button("Edit Categories", systemImage: "folder") { editingCategories = categories }
+            }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("More")
+    }
 }
 
-/// Add to Library. The heart swaps with a symbol replace and bounces; both are skipped when Reduce Motion is on.
-private struct LibraryAddButton: View {
+/// A 50-point tile on the raised surface; only the glyph carries colour.
+private struct SeriesIconTile: View {
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: 50, height: 50)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+    }
+}
+
+/// One quiet chapter row: no trailing icon. Download and Mark read are on the swipe; the long-press adds Mark previous as read.
+private struct SeriesChapterRow: View {
+    let item: SeriesChapterItem
+
+    private var accessibilityText: String {
+        var parts = [item.title]
+        if let subtitle = item.subtitle, !subtitle.isEmpty { parts.append(subtitle) }
+        parts.append(item.progress ?? item.read.label)
+        if item.isNew { parts.append("New") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var detail: Text? {
+        let subtitle = item.subtitle?.isEmpty == false ? item.subtitle : nil
+        switch (subtitle, item.progress) {
+        case (nil, nil):
+            return nil
+        case (let subtitle?, nil):
+            return Text(subtitle)
+        case (nil, let progress?):
+            return Text(progress).foregroundStyle(Theme.accent)
+        case (let subtitle?, let progress?):
+            return Text(subtitle) + Text(" · " + progress).foregroundStyle(Theme.accent)
+        }
+    }
+
+    private var hasMenu: Bool {
+        if case .ready = item.download { return true }
+        if case .done(let open) = item.download, open != nil { return true }
+        return item.markRead != nil || item.markPreviousRead != nil
+    }
+
+    var body: some View {
+        Button(action: item.open) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        if item.isNew {
+                            Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                        }
+                        Text(item.title)
+                            .font(Theme.row.weight(.medium))
+                            .foregroundStyle(item.read == .read ? Theme.secondary : Theme.label)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let detail {
+                        detail
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if item.opening { ProgressView() }
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!item.enabled)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(.isButton)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if case .ready(let download) = item.download {
+                Button("Download", systemImage: "arrow.down.to.line", action: download).tint(Theme.secondary)
+            }
+            if let markRead = item.markRead {
+                Button("Mark read", systemImage: "checkmark", action: markRead).tint(.blue)
+            }
+        }
+        .modifier(ChapterContextMenu(item: item, enabled: hasMenu))
+    }
+}
+
+private struct ChapterContextMenu: ViewModifier {
+    let item: SeriesChapterItem
+    let enabled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.contextMenu {
+                switch item.download {
+                case .ready(let download):
+                    Button("Download", systemImage: "arrow.down.to.line", action: download)
+                case .done(let open?):
+                    Button("Open Downloaded Copy", systemImage: "checkmark.circle", action: open)
+                default:
+                    EmptyView()
+                }
+                if let markRead = item.markRead {
+                    Button("Mark read", systemImage: "checkmark", action: markRead)
+                }
+                if let markPreviousRead = item.markPreviousRead {
+                    Button("Mark previous as read", systemImage: "text.badge.checkmark", action: markPreviousRead)
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Newest/oldest and the Downloaded filter for the chapter list. Edits apply at once, behind the sheet.
+private struct SeriesSortFilterSheet: View {
+    var sort: SeriesSortControl?
+    var showsFilter: Bool
+    @Binding var downloadedOnly: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let sort {
+                    Section("Sort") {
+                        sortRow("Newest first", selected: sort.newestFirst) { sort.set(true) }
+                        sortRow("Oldest first", selected: !sort.newestFirst) { sort.set(false) }
+                    }
+                }
+                if showsFilter {
+                    Section("Filter") {
+                        Toggle("Downloaded", isOn: $downloadedOnly)
+                    }
+                }
+            }
+            .navigationTitle("Chapters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func sortRow(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).foregroundStyle(Theme.label)
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// In library. The bookmark fills and turns accent when the series is saved; the swap bounces unless Reduce Motion is on.
+private struct LibraryBookmarkButton: View {
     let control: SeriesLibraryControl
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
@@ -241,21 +527,13 @@ private struct LibraryAddButton: View {
             if control.haptics { taps += 1 }
             control.action()
         } label: {
-            VStack(spacing: 4) {
-                LibraryHeartSymbol(filled: control.inLibrary, animate: !reduceMotion)
-                    .font(.title3)
-                    .frame(height: 28)
-                Text(control.inLibrary ? "In Library" : "Add to Library")
-                    .font(.caption.weight(.medium))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(control.inLibrary ? Theme.label : .secondary)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .contentShape(Rectangle())
+            LibraryBookmarkSymbol(filled: control.inLibrary, animate: !reduceMotion)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(control.inLibrary ? Theme.accent : Theme.label)
+                .frame(width: 50, height: 50)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
-        .frame(maxWidth: .infinity)
         .accessibilityLabel(control.inLibrary ? "In Library" : "Add to Library")
         .accessibilityHint(control.hint)
         .sensoryFeedback(.impact(weight: .light), trigger: taps) { _, _ in control.haptics && hapticsEnabled }
@@ -263,13 +541,13 @@ private struct LibraryAddButton: View {
     }
 }
 
-/// The approved heart transition: `.contentTransition(.symbolEffect(.replace))` and a bounce when the filled state changes.
-private struct LibraryHeartSymbol: View {
+/// The approved save transition: `.contentTransition(.symbolEffect(.replace))` and a bounce when the filled state changes.
+private struct LibraryBookmarkSymbol: View {
     let filled: Bool
     let animate: Bool
 
     var body: some View {
-        let symbol = Image(systemName: filled ? "heart.fill" : "heart")
+        let symbol = Image(systemName: filled ? "bookmark.fill" : "bookmark")
         if animate {
             symbol
                 .contentTransition(.symbolEffect(.replace))
@@ -335,37 +613,6 @@ private struct ReaderZoom: ViewModifier {
             content.navigationTransition(.zoom(sourceID: "series-cover", in: namespace))
         } else {
             content
-        }
-    }
-}
-
-/// The download control on a chapter row. Hidden when `offer` is `.hidden`.
-struct SeriesDownloadButton: View {
-    let title: String
-    let offer: SeriesDownloadOffer
-    var download: () -> Void
-    var open: () -> Void
-    var canOpen: Bool
-
-    var body: some View {
-        switch offer {
-        case .hidden:
-            EmptyView()
-        case .ready:
-            Button(action: download) {
-                Image(systemName: "arrow.down.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Download \(title)")
-        case .busy:
-            ProgressView().frame(width: 44, height: 44)
-                .accessibilityLabel("Downloading \(title)")
-        case .done:
-            Button(action: open) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44)
-            }
-            .disabled(!canOpen)
-            .accessibilityLabel("Downloaded \(title)")
-            .accessibilityHint("Opens the downloaded copy")
         }
     }
 }

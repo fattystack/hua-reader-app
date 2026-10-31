@@ -32,31 +32,27 @@ extension BrowseSourceKind {
     }
 }
 
-/// Which Browse rows are pinned, and when a source was last opened. Stored on device; pins are not part of a backup.
+/// Which Browse rows are pinned. Stored on device; pins are not part of a backup.
 struct BrowseSourceMemory: Equatable {
     static let pinnedKey = "browse.pinnedSourceIDs"
-    static let openedKey = "browse.recentSourceOpens"
     static let localID = "local"
 
     var pinnedIDs: [String]
-    var openedAt: [String: Date]
 
     static func serverID(_ id: UUID) -> String { "server:\(id.uuidString)" }
     static func externalID(_ pkg: String) -> String { "ext:\(pkg)" }
 
     static func load() -> BrowseSourceMemory {
-        let defaults = UserDefaults.standard
-        let pinned = defaults.stringArray(forKey: pinnedKey) ?? []
-        let raw = defaults.dictionary(forKey: openedKey) as? [String: Double] ?? [:]
-        return BrowseSourceMemory(pinnedIDs: pinned, openedAt: raw.mapValues { Date(timeIntervalSince1970: $0) })
+        BrowseSourceMemory(pinnedIDs: UserDefaults.standard.stringArray(forKey: pinnedKey) ?? [])
     }
 
     func save() {
         UserDefaults.standard.set(pinnedIDs, forKey: Self.pinnedKey)
-        UserDefaults.standard.set(openedAt.mapValues(\.timeIntervalSince1970), forKey: Self.openedKey)
     }
 
     func pinIndex(_ id: String) -> Int? { pinnedIDs.firstIndex(of: id) }
+
+    func isPinned(_ id: String) -> Bool { pinIndex(id) != nil }
 
     /// Most recently pinned lands at the front of the Pinned section.
     mutating func togglePin(_ id: String) {
@@ -64,13 +60,27 @@ struct BrowseSourceMemory: Equatable {
         else { pinnedIDs.insert(id, at: 0) }
     }
 
-    mutating func recordOpen(_ id: String, at date: Date = .now) {
-        openedAt[id] = date
-    }
-
     mutating func remove(_ id: String) {
         pinnedIDs.removeAll { $0 == id }
-        openedAt[id] = nil
+    }
+}
+
+/// The languages of installed external sources Browse leaves out, chosen from the globe button. Stored on device.
+enum BrowseLanguages {
+    static let hiddenKey = "browse.hiddenSourceLanguages"
+
+    static func load() -> Set<String> { Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? []) }
+
+    static func save(_ hidden: Set<String>) { UserDefaults.standard.set(hidden.sorted(), forKey: hiddenKey) }
+
+    /// "English" for a package's "EN" label; packages with several languages say so.
+    static func name(_ label: String) -> String {
+        let code = label.trimmingCharacters(in: .whitespaces).lowercased()
+        switch code {
+        case "": return "Other"
+        case "multi", "all": return "Multiple languages"
+        default: return Locale.current.localizedString(forLanguageCode: code) ?? label
+        }
     }
 }
 

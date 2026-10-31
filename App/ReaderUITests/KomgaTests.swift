@@ -87,12 +87,10 @@ final class KomgaTests: ReaderUITestCase {
         one.swipeLeft()
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 5))
 
-        // Chapter jumps live in All reader settings. One step each way reaches the end of this two-chapter series.
+        // Chapter jumps live in the reader sheet. One step each way reaches the end of this two-chapter series.
         func jump(_ identifier: String) {
             if !app.buttons["Reader settings"].exists { revealReaderChrome() }
             app.buttons["Reader settings"].tap()
-            XCTAssertTrue(app.buttons["All reader settings"].waitForExistence(timeout: 5))
-            app.buttons["All reader settings"].tap()
             let button = app.buttons[identifier]
             XCTAssertTrue(button.waitForExistence(timeout: 5))
             XCTAssertTrue(button.isEnabled)
@@ -102,8 +100,6 @@ final class KomgaTests: ReaderUITestCase {
                 if !app.buttons["Reader settings"].exists { revealReaderChrome() }
                 guard app.buttons["Reader settings"].waitForExistence(timeout: 2) else { continue }
                 app.buttons["Reader settings"].tap()
-                guard app.buttons["All reader settings"].waitForExistence(timeout: 3) else { continue }
-                app.buttons["All reader settings"].tap()
                 let again = app.buttons[identifier]
                 if again.waitForExistence(timeout: 3), !again.isEnabled {
                     dismissReaderSheet()
