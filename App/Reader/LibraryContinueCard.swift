@@ -36,6 +36,8 @@ struct LibraryContinueTarget {
     /// 0...1 for the thin bar; nil draws none.
     var fraction: Double?
     var cover: LibraryCover
+    /// What the tap does, for VoiceOver: a comic opens the reader, a saved series its page.
+    var hint: String
     var open: () -> Void
 }
 
@@ -62,7 +64,7 @@ struct LibraryContinueCard: View {
                     }
                     if let fraction = target.fraction {
                         Capsule()
-                            .fill(Theme.readerTileSelected)
+                            .fill(Theme.raised)
                             .frame(height: 4)
                             .overlay(alignment: .leading) {
                                 Capsule()
@@ -87,7 +89,7 @@ struct LibraryContinueCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Resume \(target.title)")
         .accessibilityValue(target.detail)
-        .accessibilityHint("Opens the reader at the saved page")
+        .accessibilityHint(target.hint)
         .accessibilityIdentifier("continue-card")
     }
 }

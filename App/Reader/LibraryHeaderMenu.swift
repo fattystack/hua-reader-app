@@ -43,7 +43,8 @@ struct LibraryHeaderMenu: View {
             }
             toggle
         }
-        .padding(.horizontal, 1)
+        // 4 × 40 + 44 + 1pt each side = 206 open; closed, the 44pt toggle is the whole pill.
+        .padding(.horizontal, isOpen ? 1 : 0)
         .frame(width: isOpen ? Self.openWidth : Self.closedWidth, height: Self.closedWidth, alignment: .trailing)
         .clipShape(Capsule())
         .modifier(HeaderGlass())

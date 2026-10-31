@@ -189,7 +189,7 @@ struct LibraryView: View {
         let display = state.display
         // The pills are the user's categories; with none there is nothing to pick, so the row goes.
         let showPills = !categories.isEmpty
-        let resume = continueTarget
+        let resume = continueTarget(snapshot)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if showPills {
@@ -280,7 +280,8 @@ struct LibraryView: View {
     }
 
     /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
-    private var continueTarget: LibraryContinueTarget? {
+    /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
+    private func continueTarget(_ snapshot: LibrarySnapshot) -> LibraryContinueTarget? {
         let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
         let savedByID = Dictionary(savedSeries.map { ("saved:" + stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
         var candidates = comics.map { comic in
@@ -307,17 +308,23 @@ struct LibraryView: View {
                 detail: [chapter, left].compactMap { $0 }.joined(separator: " · "),
                 fraction: comic.progress.fraction,
                 cover: .file(comic.id, comic.coverFileName),
+                hint: "Opens the reader at the saved page",
                 open: { resumeID = comic.id }
             )
         }
-        guard let series = savedByID[pick.id] else { return nil }
-        let remote = destination(series)
+        guard let series = savedByID[pick.id],
+              let library = snapshot.all.first(where: { $0.origin == .saved(stableID(series)) }) else { return nil }
+        let files = library.chapterIDs.compactMap { comicsByID[$0] }
+        let target = destination(library, files: files, saved: series)
+        // A card that could not open anything would be a dead button.
+        if case .blocked = target { return nil }
         return LibraryContinueTarget(
             title: series.title,
             detail: [series.lastChapterTitle, "Page \(series.lastPage + 1)"].compactMap { $0 }.joined(separator: " · "),
             fraction: series.chapterCount > 0 ? Double(series.lastChapter) / Double(series.chapterCount) : nil,
-            cover: cover(saved: series, file: nil),
-            open: { open(remote) }
+            cover: cover(saved: series, file: library.coverChapterID.flatMap { comicsByID[$0] } ?? files.first),
+            hint: "Opens the series",
+            open: { open(target) }
         )
     }
 
@@ -496,23 +503,35 @@ struct LibraryView: View {
     /// One ☰ button (UX 16). Open, it holds History, Updates, Search and Filter; the badge dot means unread new chapters.
     @ToolbarContentBuilder
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            LibraryHeaderMenu(
-                isOpen: $menuOpen,
-                hasNewChapters: hasUnreadUpdates,
-                filterCount: state.filters.activeCount,
-                history: { openPage(.history) },
-                updates: { openPage(.updates) },
-                search: {
-                    menuOpen = false
-                    searching = true
-                },
-                filter: {
-                    menuOpen = false
-                    presentOptions()
-                }
-            )
+        // The pill draws its own glass; on iOS 26 the item's shared background would add a second, 206pt-wide one.
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }
         }
+    }
+
+    private func headerMenu(_ state: LibraryScreenState) -> some View {
+        LibraryHeaderMenu(
+            isOpen: $menuOpen,
+            hasNewChapters: hasUnreadUpdates,
+            filterCount: state.filters.activeCount,
+            history: { openPage(.history) },
+            updates: { openPage(.updates) },
+            search: {
+                closeMenu()
+                searching = true
+            },
+            filter: {
+                closeMenu()
+                presentOptions()
+            }
+        )
+    }
+
+    /// Collapses the pill with the same spring it opened with.
+    private func closeMenu() {
+        withAnimation(reduceMotion ? nil : LibraryHeaderMenu.grow) { menuOpen = false }
     }
 
     private func openPage(_ page: LibraryPage) {
@@ -741,7 +760,7 @@ struct LibraryView: View {
         } else if let unread = series.badge?.unread {
             progress = "\(unread) unread of \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         } else {
-            // No unread chapters left: say so, since the cover badge only shows the total.
+            // No unread chapters left: say so, since the cover then carries no badge.
             progress = "Finished, \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         }
         return joined(series.title, progress, series.onHold ? "On Hold" : nil, blocked)
