@@ -192,6 +192,10 @@ jobs:
             echo "CoreSimulator on this Mac is older than the selected Xcode, and sudo xcodebuild -runFirstLaunch needs a password."
             exit 1
           fi
+          # A laptop runner that dozes off mid-run takes the job with it: GitHub fails the job once the runner
+          # stops answering, no log is uploaded, and the queue stalls until the Mac wakes. Hold a no-sleep
+          # assertion for the rest of this step. Closing the lid still sleeps the Mac; caffeinate cannot stop that.
+          caffeinate -dims -w $$ &
           # Time allowances turn a hung UI test into one failure instead of a stalled job; one retry absorbs a
           # single runner hiccup without hiding a real failure, which fails twice.
           xcodebuild test \
