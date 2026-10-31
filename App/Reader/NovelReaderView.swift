@@ -67,12 +67,15 @@ struct NovelReaderView: View {
     }
 }
 
-/// The text reader. One chapter is on screen at a time; the Text & theme sheet restyles it in place.
-/// Position is kept as a chapter and a fraction of it.
+/// The text reader. One chapter is on screen at a time, turned a page at a time (or scrolled); the Reading sheet
+/// restyles it in place. The chrome is the manga reader's: the top bar, and the pill with the page slider between
+/// the chapter arrows and the settings button. Position is kept as a chapter and a fraction of it.
 struct NovelBookReader: View {
     let load: @MainActor () async throws -> NovelBook
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
+    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(Privacy.incognitoKey) private var incognito = false
 
     @State private var book: NovelBook?
@@ -81,12 +84,17 @@ struct NovelBookReader: View {
     @State private var controller = NovelPageController()
     @State private var chapter = 0
     @State private var progression = 0.0
+    /// The page (screen) of the chapter on show, and how many it has, as the page script counts them.
+    @State private var page = 0
+    @State private var pages = 1
     /// Where the chapter opens once its page script reports ready.
     @State private var pendingProgression = 0.0
     @State private var loadToken = 0
     @State private var chrome = false
-    @State private var showText = false
+    @State private var showSettings = false
     @State private var showChapters = false
+    /// "All chapters" in the Reading sheet: the list opens once that sheet has gone, since two cannot overlap.
+    @State private var chaptersAfterSettings = false
     @State private var notedFinish = false
 
     private var theme: NovelTheme { settings.theme }
@@ -105,31 +113,49 @@ struct NovelBookReader: View {
         return NovelProgress.timeLeftText(characters: manifest.charactersLeft(from: NovelLocation(chapter: chapter, progression: progression)))
     }
 
+    private var previousAction: (() -> Void)? {
+        guard chapter > 0 else { return nil }
+        return { openPrevious() }
+    }
+
+    private var nextAction: (() -> Void)? {
+        guard chapter + 1 < chapters.count else { return nil }
+        return { openNext() }
+    }
+
     var body: some View {
-        ZStack {
-            background.ignoresSafeArea()
-            if let failure {
-                missing(failure)
-            } else if let book, chapter < book.chapters.count {
-                NovelWebView(
-                    content: book.content, chapterPath: book.chapters[chapter].path, loadToken: loadToken,
-                    paged: settings.paged, background: UIColor(background), controller: controller, onEvent: handle
-                )
-                if chrome {
-                    chromeOverlay(book).transition(.opacity)
+        GeometryReader { geo in
+            ZStack {
+                background.ignoresSafeArea()
+                if let failure {
+                    missing(failure)
+                } else if let book, chapter < book.chapters.count {
+                    NovelWebView(
+                        content: book.content, chapterPath: book.chapters[chapter].path, loadToken: loadToken,
+                        paged: settings.paged, background: UIColor(background), controller: controller, onEvent: handle
+                    )
+                    Color.black.opacity(1 - min(1, max(0.2, brightness)))
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    if chrome {
+                        chromeOverlay(book, safeArea: geo.safeAreaInsets).transition(.opacity)
+                    } else {
+                        ReaderPagePill(page: page, count: pages, incognito: incognito)
+                    }
                 } else {
-                    ReaderPagePill(page: chapter, count: book.chapters.count, incognito: incognito)
+                    ProgressView()
+                        .tint(theme.isDark ? Color.white : Color.black)
+                        .accessibilityLabel("Opening novel")
                 }
-            } else {
-                ProgressView()
-                    .tint(theme.isDark ? Color.white : Color.black)
-                    .accessibilityLabel("Opening novel")
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .animation(.easeInOut(duration: 0.2), value: chrome)
         .statusBarHidden(!chrome)
         .task { await start() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
+        .onChange(of: keepAwake) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             book?.save()
@@ -138,11 +164,26 @@ struct NovelBookReader: View {
             updated.save(to: .standard)
             controller.apply(css: updated.css(), paged: updated.paged)
         }
-        .sheet(isPresented: $showText) {
-            NovelTextSheet(settings: $settings)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Color(.systemGroupedBackground))
+        .modifier(PageHaptic(enabled: hapticsEnabled && book != nil, page: page))
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if chaptersAfterSettings {
+                chaptersAfterSettings = false
+                showChapters = true
+            }
+        }) {
+            NovelReadingSheet(
+                settings: $settings,
+                brightness: $brightness,
+                keepAwake: $keepAwake,
+                previousTitle: chapter > 0 ? chapters[chapter - 1].displayTitle(index: chapter - 1) : nil,
+                nextTitle: nextTitle,
+                openPrevious: { showSettings = false; openPrevious() },
+                openNext: { showSettings = false; openNext() },
+                showChapters: {
+                    chaptersAfterSettings = true
+                    showSettings = false
+                }
+            )
         }
         .sheet(isPresented: $showChapters) {
             NovelChaptersSheet(chapters: chapters, current: chapter) { open($0, at: 0) }
@@ -168,31 +209,38 @@ struct NovelBookReader: View {
         .padding(32)
     }
 
-    private func chromeOverlay(_ book: NovelBook) -> some View {
-        VStack(spacing: 10) {
-            NovelTopBar(
-                title: book.chapters[chapter].displayTitle(index: chapter),
-                subtitle: book.title,
+    /// The manga reader's chrome: the book over the chapter (and the time left) on top, the control pill below.
+    private func chromeOverlay(_ book: NovelBook, safeArea: EdgeInsets) -> some View {
+        let chapterTitle = book.chapters[chapter].displayTitle(index: chapter)
+        return VStack(spacing: 0) {
+            ReaderTopBar(
+                title: book.title,
+                subtitle: [chapterTitle, timeLeft].compactMap { $0 }.joined(separator: " · "),
                 incognito: incognito,
-                onBack: { dismiss() },
-                onChapters: { showChapters = true }
+                backSymbol: "chevron.backward",
+                backLabel: "Back to library",
+                safeArea: safeArea,
+                onBack: { dismiss() }
             )
-            .modifier(ChapterJumpActions(
-                previous: chapter > 0 ? { openPrevious() } : nil,
-                next: chapter + 1 < book.chapters.count ? { openNext() } : nil
-            ))
+            .modifier(ChapterJumpActions(previous: previousAction, next: nextAction))
             Spacer()
-            if !showText {
-                NovelBottomBar(
-                    progression: progression,
-                    timeLeft: timeLeft,
-                    seek: { controller.goTo($0) },
-                    onText: { showText = true }
+            if !showSettings {
+                ReaderBottomBar(
+                    page: page,
+                    count: pages,
+                    rtl: false,
+                    goTo: { controller.goTo(page: $0) },
+                    previousChapter: previousAction,
+                    nextChapter: nextAction,
+                    onSettings: { showSettings = true }
                 )
+                .padding(.horizontal, 20)
+                .padding(.leading, safeArea.leading)
+                .padding(.trailing, safeArea.trailing)
+                .padding(.bottom, 34)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .tint(Theme.accent)
     }
@@ -224,16 +272,21 @@ struct NovelBookReader: View {
             controller.apply(css: settings.css(), paged: settings.paged)
             controller.setNext(title: nextTitle)
             controller.goTo(pendingProgression)
-        case .progress(let value, let atEnd):
+        case .progress(let value, let atEnd, let newPage, let count):
             progression = value
+            pages = count
+            page = newPage
             record(value, atEnd: atEnd)
         case .tap(let x, _):
-            if x < ReaderTapZones.menuStart {
+            if chrome {
+                // With the bars up, a tap anywhere on the page puts them away, as in the manga reader.
+                chrome = false
+            } else if x < ReaderTapZones.menuStart {
                 controller.page(forward: false)
             } else if x >= ReaderTapZones.menuEnd {
                 controller.page(forward: true)
             } else {
-                chrome.toggle()
+                chrome = true
             }
         case .edge(let forward):
             if forward {
@@ -270,6 +323,8 @@ struct NovelBookReader: View {
         chapter = index
         self.progression = progression
         pendingProgression = progression
+        page = 0
+        pages = 1
         if Privacy.recordsProgress { book?.record(NovelLocation(chapter: index, progression: progression)) }
         book?.save()
         loadToken += 1
@@ -292,83 +347,6 @@ struct NovelBookReader: View {
         let path = EPUB.resolve(href, relativeTo: chapters[chapter].path)
         guard let index = chapters.firstIndex(where: { $0.path == path }) else { return }
         open(index, at: 0)
-    }
-}
-
-/// Back, the chapter title with the book under it, and the chapter list.
-private struct NovelTopBar: View {
-    let title: String
-    var subtitle: String?
-    var incognito = false
-    let onBack: () -> Void
-    let onChapters: () -> Void
-
-    var body: some View {
-        ZStack {
-            VStack(spacing: 1) {
-                HStack(spacing: 4) {
-                    if incognito {
-                        Image(systemName: "eye.slash")
-                            .font(.caption.weight(.semibold))
-                            .accessibilityLabel("Incognito")
-                    }
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                }
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.readerSubtitle)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 60)
-            .frame(maxWidth: .infinity)
-
-            HStack(spacing: 8) {
-                ChromeIconButton(symbol: "chevron.backward", label: "Back to library", bar: true, action: onBack)
-                Spacer(minLength: 0)
-                ChromeIconButton(symbol: "list.bullet", label: "Chapters", bar: true, action: onChapters)
-            }
-        }
-    }
-}
-
-/// Position in the chapter, the time left, and Aa for the Text & theme sheet.
-private struct NovelBottomBar: View {
-    let progression: Double
-    let timeLeft: String?
-    let seek: (Double) -> Void
-    let onText: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Slider(
-                value: Binding(get: { progression }, set: { seek($0) }),
-                in: 0...1
-            ) { Text("Position in chapter") }
-            .accessibilityValue("\(Int((progression * 100).rounded())) percent")
-            if let timeLeft {
-                Text(timeLeft)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-            Button(action: onText) {
-                Text("Aa")
-                    .font(.system(size: 17, weight: .semibold, design: .serif))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Reader settings")
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .frame(maxWidth: .infinity)
-        .frame(height: 56)
-        .chromeGlass(Capsule())
     }
 }
 
@@ -395,23 +373,27 @@ private struct NovelChaptersSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(shown) { item in
-                Button {
-                    select(item.index)
-                    dismiss()
-                } label: {
-                    HStack {
-                        Text(item.chapter.displayTitle(index: item.index))
-                            .foregroundStyle(item.index == current ? Theme.accent : .primary)
-                            .lineLimit(2)
-                        Spacer()
-                        if item.index == current {
-                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+            ScrollViewReader { proxy in
+                List(shown) { item in
+                    Button {
+                        select(item.index)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(item.chapter.displayTitle(index: item.index))
+                                .foregroundStyle(item.index == current ? Theme.accent : .primary)
+                                .lineLimit(2)
+                            Spacer()
+                            if item.index == current {
+                                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .id(item.index)
+                    .accessibilityAddTraits(item.index == current ? .isSelected : [])
                 }
-                .accessibilityAddTraits(item.index == current ? .isSelected : [])
+                .onAppear { proxy.scrollTo(current, anchor: .center) }
             }
             .searchable(text: $query, prompt: "Search chapters")
             .navigationTitle("Chapters")
@@ -423,157 +405,282 @@ private struct NovelChaptersSheet: View {
     }
 }
 
-/// Themes, fonts, size, spacing and page turn. Edits apply at once, so the text behind the sheet changes.
-struct NovelTextSheet: View {
+/// The novel reader's Reading sheet, laid out like the manga reader's: Pages or Scroll tiles, brightness, a card
+/// with theme, font, size, spacing and keep screen on, then the chapter buttons. Every control applies at once,
+/// so the text behind the sheet changes. Settings apply to all novels.
+struct NovelReadingSheet: View {
     @Binding var settings: NovelReaderSettings
+    @Binding var brightness: Double
+    @Binding var keepAwake: Bool
+    var previousTitle: String?
+    var nextTitle: String?
+    var openPrevious: () -> Void = {}
+    var openNext: () -> Void = {}
+    var showChapters: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @State private var height: CGFloat = 620
+
+    private var corner: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Text & theme").font(.headline)
-                Spacer()
-                Button("Done") { dismiss() }.fontWeight(.semibold)
+            Capsule()
+                .fill(Theme.readerTrack)
+                .frame(width: 36, height: 5)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .accessibilityHidden(true)
+            VStack(spacing: 18) {
+                header
+                turnTiles
+                brightnessRow
+                card
+                chapterRow
+                Text("Applies to all novels")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.readerFootnote)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 8)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 12) {
-                        ForEach(NovelTheme.allCases) { theme in themeCircle(theme) }
-                    }
-                    .frame(maxWidth: .infinity)
-                    HStack(spacing: 10) {
-                        ForEach(NovelFont.allCases) { font in fontTile(font) }
-                    }
-                    VStack(spacing: 0) {
-                        sizeRow
-                        divider
-                        spacingRow
-                        divider
-                        pageTurnRow
-                    }
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                    Text("Applies to all novels")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("novel-reading-sheet")
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(32)
+        .presentationBackground { Theme.readerSheetFill.background(.ultraThinMaterial) }
+        .preferredColorScheme(.dark)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Reading")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+            Spacer()
+            Button { dismiss() } label: {
+                Text("Done")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 4)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+        }
+        .frame(height: 44)
+    }
+
+    private var turnTiles: some View {
+        HStack(spacing: 8) {
+            tile(paged: true, symbol: "book", title: "Pages", label: "Turn pages")
+            tile(paged: false, symbol: "scroll", title: "Scroll", label: "Scroll")
         }
     }
 
-    private func themeCircle(_ theme: NovelTheme) -> some View {
-        let selected = settings.theme == theme
+    private func tile(paged: Bool, symbol: String, title: String, label: String) -> some View {
+        let selected = settings.paged == paged
         return Button {
-            settings.theme = theme
-        } label: {
-            Text("Aa")
-                .font(.system(size: 20, weight: .semibold, design: .serif))
-                .foregroundStyle(Color(novelHex: theme.foreground))
-                .frame(width: 56, height: 56)
-                .background(Color(novelHex: theme.background), in: Circle())
-                .overlay { Circle().strokeBorder(Color(.separator), lineWidth: 1) }
-                .overlay { if selected { Circle().strokeBorder(Theme.accent, lineWidth: 2.5) } }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(theme.label) theme")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func fontTile(_ font: NovelFont) -> some View {
-        let selected = settings.font == font
-        return Button {
-            settings.font = font
+            settings.paged = paged
         } label: {
             VStack(spacing: 6) {
-                Text("Aa").font(Self.preview(font)).frame(height: 32)
-                Text(font.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: symbol).font(.system(size: 22))
+                Text(title).font(.system(size: 12, weight: .medium))
             }
-            .frame(maxWidth: .infinity, minHeight: 76)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous)
-                    .strokeBorder(selected ? Theme.accent : .clear, lineWidth: 2)
-            }
+            .foregroundStyle(selected ? Color.white : Theme.readerSubtitle)
+            .frame(maxWidth: .infinity)
+            .frame(height: 76)
+            .background(selected ? Theme.readerTileSelected : Theme.readerTile, in: corner)
+            .overlay { corner.strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 1.5) }
+            .contentShape(corner)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .accessibilityLabel("\(font.label) font")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    private static func preview(_ font: NovelFont) -> Font {
-        switch font {
-        case .serif: .system(size: 24, design: .serif)
-        case .sans: .system(size: 24)
-        case .charter: .custom("Charter", size: 24)
+    private var brightnessRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sun.min")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.readerFootnote)
+                .accessibilityHidden(true)
+            Slider(value: $brightness, in: 0.2...1) { Text("Brightness") }
+                .tint(Theme.accent)
+            Image(systemName: "sun.max")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
         }
     }
 
-    private var sizeRow: some View {
-        HStack(spacing: 8) {
-            Text("A").font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+    private var card: some View {
+        VStack(spacing: 0) {
+            cardRow("Theme") { themeSwatches }
+            hairline
+            cardRow("Font") {
+                segmented(NovelFont.allCases, selection: $settings.font) { $0.label } accessibility: { "\($0.label) font" }
+            }
+            hairline
+            cardRow("Size") { sizeStepper }
+            hairline
+            cardRow("Spacing") {
+                segmented(NovelSpacing.allCases, selection: $settings.spacing) { $0.label } accessibility: { "\($0.label) spacing" }
+            }
+            hairline
+            cardRow("Keep screen on") {
+                Toggle(isOn: $keepAwake) { Text("Keep screen on") }
+                    .labelsHidden()
+                    .tint(Theme.accent)
+            }
+        }
+        .background(Theme.readerTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func cardRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 16))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            control()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 52)
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(Theme.readerTrack)
+            .frame(height: 0.5)
+            .padding(.leading, 14)
+    }
+
+    private var themeSwatches: some View {
+        HStack(spacing: 6) {
+            ForEach(NovelTheme.allCases) { choice in
+                let selected = settings.theme == choice
+                Button {
+                    settings.theme = choice
+                } label: {
+                    Circle()
+                        .fill(Color(novelHex: choice.background))
+                        .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+                        .padding(3)
+                        .overlay { Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 3) }
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(choice.label) theme")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+    }
+
+    private func segmented<Value: Hashable>(
+        _ options: [Value], selection: Binding<Value>, label: @escaping (Value) -> String, accessibility: @escaping (Value) -> String
+    ) -> some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { choice in
+                let selected = selection.wrappedValue == choice
+                Button {
+                    selection.wrappedValue = choice
+                } label: {
+                    Text(label(choice))
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(selected ? Theme.readerTrack : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibility(choice))
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+        .padding(2)
+        .background(Theme.readerSegmentTrack, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private var sizeStepper: some View {
+        HStack(spacing: 4) {
             Button {
                 settings.size = max(NovelReaderSettings.sizeRange.lowerBound, settings.size - 1)
             } label: {
-                Image(systemName: "minus").frame(width: 44, height: 44)
+                Image(systemName: "textformat.size.smaller").frame(width: 40, height: 36).contentShape(Rectangle())
             }
             .disabled(settings.size <= NovelReaderSettings.sizeRange.lowerBound)
             .accessibilityLabel("Smaller text")
             Text("\(settings.size) pt")
-                .font(.callout.monospacedDigit())
-                .frame(maxWidth: .infinity)
+                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                .frame(minWidth: 44)
                 .accessibilityLabel("Text size \(settings.size) points")
             Button {
                 settings.size = min(NovelReaderSettings.sizeRange.upperBound, settings.size + 1)
             } label: {
-                Image(systemName: "plus").frame(width: 44, height: 44)
+                Image(systemName: "textformat.size.larger").frame(width: 40, height: 36).contentShape(Rectangle())
             }
             .disabled(settings.size >= NovelReaderSettings.sizeRange.upperBound)
             .accessibilityLabel("Larger text")
-            Text("A").font(.system(size: 20, weight: .semibold)).accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
     }
 
-    private var spacingRow: some View {
-        HStack(spacing: 12) {
-            Text("Spacing").font(.callout)
-            Spacer(minLength: 8)
-            Picker("Spacing", selection: $settings.spacing) {
-                ForEach(NovelSpacing.allCases) { spacing in
-                    Text(spacing.label).tag(spacing)
+    /// "‹ Previous" · "All chapters" · "Next ›", like the manga sheet. An end with no neighbor is dimmed.
+    private var chapterRow: some View {
+        GeometryReader { geo in
+            let side = max(0, (geo.size.width - 16) / 3.3)
+            HStack(spacing: 8) {
+                chapterButton(previousTitle, placeholder: "Previous", leading: true, action: openPrevious)
+                    .frame(width: side)
+                Button(action: showChapters) {
+                    chapterLabel { Text("All chapters") }
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                chapterButton(nextTitle, placeholder: "Next", leading: false, action: openNext)
+                    .frame(width: side)
+            }
+        }
+        .frame(height: 48)
+    }
+
+    private func chapterButton(_ title: String?, placeholder: String, leading: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            if title != nil { action() }
+        } label: {
+            chapterLabel {
+                HStack(spacing: 4) {
+                    if leading { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }
+                    Text(placeholder).lineLimit(1).minimumScaleFactor(0.8)
+                    if !leading { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) }
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 220)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
+        .buttonStyle(.plain)
+        .disabled(title == nil)
+        .opacity(title == nil ? 0.4 : 1)
+        .accessibilityLabel(leading ? "Previous chapter" : "Next chapter")
+        .accessibilityValue(title ?? "None")
     }
 
-    private var pageTurnRow: some View {
-        HStack(spacing: 12) {
-            Text("Page turn").font(.callout)
-            Spacer(minLength: 8)
-            Picker("Page turn", selection: $settings.paged) {
-                Text("Pages").tag(true)
-                Text("Scroll").tag(false)
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 220)
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 52)
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Color(.separator)).frame(height: 0.5).padding(.leading, 16)
+    private func chapterLabel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(Theme.readerTile, in: corner)
+            .contentShape(corner)
     }
 }
 

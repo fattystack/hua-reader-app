@@ -85,7 +85,15 @@ struct ComicDetailView: View {
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $tracking) { TrackingSheet(series: series, novel: comic.isNovel) }
-        .fullScreenCover(isPresented: $reading) { LibraryReaderView(comic: comic).readerZoom(in: zoom) }
+        .fullScreenCover(isPresented: $reading) {
+            // No zoom for novels: on iOS 18 the zoom transition closes the cover on a sideways swipe, which a
+            // novel's page turns would set off.
+            if comic.isNovel {
+                LibraryReaderView(comic: comic)
+            } else {
+                LibraryReaderView(comic: comic).readerZoom(in: zoom)
+            }
+        }
     }
 
     /// The last page is the saved position, which is what finishing the file in the reader leaves behind.

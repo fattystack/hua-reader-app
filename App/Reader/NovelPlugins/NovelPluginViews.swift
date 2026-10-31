@@ -465,8 +465,8 @@ struct NovelPluginNovelView: View {
             Text("“\(novel.name)” will no longer be in your Library.")
         }
         .fullScreenCover(item: $reading) { start in
+            // No zoom transition: on iOS 18 it closes the cover on a sideways swipe, which page turns would set off.
             NovelBookReader { book(start: start.location) }
-                .readerZoom(in: zoom)
         }
         .task { await load() }
         .refreshable { await load() }

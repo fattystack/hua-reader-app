@@ -6,8 +6,9 @@ import WebKit
 enum NovelPageEvent: Equatable {
     /// The document and the page script are in place; styles and the start position can be applied.
     case ready
-    /// Position inside the chapter, 0...1, with whether the end is on screen.
-    case progress(Double, atEnd: Bool)
+    /// Position inside the chapter, 0...1, with whether the end is on screen, and the screen (page) it is on.
+    /// In scroll mode a page is one screen height.
+    case progress(Double, atEnd: Bool, page: Int, pages: Int)
     /// A tap that was not on a link or a selection, as fractions of the view.
     case tap(x: Double, y: Double)
     /// A page turn that could not move further in that direction.
@@ -29,6 +30,11 @@ final class NovelPageController {
 
     func goTo(_ progression: Double) {
         run("window.__novel && window.__novel.goTo(\(min(1, max(0, progression))));")
+    }
+
+    /// Opens page `index` of the chapter (0-based), as counted in `.progress`.
+    func goTo(page index: Int) {
+        run("window.__novel && window.__novel.goToPage(\(max(0, index)));")
     }
 
     /// Scrolls one screen (or one page in paged mode). The page reports `.edge` when it cannot.
@@ -139,7 +145,9 @@ struct NovelWebView: UIViewRepresentable {
                 onEvent(.ready)
             case "progress":
                 let value = (message["value"] as? Double) ?? 0
-                onEvent(.progress(value, atEnd: (message["atEnd"] as? Bool) ?? false))
+                let pages = max(1, (message["pages"] as? Int) ?? 1)
+                let page = min(pages - 1, max(0, (message["page"] as? Int) ?? 0))
+                onEvent(.progress(value, atEnd: (message["atEnd"] as? Bool) ?? false, page: page, pages: pages))
             case "tap":
                 onEvent(.tap(x: (message["x"] as? Double) ?? 0.5, y: (message["y"] as? Double) ?? 0.5))
             case "edge":
@@ -280,7 +288,18 @@ enum NovelPageScript {
       function offset() { return paged ? (window.scrollX || window.pageXOffset || 0) : (window.scrollY || window.pageYOffset || 0); }
       function snap(x) { var w = Math.max(1, window.innerWidth); return Math.round(x / w) * w; }
       function progression() { var l = length(); return l <= 0 ? 1 : Math.min(1, Math.max(0, offset() / l)); }
-      function report() { var l = length(); post({ type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2 }); }
+      function screen() { return Math.max(1, paged ? window.innerWidth : window.innerHeight); }
+      function pageCount() { return Math.max(1, Math.round(length() / screen()) + 1); }
+      function pageIndex() {
+        var l = length();
+        if (l <= 0) { return 0; }
+        if (offset() >= l - 2) { return pageCount() - 1; }
+        return Math.min(pageCount() - 1, Math.round(offset() / screen()));
+      }
+      function report() {
+        var l = length();
+        post({ type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2, page: pageIndex(), pages: pageCount() });
+      }
       function scrollTo(target) {
         var max = length();
         var clamped = Math.max(0, Math.min(max, target));
@@ -352,6 +371,13 @@ enum NovelPageScript {
           var target = Math.max(0, Math.min(1, p));
           if (document.readyState !== 'complete') { pendingTarget = target; }
           scrollTo(target * length());
+          report();
+        },
+        goToPage: function (index) {
+          layout();
+          var count = pageCount();
+          var i = Math.max(0, Math.min(count - 1, index));
+          scrollTo(i >= count - 1 ? length() : i * screen());
           report();
         },
         page: function (direction) {
