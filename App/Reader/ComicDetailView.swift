@@ -26,6 +26,33 @@ struct ComicDetailView: View {
         }
     }
 
+    /// "8 pages", or "3 chapters" for a novel. Kept out of `body`, whose one long expression the type checker gave up on.
+    private var meta: String {
+        if comic.isNovel { return SeriesDetailCopy.heading(count: comic.pageCount).lowercased() }
+        return "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")"
+    }
+
+    private var trackingControl: SeriesTrackingControl? {
+        guard SeriesDetailCapabilities.local.tracking else { return nil }
+        return SeriesTrackingControl(linked: trackingController.isLinked(series: series)) { tracking = true }
+    }
+
+    private var chapterItem: SeriesChapterItem {
+        let state = chapter.seriesReadState
+        return SeriesChapterItem(
+            id: chapter.chapterID,
+            title: comic.title,
+            read: state,
+            progress: progress,
+            open: { reading = true },
+            markRead: state == .read ? nil : markRead
+        )
+    }
+
+    private var moreMenu: SeriesMoreMenu {
+        SeriesMoreMenu(migrateName: series, categories: SeriesCategoriesTarget(seriesName: series))
+    }
+
     /// "Page 3 of 8" while the file is part-way through.
     private var progress: String? {
         guard chapter.seriesReadState == .inProgress else { return nil }
@@ -37,27 +64,17 @@ struct ComicDetailView: View {
         SeriesDetailView(
             title: comic.title,
             author: nil,
-            meta: comic.isNovel ? SeriesDetailCopy.heading(count: comic.pageCount).lowercased() : "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
+            meta: meta,
             about: SeriesAboutInfo(title: comic.title),
-            chapters: [
-                SeriesChapterItem(
-                    id: chapter.chapterID,
-                    title: comic.title,
-                    read: chapter.seriesReadState,
-                    progress: progress,
-                    open: { reading = true },
-                    markRead: chapter.seriesReadState == .read ? nil : markRead
-                ),
-            ],
+            chapters: [chapterItem],
             heading: SeriesDetailCopy.heading(count: 1),
             showsChapters: true,
             sort: nil,
             resume: resume,
             library: nil,
-            tracking: SeriesDetailCapabilities.local.tracking
-                ? SeriesTrackingControl(linked: trackingController.isLinked(series: series)) { tracking = true } : nil,
+            tracking: trackingControl,
             download: nil,
-            more: SeriesMoreMenu(migrateName: series, categories: SeriesCategoriesTarget(seriesName: series)),
+            more: moreMenu,
             isLoading: false,
             isEmpty: false,
             cover: AnyView(FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720)),
