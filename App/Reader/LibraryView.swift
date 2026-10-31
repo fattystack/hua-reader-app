@@ -310,7 +310,7 @@ struct LibraryView: View {
                 title: comic.seriesName.flatMap { $0.isEmpty ? nil : $0 } ?? comic.title,
                 detail: [chapter, left].compactMap { $0 }.joined(separator: " · "),
                 fraction: comic.progress.fraction,
-                cover: .file(comic.id, comic.coverFileName),
+                cover: seriesCover(for: comic, snapshot: snapshot, comicsByID: comicsByID),
                 hint: "Opens the reader at the saved page",
                 open: { resumeID = comic.id }
             )
@@ -329,6 +329,22 @@ struct LibraryView: View {
             hint: "Opens the series",
             open: { open(target) }
         )
+    }
+
+    /// The cover the Library grid shows for the series a file belongs to, so the Continue card
+    /// shows the series cover rather than the first page of the chapter being read.
+    private func seriesCover(
+        for comic: ComicRecord,
+        snapshot: LibrarySnapshot,
+        comicsByID: [String: ComicRecord]
+    ) -> LibraryCover {
+        let id = comic.id.uuidString
+        guard let series = snapshot.all.first(where: { $0.chapterIDs.contains(id) }) else {
+            return .file(comic.id, comic.coverFileName)
+        }
+        // Keyed like `snapshot(_:)`: `entry(for:)` looks saved series up by their bare stable ID.
+        let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return entry(for: series, comicsByID: comicsByID, savedByID: savedByID).cover
     }
 
     /// Pushes a series destination from somewhere other than a row.
@@ -727,18 +743,7 @@ struct LibraryView: View {
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
-        // Downloaded only never asks a server for a cover. A file already on the device is enough.
-        if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
-        if let saved {
-            if let pkg = saved.externalPkg {
-                let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
-                if installed { return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "") }
-            } else if let server = servers.first(where: { $0.id == saved.serverID }) {
-                return .remote(server.resolved(saved.thumbnailURL), server.source)
-            }
-        }
-        if let file { return .file(file.id, file.coverFileName) }
-        return .empty
+        LibraryCover.of(saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions)
     }
 
     private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
