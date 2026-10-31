@@ -111,7 +111,11 @@ struct HistorySegment: View {
                 openID = comic.id
             } label: {
                 UpdateRow(title: comic.title, subtitle: subtitle) {
-                    FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
+                    if let series = owningSeries(comic) {
+                        SavedSeriesCover(series: series)
+                    } else {
+                        FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
+                    }
                 }
             }
             .buttonStyle(.plain)
@@ -144,6 +148,14 @@ struct HistorySegment: View {
                 }
             }
         }
+    }
+
+    /// The saved series a downloaded chapter belongs to, so its row shows the series cover instead of the chapter's
+    /// first page. Same rule as the Library grid: the series name matches exactly one Library series title.
+    private func owningSeries(_ comic: ComicRecord) -> SavedSeries? {
+        guard let name = comic.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let matches = savedSeries.filter { $0.inLibrary && $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == name }
+        return matches.count == 1 ? matches[0] : nil
     }
 
     /// "9:41 PM".
