@@ -92,7 +92,7 @@ struct HistorySegment: View {
             }
         }
         .confirmationDialog("Clear reading history?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear History", role: .destructive) {
+            Button("Clear history", role: .destructive) {
                 for comic in comics { comic.hiddenFromHistoryAt = .now }
                 for series in savedSeries { series.hiddenFromHistoryAt = .now }
                 try? modelContext.save()

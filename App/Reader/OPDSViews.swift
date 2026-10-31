@@ -59,10 +59,10 @@ struct OPDSFeedView: View {
             if entries.contains(where: { $0.downloadAcquisition != nil }) {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("Download All") { Task { await queueEntries { $0 } } }
+                        Button("Download all") { Task { await queueEntries { $0 } } }
                         // shortcut: OPDS has no read state, so unread means not in the library yet; same as All.
-                        Button("Download Unread") { Task { await queueEntries { $0 } } }
-                        Button("Download Range…") { Task {
+                        Button("Download unread") { Task { await queueEntries { $0 } } }
+                        Button("Download range…") { Task {
                             let feed = await downloadableFeed()
                             let titles = feed.map { DownloadItem.stem(of: $0.title) }
                             if DownloadQueueState.missing(titles, inLibrary: libraryTitles).isEmpty {
@@ -96,7 +96,7 @@ struct OPDSFeedView: View {
             Task { await load(location.url, append: false) }
         }
         .task { await load(location.url, append: false) }
-        .alert("Nothing to Download", isPresented: $nothingToDownload) {
+        .alert("Nothing to download", isPresented: $nothingToDownload) {
             Button("OK") {}
         } message: {
             Text("Everything here is already in your library.")
@@ -125,7 +125,7 @@ struct OPDSFeedView: View {
             if loading && entries.isEmpty {
                 ProgressView()
             } else if entries.isEmpty && errorMessage == nil {
-                ContentUnavailableView(showingSearch ? "No Results" : "Nothing Here", systemImage: "books.vertical")
+                ContentUnavailableView(showingSearch ? "No results" : "Nothing here", systemImage: "books.vertical")
             }
         }
     }
@@ -594,7 +594,7 @@ struct OPDSThumbnail: View {
             }
         }
         return Group {
-            if fills { tile } else { tile.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)) }
+            if fills { tile } else { tile.clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous)) }
         }
     }
 }
@@ -667,12 +667,11 @@ struct OPDSBookView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .bottom, spacing: 16) {
-                    OPDSThumbnail(url: book.entry.thumbnail, source: book.source)
+                    OPDSThumbnail(url: book.entry.thumbnail, source: book.source, fills: true)
                         .frame(width: 112, height: 168)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(book.entry.title).font(.title2.bold())
+                        Text(book.entry.title).font(.title2.weight(.semibold))
                         if let author = book.entry.author {
                             Text(author).font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -682,7 +681,7 @@ struct OPDSBookView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                SeriesAboutSection(info: about).padding(.horizontal, -16)
+                SeriesAboutSection(info: about).padding(.horizontal, -Theme.margin)
                     .task { parsed = parse() }
                 if case .failed(let message) = queued?.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
@@ -692,7 +691,7 @@ struct OPDSBookView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.margin)
             .padding(.top, 8)
             .padding(.bottom, 140)
         }
@@ -707,7 +706,7 @@ struct OPDSBookView: View {
                             Text("Read")
                         }
                     }
-                    .buttonStyle(CapsuleButtonStyle())
+                    .buttonStyle(BookButtonStyle())
                 } else if streams, let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
                     Button {
                         Task { await read(api, stream, ids) }
@@ -717,7 +716,7 @@ struct OPDSBookView: View {
                             Text("Read")
                         }
                     }
-                    .buttonStyle(CapsuleButtonStyle())
+                    .buttonStyle(BookButtonStyle())
                     .disabled(opening)
                 }
                 if acquisition != nil {
@@ -729,7 +728,7 @@ struct OPDSBookView: View {
                             Text(label)
                         }
                     }
-                    .buttonStyle(CapsuleButtonStyle(filled: !streams && localNovel == nil))
+                    .buttonStyle(BookButtonStyle(filled: !streams && localNovel == nil))
                     .disabled(added || queued?.state == .waiting || queued?.state == .downloading)
                 }
             }
@@ -851,7 +850,7 @@ struct AddServerView: View {
             } message: {
                 Text(saveError ?? "")
             }
-            .navigationTitle("Add Server")
+            .navigationTitle("Add server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -901,7 +900,7 @@ struct DownloadRangeSheet: View {
                 Stepper("From: \(from)", value: $from, in: 1...max(count, 1))
                 Stepper("To: \(to)", value: $to, in: 1...max(count, 1))
             }
-            .navigationTitle("Download Range")
+            .navigationTitle("Download range")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -918,21 +917,20 @@ struct DownloadRangeSheet: View {
     }
 }
 
-/// Accent capsule used for the prominent Read and Download buttons (same look as the Komga series screen).
-private struct CapsuleButtonStyle: ButtonStyle {
+/// The Read and Download buttons: the series page's Continue button shape. One accent fill per screen, no glow.
+private struct BookButtonStyle: ButtonStyle {
     /// False when Read already holds the screen's one accent fill.
     var filled = true
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline)
-            .padding(.horizontal, 22)
+            .font(Theme.row.weight(.semibold))
+            .padding(.horizontal, 20)
             .frame(minHeight: 50)
             .foregroundStyle(filled ? Theme.onAccent : Theme.label)
             .tint(filled ? Theme.onAccent : Theme.label)
-            .background(filled ? Theme.accent : Theme.raised, in: Capsule())
-            .shadow(color: Theme.accent.opacity(filled && enabled ? 0.4 : 0), radius: 12, y: 6)
+            .background(filled ? Theme.accent : Theme.raised, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
     }
 }

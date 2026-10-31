@@ -11,7 +11,6 @@ struct ReaderApp: App {
     #endif
 
     init() {
-        UINavigationBar.appearance().largeTitleTextAttributes = [.kern: Theme.largeTitleTracking]
         UINavigationBar.appearance().layoutMargins.left = Theme.margin
         UINavigationBar.appearance().layoutMargins.right = Theme.margin
         container = Self.makeContainer()

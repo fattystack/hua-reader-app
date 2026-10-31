@@ -53,7 +53,7 @@ struct SourceSettingsView: View {
             }
             if server != nil || package != nil {
                 Section {
-                    Button(server != nil ? "Delete Server" : "Uninstall Source", role: .destructive) { confirming = true }
+                    Button(server != nil ? "Delete server" : "Uninstall source", role: .destructive) { confirming = true }
                         .accessibilityIdentifier("source-remove")
                 }
             }
@@ -63,7 +63,7 @@ struct SourceSettingsView: View {
         .confirmationDialog(
             server != nil ? "Delete this server?" : "Uninstall this source?", isPresented: $confirming, titleVisibility: .visible
         ) {
-            Button(server != nil ? "Delete Server" : "Uninstall", role: .destructive, action: remove)
+            Button(server != nil ? "Delete server" : "Uninstall", role: .destructive, action: remove)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(server != nil ? "Its sign-in is removed from this device. Downloaded chapters stay in your library."

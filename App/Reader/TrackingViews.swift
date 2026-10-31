@@ -18,10 +18,10 @@ struct TrackingView: View {
                         if tracking.isSignedIn { Text("Signed in").foregroundStyle(.secondary) }
                     }
                     if tracking.isSignedIn {
-                        Button("Sign Out", role: .destructive) { tracking.signOut() }
+                        Button("Sign out", role: .destructive) { tracking.signOut() }
                             .accessibilityIdentifier("signOut-\(tracking.service.rawValue)")
                     } else {
-                        Button("Sign In") { Task { await signIn(tracking) } }
+                        Button("Sign in") { Task { await signIn(tracking) } }
                             .accessibilityIdentifier("signIn-\(tracking.service.rawValue)")
                     }
                 } footer: {
@@ -99,7 +99,7 @@ private struct TrackingServiceList: View {
     var body: some View {
         Group {
             if !tracking.isSignedIn {
-                ContentUnavailableView("Sign In to \(tracking.service.name)", systemImage: "person.crop.circle.badge.questionmark",
+                ContentUnavailableView("Sign in to \(tracking.service.name)", systemImage: "person.crop.circle.badge.questionmark",
                                        description: Text("Sign in from More > Tracking to link this series."))
             } else if let link = tracking.link(series: series) {
                 List {

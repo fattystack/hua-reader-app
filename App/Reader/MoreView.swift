@@ -2,7 +2,7 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// More v4: the two privacy switches, then LIBRARY and SETTINGS as inset groups with monochrome icon tiles.
+/// More v4: the two privacy switches, then Library and Settings as inset groups with monochrome icon tiles.
 struct MoreView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(Trackers.self) private var trackers
@@ -144,7 +144,7 @@ private enum MoreDestination: Hashable {
     }
 }
 
-/// An uppercase label over an inset group of rows, with a hairline between rows that starts past the tile.
+/// A sentence-case label over an inset group of rows, with a hairline between rows that starts past the tile.
 private struct MoreGroup: View {
     let title: String
     let rows: [MoreDestination]

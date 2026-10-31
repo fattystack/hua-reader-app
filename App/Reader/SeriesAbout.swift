@@ -83,8 +83,8 @@ private struct Chip: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 12, design: .rounded)).lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 5)
+        Text(text).font(.system(size: 12)).lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .background(Color(.secondarySystemFill), in: Capsule())
     }
 }
@@ -113,12 +113,12 @@ struct SeriesAboutSection: View {
         }
     }
 
-    /// "Show All N Titles" when there are titles to list, else "Details" (author, status, rank and the like).
+    /// "Show all N titles" when there are titles to list, else "Details" (author, status, rank and the like).
     private var aboutLink: some View {
         let count = info.alternativeTitles.count
         return NavigationLink { SeriesAboutView(info: info) } label: {
             HStack(spacing: 8) {
-                Text(count > 0 ? "Show All \(count) Titles" : "Details").font(.subheadline)
+                Text(count > 0 ? "Show all \(count) titles" : "Details").font(.subheadline)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
@@ -154,7 +154,7 @@ struct SeriesAboutSection: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("ALSO KNOWN AS").font(.caption.smallCaps()).foregroundStyle(.secondary)
+                    Text("Also known as").font(.caption).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         Text(first.joined(separator: " · ")).lineLimit(1)
                         if more > 0 { Text("+\(more)").foregroundStyle(Theme.accent).layoutPriority(1) }
@@ -271,9 +271,9 @@ struct SeriesAboutView: View {
                 }
             }
             if !info.alternativeTitles.isEmpty {
-                Section("Also Known As") {
+                Section("Also known as") {
                     ForEach(shown, id: \.self) { TitleRow(title: $0, showLanguage: true) }
-                    NavigationLink("Show All \(info.alternativeTitles.count) Titles") { AllTitlesView(info: info) }
+                    NavigationLink("Show all \(info.alternativeTitles.count) titles") { AllTitlesView(info: info) }
                 }
             }
         }
@@ -320,7 +320,7 @@ struct AllTitlesView: View {
         List {
             Section {
                 Picker("Show", selection: $all) {
-                    Text("My Languages").tag(false)
+                    Text("My languages").tag(false)
                     Text("All \(info.alternativeTitles.count)").tag(true)
                 }
                 .pickerStyle(.segmented)
@@ -333,7 +333,7 @@ struct AllTitlesView: View {
                 }
             }
         }
-        .navigationTitle("All Titles")
+        .navigationTitle("All titles")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

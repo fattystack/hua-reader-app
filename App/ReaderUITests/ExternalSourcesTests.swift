@@ -12,14 +12,14 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         openExtensions()
-        XCTAssertTrue(app.staticTexts["No Repositories Added"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No repositories added"].waitForExistence(timeout: 5))
         snap("90-external-empty")
 
-        app.buttons["Add Repository"].tap()
+        app.buttons["Add repository"].tap()
         let notice = app.alerts.firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
         XCTAssertTrue(notice.staticTexts["External sources are made by third parties. You are responsible for what you add and read."].exists)
-        notice.buttons["I Understand"].tap()
+        notice.buttons["I understand"].tap()
         let field = app.textFields["repoLinkField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["confirmRepo"].isEnabled)
@@ -53,7 +53,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
 
         row.swipeLeft()
         app.buttons["Delete"].tap()
-        XCTAssertTrue(app.staticTexts["No Repositories Added"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No repositories added"].waitForExistence(timeout: 5))
     }
 
     /// Adds the fixture repository and opens it.
@@ -62,8 +62,8 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         openExtensions()
-        app.buttons["Add Repository"].tap()
-        app.alerts.firstMatch.buttons["I Understand"].tap()
+        app.buttons["Add repository"].tap()
+        app.alerts.firstMatch.buttons["I understand"].tap()
         let field = app.textFields["repoLinkField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("https://external.test/repo/repo.json\n")
@@ -126,7 +126,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let one = app.buttons["Fixture Popular One"]
         XCTAssertTrue(one.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Fixture Popular Five"].exists)
-        XCTAssertTrue(app.buttons["Open in Browser"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open in browser"].waitForExistence(timeout: 5))
         snap("98-external-source")
 
         let search = app.searchFields.firstMatch
@@ -216,7 +216,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         snap("102-external-downloaded")
 
         row.press(forDuration: 1)
-        let open = app.buttons["Open Downloaded Copy"]
+        let open = app.buttons["Open downloaded copy"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))

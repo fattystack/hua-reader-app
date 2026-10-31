@@ -13,8 +13,8 @@ public enum ReadingMode: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .ltr: "Left to Right"
-        case .rtl: "Right to Left"
+        case .ltr: "Left to right"
+        case .rtl: "Right to left"
         case .vertical: "Webtoon"
         case .verticalPaged: "Vertical"
         }

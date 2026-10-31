@@ -272,8 +272,8 @@ private struct NovelTopBar: View {
                 }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.readerSubtitle)
                         .lineLimit(1)
                 }
             }

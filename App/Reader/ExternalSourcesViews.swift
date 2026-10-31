@@ -35,11 +35,11 @@ struct ExternalSourcesView: View {
         List {
             if repos.isEmpty {
                 ContentUnavailableView {
-                    Label("No Repositories Added", systemImage: "books.vertical")
+                    Label("No repositories added", systemImage: "books.vertical")
                 } description: {
                     Text("Add a repository link to install external sources.")
                 } actions: {
-                    Button("Add Repository", action: add).accentButton()
+                    Button("Add repository", action: add).accentButton()
                 }
                 .listRowBackground(Color.clear)
             } else {
@@ -86,14 +86,14 @@ struct ExternalSourcesView: View {
                     }
                 }
                 Section {
-                    Toggle("Show 18+ Sources", isOn: $showAdult)
+                    Toggle("Show 18+ sources", isOn: $showAdult)
                 } footer: {
                     if let checked = repos.compactMap(\.lastRefreshedAt).max() {
                         Text("Checked for updates \(Self.when(checked)).")
                     }
                 }
                 Section {
-                    Button("Add Repository", action: add)
+                    Button("Add repository", action: add)
                 }
             }
         }
@@ -109,21 +109,21 @@ struct ExternalSourcesView: View {
         .refreshable { await refresh() }
         .alert("", isPresented: $showNotice) {
             Button("Cancel", role: .cancel) {}
-            Button("I Understand") {
+            Button("I understand") {
                 accepted = true
                 adding = true
             }
         } message: {
             Text("External sources are made by third parties. You are responsible for what you add and read.")
         }
-        .alert("Couldn’t Refresh", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+        .alert("Couldn’t refresh", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK") {}
         } message: {
             Text(errorMessage ?? "")
         }
-        .confirmationDialog("Remove Repository", isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }), titleVisibility: .visible) {
-            Button("Remove and Uninstall Its Sources", role: .destructive) { remove(removing, uninstall: true) }
-            Button("Remove, Keep Installed Sources") { remove(removing, uninstall: false) }
+        .confirmationDialog("Remove repository", isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }), titleVisibility: .visible) {
+            Button("Remove and uninstall its sources", role: .destructive) { remove(removing, uninstall: true) }
+            Button("Remove, keep installed sources") { remove(removing, uninstall: false) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Some sources from this repository are installed.")
@@ -218,7 +218,7 @@ struct AddRepositoryView: View {
                     }
                 }
             }
-            .navigationTitle("Add Repository")
+            .navigationTitle("Add repository")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -327,14 +327,14 @@ struct ExternalRepoDetailView: View {
                     }
                 }
             } else if let error {
-                ContentUnavailableView("Couldn’t Load", systemImage: "wifi.exclamationmark", description: Text(error))
+                ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sources")
-        .alert("Couldn’t Install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        .alert("Couldn’t install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") {}
         } message: {
             Text(failure ?? "")

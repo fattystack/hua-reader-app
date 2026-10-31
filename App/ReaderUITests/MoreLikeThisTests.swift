@@ -17,7 +17,7 @@ final class MoreLikeThisTests: ReaderUITestCase {
 
     func testShelfShowsSimilarSeriesAndOpensOne() {
         openSeries("Fixture Series")
-        let shelf = app.staticTexts["More Like This"]
+        let shelf = app.staticTexts["More like this"]
         XCTAssertTrue(shelf.waitForExistence(timeout: 10))
         let companion = app.buttons["Companion Series"]
         XCTAssertTrue(companion.exists)
@@ -31,7 +31,7 @@ final class MoreLikeThisTests: ReaderUITestCase {
     func testShelfHiddenWithoutMatches() {
         openSeries("Another Series")
         XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["More Like This"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["More like this"].waitForExistence(timeout: 2))
     }
 
     func testDarkMode() {

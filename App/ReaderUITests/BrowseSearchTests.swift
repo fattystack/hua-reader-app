@@ -88,7 +88,7 @@ final class BrowseSearchTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts["komga.test"].exists)
         snap("54-browse-source-settings")
         app.buttons["source-remove"].tap()
-        let confirm = app.sheets.firstMatch.buttons["Delete Server"]
+        let confirm = app.sheets.firstMatch.buttons["Delete server"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))

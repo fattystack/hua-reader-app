@@ -9,8 +9,8 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         openExtensions()
-        app.buttons["Add Repository"].tap()
-        app.alerts.firstMatch.buttons["I Understand"].tap()
+        app.buttons["Add repository"].tap()
+        app.alerts.firstMatch.buttons["I understand"].tap()
         let field = app.textFields["repoLinkField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("https://external.test/repo/repo.json\n")

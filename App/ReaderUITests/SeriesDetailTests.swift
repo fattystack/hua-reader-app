@@ -20,7 +20,7 @@ final class SeriesDetailTests: ReaderUITestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Mark as Unread"].exists)
+        XCTAssertTrue(app.buttons["Mark as unread"].exists)
     }
 
     func testOPDSEntryDetail() {

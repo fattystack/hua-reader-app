@@ -12,10 +12,10 @@ final class ProTests: ReaderUITestCase {
         launchBrowse("-UITestFree")
         tab("Browse").tap()
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].waitForExistence(timeout: 10))
-        app.buttons["Add Server"].tap()
+        app.buttons["Add server"].tap()
         XCTAssertTrue(app.staticTexts["Reader Pro"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Restore Purchases"].exists)
-        XCTAssertFalse(app.navigationBars["Add Server"].exists)
+        XCTAssertTrue(app.buttons["Restore purchases"].exists)
+        XCTAssertFalse(app.navigationBars["Add server"].exists)
         _ = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Yearly'")).firstMatch.waitForExistence(timeout: 10)
         snap("30-paywall")
     }
@@ -24,8 +24,8 @@ final class ProTests: ReaderUITestCase {
         launchBrowse("-UITestPro")
         tab("Browse").tap()
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].waitForExistence(timeout: 10))
-        app.buttons["Add Server"].tap()
-        XCTAssertTrue(app.navigationBars["Add Server"].waitForExistence(timeout: 10))
+        app.buttons["Add server"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].waitForExistence(timeout: 10))
     }
 
     func testSettingsRow() {

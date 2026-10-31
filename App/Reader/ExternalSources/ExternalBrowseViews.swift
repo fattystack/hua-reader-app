@@ -39,7 +39,7 @@ struct SourceIcon: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 14 / 32, weight: .bold))
+                    .font(.system(size: size * 14 / 32, weight: .semibold))
                     .foregroundStyle(Theme.label)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.raised)
@@ -79,8 +79,9 @@ struct ExternalCover: View {
     let pkg: String
     let source: Int
     let url: String
-    /// The series page supplies its own 112×168 clip. Grids keep the small corner radius.
+    /// The series page supplies its own 112×168 clip. Grids clip to `radius`; rows pass `Theme.thumbRadius`.
     var fills = false
+    var radius: CGFloat = Theme.coverRadius
     @State private var image: UIImage?
 
     var body: some View {
@@ -103,7 +104,7 @@ struct ExternalCover: View {
                 tile.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 tile.aspectRatio(2.0 / 3.0, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
         }
     }
@@ -180,7 +181,7 @@ struct ExternalSourceView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let url = sourceBaseURL {
                     Button { browser = BrowserRequest(url: url, packageID: route.pkg) } label: { Image(systemName: "globe") }
-                        .accessibilityLabel("Open in Browser")
+                        .accessibilityLabel("Open in browser")
                 }
                 Picker("List", selection: $feed) {
                     ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -212,7 +213,7 @@ struct ExternalSourceView: View {
                 Task { await load(reset: true) }
             } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
         } else if !loading && items.isEmpty && generation > 0 {
-            if term.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
+            if term.isEmpty { ContentUnavailableView("Nothing here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
         }
     }
 
@@ -574,11 +575,11 @@ struct ExternalSeriesView: View {
     }
 }
 
-/// A source that failed to load. A bot check offers the browser; every other failure keeps Try Again and Details.
+/// A source that failed to load. A bot check offers the browser; every other failure keeps Try again and Details.
 struct SourceLoadFailure: View {
     let error: ExternalSourceError
     var prominent: Bool
-    /// Where "Open in Browser" goes for a block the bridge did not mark as a bot check.
+    /// Where "Open in browser" goes for a block the bridge did not mark as a bot check.
     var blockingURL: URL? = nil
     var retry: () -> Void
     var browse: (URL) -> Void
@@ -592,21 +593,21 @@ struct SourceLoadFailure: View {
                     Label("This site wants to check you're human", systemImage: "checkmark.shield")
                         .foregroundStyle(.secondary)
                     HStack {
-                        Button("Open in Browser") { browse(url) }.accentButton()
-                        Button("Try Again", action: retry)
+                        Button("Open in browser") { browse(url) }.accentButton()
+                        Button("Try again", action: retry)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if prominent {
             ContentUnavailableView {
-                Label("Couldn’t Load", systemImage: "exclamationmark.triangle")
+                Label("Couldn’t load", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(error.message).lineLimit(3)
             } actions: {
-                Button("Try Again", action: retry).accentButton()
+                Button("Try again", action: retry).accentButton()
                 if error.message.hasPrefix("This site is blocking"), let url = blockingURL {
-                    Button("Open in Browser") { browse(url) }
+                    Button("Open in browser") { browse(url) }
                 }
                 ExternalErrorDetailsButton(error: error)
             }

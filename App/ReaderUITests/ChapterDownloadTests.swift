@@ -34,7 +34,7 @@ final class ChapterDownloadTests: ReaderUITestCase {
 
         // The downloaded copy opens from the long-press.
         row.press(forDuration: 1)
-        let open = app.buttons["Open Downloaded Copy"]
+        let open = app.buttons["Open downloaded copy"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))

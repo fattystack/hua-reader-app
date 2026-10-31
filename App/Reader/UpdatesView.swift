@@ -135,7 +135,6 @@ struct UpdatesDayHeader: View {
     var body: some View {
         Text(UpdatesPage.dayTitle(day))
             .font(Theme.sectionHeader)
-            .tracking(Theme.sectionHeaderTracking)
             .foregroundStyle(Theme.label)
             .textCase(nil)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,8 +207,8 @@ struct UpdateRow<Cover: View>: View {
         HStack(spacing: UpdatesPage.gap) {
             cover()
                 .frame(width: UpdatesPage.coverWidth, height: UpdatesPage.coverHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
+                .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if tone == .unread {
                         Circle().fill(Theme.accent).frame(width: 8, height: 8)
@@ -392,7 +391,7 @@ private struct NewChaptersSegment: View {
                 Button("Download", systemImage: "arrow.down.to.line") { download(update) }.tint(Theme.secondary)
             }
             if unread {
-                Button("Mark as read", systemImage: "checkmark") { markRead(update) }.tint(.blue)
+                Button("Mark as read", systemImage: "checkmark") { markRead(update) }.tint(Theme.accent)
             }
         }
         .contextMenu {

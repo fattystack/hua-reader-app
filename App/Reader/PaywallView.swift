@@ -15,16 +15,14 @@ struct PaywallView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 8) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.tint)
                         Text("Reader Pro")
-                            .font(.largeTitle.bold())
+                            .font(.title.weight(.semibold))
                         Text("Reading stays free. Pro adds more servers and extras.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
+                    .padding(.top, 8)
                     features
                     if store.isPro {
                         Label("You have Reader Pro", systemImage: "checkmark.seal.fill")
@@ -60,7 +58,7 @@ struct PaywallView: View {
                         .controlSize(.large)
                         .disabled(selected == nil || busy)
                     }
-                    Button("Restore Purchases") {
+                    Button("Restore purchases") {
                         Task { await store.restore() }
                     }
                     .font(.subheadline)
@@ -77,12 +75,12 @@ struct PaywallView: View {
     }
 
     private var features: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            feature("server.rack", "Unlimited servers", "Free includes one.", soon: false)
-            feature("icloud", "iCloud sync", "Progress and library across devices.", soon: true)
-            feature("bell.badge", "New-chapter alerts", "Know when followed series update.", soon: true)
-            feature("externaldrive.badge.timemachine", "Automatic backups", "Scheduled library backups.", soon: true)
-            feature("app.badge", "Alternate icons", "Pick a different app icon.", soon: true)
+        VStack(alignment: .leading, spacing: 16) {
+            feature("server.rack", "Unlimited servers", "Free includes one", soon: false)
+            feature("icloud", "iCloud sync", "Progress and library across devices", soon: true)
+            feature("bell.badge", "New-chapter alerts", "Know when followed series update", soon: true)
+            feature("externaldrive.badge.timemachine", "Automatic backups", "Scheduled library backups", soon: true)
+            feature("app.badge", "Alternate icons", "Pick a different app icon", soon: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -90,18 +88,16 @@ struct PaywallView: View {
     private func feature(_ icon: String, _ title: String, _ detail: String, soon: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(.tint)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Theme.secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).font(.body.weight(.semibold))
+                HStack(spacing: 8) {
+                    Text(title).font(.body.weight(.medium))
                     if soon {
                         Text("Coming soon")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary, in: Capsule())
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
@@ -111,14 +107,14 @@ struct PaywallView: View {
     }
 
     private var plans: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             ForEach(store.products) { product in
                 Button {
                     selectedID = product.id
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(planName(product)).font(.body.weight(.semibold))
+                            Text(planName(product)).font(.body.weight(.medium))
                             if let trial = trialText(product) {
                                 Text(trial).font(.subheadline).foregroundStyle(.secondary)
                             }
@@ -128,11 +124,11 @@ struct PaywallView: View {
                         Image(systemName: product.id == selectedID ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(product.id == selectedID ? Theme.accent : .secondary)
                     }
-                    .padding(14)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(16)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.accent, lineWidth: product.id == selectedID ? 2 : 0)
+                        RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous)
+                            .strokeBorder(Theme.accent, lineWidth: product.id == selectedID ? 2 : 0)
                     }
                 }
                 .buttonStyle(.plain)
@@ -167,7 +163,7 @@ struct PaywallView: View {
 
     private var buttonTitle: String {
         guard let selected else { return "Continue" }
-        if trialText(selected) != nil { return "Start Free Trial" }
+        if trialText(selected) != nil { return "Start free trial" }
         return selected.subscription == nil ? "Buy for \(selected.displayPrice)" : "Subscribe"
     }
 
@@ -177,7 +173,7 @@ struct PaywallView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Link("Terms of Use (Apple standard EULA)",
+            Link("Terms of use (Apple standard EULA)",
                  destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                 .font(.caption)
         }

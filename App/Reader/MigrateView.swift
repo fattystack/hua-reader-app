@@ -18,7 +18,7 @@ struct MigrateView: View {
         List {
             if series.isEmpty {
                 ContentUnavailableView(
-                    "No Server Series", systemImage: "arrow.triangle.swap",
+                    "No server series", systemImage: "arrow.triangle.swap",
                     description: Text("Download chapters from a Komga or OPDS server and they will show up here.")
                 )
                 .listRowBackground(Color.clear)
@@ -85,7 +85,7 @@ struct MigrateTargetView: View {
                 ProgressView()
             } else if groups?.isEmpty == true {
                 ContentUnavailableView(
-                    "No Matches", systemImage: "magnifyingglass",
+                    "No matches", systemImage: "magnifyingglass",
                     description: Text("None of your sources has \u{201C}\(SeriesMigration.searchTerm(seriesName))\u{201D}. Your library is unchanged.")
                 )
             }

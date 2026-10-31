@@ -64,7 +64,7 @@ struct LibraryOptionsSheet: View {
                 .padding(.bottom, 24)
             }
         }
-        .padding(.top, 13)
+        .padding(.top, 12)
     }
 
     /// Glass: round close and confirm buttons around the title. Classic: Reset, title, Done. Edits apply live, so both confirm and close just dismiss.
@@ -111,7 +111,7 @@ struct LibraryOptionsSheet: View {
             .buttonStyle(.borderless)
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 16)
-            .padding(.vertical, 3)
+            .padding(.vertical, 4)
         }
     }
 
@@ -203,8 +203,8 @@ struct LibraryOptionsSheet: View {
                             Text(sort.label).font(.callout)
                             Spacer()
                             if state.ordering.sort == sort {
-                                Text(state.ordering.reversed ? "↑" : "↓")
-                                    .fontWeight(.semibold)
+                                Image(systemName: state.ordering.reversed ? "arrow.up" : "arrow.down")
+                                    .font(.footnote.weight(.semibold))
                                     .foregroundStyle(Theme.accent)
                                     .accessibilityLabel(state.ordering.reversed ? "Reversed" : "Default order")
                             }
@@ -277,7 +277,7 @@ struct LibraryOptionsSheet: View {
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: chipFont, weight: .semibold))
+                .font(.system(size: chipFont, weight: on ? .semibold : .medium))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 32)
                 .foregroundStyle(on ? Theme.background : Theme.label)
@@ -294,13 +294,12 @@ struct LibraryOptionsSheet: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title.uppercased())
+        Text(title)
             .font(.footnote)
-            .tracking(0.2)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 16)
             .padding(.top, 20)
-            .padding(.bottom, 7)
+            .padding(.bottom, 8)
     }
 
     private func footnote(_ text: String) -> some View {
@@ -309,7 +308,7 @@ struct LibraryOptionsSheet: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
-            .padding(.top, 7)
+            .padding(.top, 8)
     }
 
     /// White (dark gray in dark mode) cards on the grouped sheet background.
@@ -361,9 +360,9 @@ private struct TriBox: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
                 case .include:
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Theme.background)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.background)
                 case .exclude:
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
             }
             .accessibilityHidden(true)

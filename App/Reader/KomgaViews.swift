@@ -98,7 +98,7 @@ struct KomgaLibrariesView: View {
             if !loaded {
                 ProgressView()
             } else if libraries.isEmpty && errorMessage == nil {
-                ContentUnavailableView("No Libraries", systemImage: "books.vertical")
+                ContentUnavailableView("No libraries", systemImage: "books.vertical")
             }
         }
         .navigationTitle(server.title)
@@ -140,7 +140,7 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
             if loading && items.isEmpty {
                 ProgressView()
             } else if last && items.isEmpty && errorMessage == nil {
-                ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
+                ContentUnavailableView("Nothing here", systemImage: "books.vertical")
             }
         }
         .navigationTitle(title)
@@ -457,13 +457,13 @@ struct KomgaBooksView: View {
     @ViewBuilder
     private var moreLikeThis: some View {
         if !similar.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("More Like This").font(.title3.bold()).padding(.horizontal, 16)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("More like this").font(Theme.sectionHeader).padding(.horizontal, Theme.margin)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(similar) { series in
                             NavigationLink(value: KomgaBooksRoute(server: route.server, series: series)) {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)
                                         .frame(width: 110, height: 165)
                                         .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
@@ -475,10 +475,10 @@ struct KomgaBooksView: View {
                             .accessibilityLabel(series.title)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.margin)
                 }
             }
-            .padding(.top, 28)
+            .padding(.top, Theme.sectionGap)
         }
     }
 

@@ -14,9 +14,9 @@ final class DownloadsTests: ReaderUITestCase {
             .waitForExistence(timeout: 10))
 
         app.buttons["Download options"].tap()
-        XCTAssertTrue(app.buttons["Download Range…"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Download range…"].waitForExistence(timeout: 5))
         snap("30-download-menu")
-        app.buttons["Download All"].tap()
+        app.buttons["Download all"].tap()
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -45,7 +45,7 @@ final class DownloadsTests: ReaderUITestCase {
         app.buttons["All Comics"].tap()
         XCTAssertTrue(app.buttons["Download options"].waitForExistence(timeout: 10))
         app.buttons["Download options"].tap()
-        app.buttons["Download Range…"].tap()
+        app.buttons["Download range…"].tap()
         XCTAssertTrue(app.staticTexts["Everything here is already in your library."].waitForExistence(timeout: 10))
         snap("32-nothing-to-download")
         app.buttons["OK"].tap()

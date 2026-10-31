@@ -18,7 +18,7 @@ struct AdvancedSettingsView: View {
             }
             watchedSection
             Section {
-                NavigationLink("Title Languages") { TitleLanguagesView() }
+                NavigationLink("Title languages") { TitleLanguagesView() }
             } footer: {
                 Text("Which languages the series page shows alternative titles in.")
             }
@@ -39,16 +39,16 @@ struct AdvancedSettingsView: View {
     private var watchedSection: some View {
         Section {
             if let name = watched.folderName {
-                LabeledContent("Watched Folder") {
+                LabeledContent("Watched folder") {
                     Text(name).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Button("Check Now") {
+                Button("Check now") {
                     Task { await watched.check(importer: importer, context: modelContext) }
                 }
                 .disabled(watched.isChecking || importer.isImporting)
-                Button("Stop Watching", role: .destructive) { watched.stop() }
+                Button("Stop watching", role: .destructive) { watched.stop() }
             } else {
-                Button("Watched Folder") { pickingFolder = true }
+                Button("Watched folder") { pickingFolder = true }
             }
         } footer: {
             Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Reader.")
@@ -118,7 +118,7 @@ struct BackupRestoreView: View {
             BackupSection()
             if CloudSync.isAvailable {
                 Section {
-                    Toggle("iCloud Sync (Pro)", isOn: Binding(
+                    Toggle("iCloud sync (Pro)", isOn: Binding(
                         get: { iCloudSync },
                         set: { on in
                             if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
@@ -213,7 +213,7 @@ struct TitleLanguagesView: View {
                 Toggle("Hide original-language title", isOn: $hideOriginal)
             }
         }
-        .navigationTitle("Title Languages")
+        .navigationTitle("Title languages")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -409,15 +409,14 @@ struct CreditsView: View {
     }
 }
 
+/// The license name as quiet mono meta next to a project, not a pill.
 private struct LicenseBadge: View {
     let text: String
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(.quaternary, in: Capsule())
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
     }
 }
 

@@ -45,9 +45,9 @@ public enum SeriesStatus: String, Codable, CaseIterable, Sendable, Identifiable 
     public var label: String {
         switch self {
         case .reading: "Reading"
-        case .planToRead: "Plan to Read"
+        case .planToRead: "Plan to read"
         case .completed: "Completed"
-        case .onHold: "On Hold"
+        case .onHold: "On hold"
         }
     }
 
