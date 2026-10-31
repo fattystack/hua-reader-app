@@ -3,7 +3,8 @@ import SwiftData
 import SwiftUI
 
 /// One chapter row on the shared series page. The row draws itself from these fields, so every source gets the same quiet row:
-/// title, an optional date line, the page in progress in accent, and a dot for a chapter that is new. Actions live on swipe and long-press.
+/// title, an optional date line, the page in progress in accent, a dot for a chapter that is new, and the download control on the right.
+/// The other actions live on swipe and long-press.
 struct SeriesChapterItem: Identifiable {
     var id: String
     var title: String
@@ -367,7 +368,7 @@ private struct SeriesIconTile: View {
     }
 }
 
-/// One quiet chapter row: no trailing icon. Download and Mark read are on the swipe; the long-press adds Mark previous as read.
+/// One quiet chapter row with the download control on the right. Download and Mark read are also on the swipe; the long-press adds Mark previous as read.
 private struct SeriesChapterRow: View {
     let item: SeriesChapterItem
 
@@ -400,40 +401,43 @@ private struct SeriesChapterRow: View {
     }
 
     var body: some View {
-        Button(action: item.open) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        if item.isNew {
-                            Circle().fill(Theme.accent).frame(width: 8, height: 8)
+        HStack(spacing: 4) {
+            Button(action: item.open) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            if item.isNew {
+                                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                            }
+                            Text(item.title)
+                                .font(Theme.row.weight(.medium))
+                                .foregroundStyle(item.read == .read ? Theme.secondary : Theme.label)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(item.title)
-                            .font(Theme.row.weight(.medium))
-                            .foregroundStyle(item.read == .read ? Theme.secondary : Theme.label)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if let detail {
+                            detail
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    if let detail {
-                        detail
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.secondary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Spacer(minLength: 0)
+                    if item.opening { ProgressView() }
                 }
-                Spacer(minLength: 0)
-                if item.opening { ProgressView() }
+                .padding(.vertical, 10)
+                .frame(minHeight: 64)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 10)
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(!item.enabled)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(.isButton)
+            SeriesChapterDownloadButton(title: item.title, download: item.download)
         }
-        .buttonStyle(.plain)
-        .disabled(!item.enabled)
         .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-        .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if case .ready(let download) = item.download {
                 Button("Download", systemImage: "arrow.down.to.line", action: download).tint(Theme.secondary)
@@ -443,6 +447,46 @@ private struct SeriesChapterRow: View {
             }
         }
         .modifier(ChapterContextMenu(item: item, enabled: hasMenu))
+    }
+}
+
+/// The trailing download control on a chapter row: a download glyph, a spinner while it fetches, a check once it is on the device.
+/// Nothing for a source that cannot download, so those rows keep their full width.
+private struct SeriesChapterDownloadButton: View {
+    let title: String
+    let download: SeriesChapterDownload
+
+    var body: some View {
+        switch download {
+        case .unavailable:
+            EmptyView()
+        case .ready(let start):
+            Button(action: start) {
+                glyph("arrow.down.circle", tint: Theme.label)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Download \(title)")
+        case .busy:
+            ProgressView()
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("Downloading \(title)")
+        case .done(let open):
+            Button { open?() } label: {
+                glyph("checkmark.circle.fill", tint: Theme.secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(open == nil)
+            .accessibilityLabel("Downloaded \(title)")
+            .accessibilityHint("Opens the downloaded copy")
+        }
+    }
+
+    private func glyph(_ symbol: String, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 }
 

@@ -12,17 +12,17 @@ final class ChapterDownloadTests: ReaderUITestCase {
         app.buttons["Fixture Manga"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()
 
-        // No icon on the row: Download is on the swipe.
+        // The download glyph sits on the right of the row.
         let row = app.buttons["Fixture Volume 1, Unread"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         snap("33-komga-download-idle")
-        row.swipeLeft()
-        let download = app.buttons["Download"]
+        let download = app.buttons["Download Fixture Volume 1"]
         XCTAssertTrue(download.waitForExistence(timeout: 5))
         download.tap()
 
-        // Downloaded is a filter, not a glyph: the row stays as it is and the filter sheet narrows the list to it.
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        // Once the file is in, the glyph turns into a check and the filter sheet narrows the list to it.
+        XCTAssertTrue(app.buttons["Downloaded Fixture Volume 1"].waitForExistence(timeout: 30))
+        XCTAssertTrue(row.exists)
         app.buttons["Sort and filter chapters"].tap()
         let downloaded = app.switches["Downloaded"]
         XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
