@@ -87,8 +87,6 @@ struct ExternalSourcesView: View {
                         Label(kind == .novels ? "No novel repositories" : "No webtoon / manga repositories", systemImage: "books.vertical")
                     } description: {
                         Text("Add a repository link to install \(kind == .novels ? "novel" : "webtoon / manga") sources.")
-                    } actions: {
-                        Button("Add repository", action: add).accentButton()
                     }
                     .listRowBackground(Color.clear)
                 } else {
