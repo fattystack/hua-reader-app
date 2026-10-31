@@ -138,8 +138,10 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Fixture Popular Two"].tap()
         XCTAssertTrue(app.staticTexts["Fixture Author"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
-        // Let the source page settle before the second pop; a back tap during the first transition lands on nothing.
         XCTAssertTrue(app.buttons["Fixture Popular Two"].waitForExistence(timeout: 5))
+        // The search is still active on the source page, and an active search shows Close in place of the back button.
+        let close = app.navigationBars.buttons["Close"]
+        if close.waitForExistence(timeout: 2) { close.tap() }
         app.navigationBars.buttons.firstMatch.tap()
 
         let all = app.textFields["Search all sources"]

@@ -16,10 +16,14 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(app.sliders["Page"].exists)
         XCTAssertFalse(app.buttons["Previous page"].exists)
         XCTAssertFalse(app.buttons["Next page"].exists)
-        // Sample Manga reads right to left, so the slider follows: its left end is the last page.
-        app.sliders["Page"].adjust(toNormalizedSliderPosition: 0)
+        // Sample Manga reads right to left, so the slider follows: the thumb starts at the right end and the last page is
+        // at the left. Dragging by coordinates keeps the test independent of how XCTest locates a mirrored thumb.
+        let slider = app.sliders["Page"]
+        let leftEnd = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5))
+        let rightEnd = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5))
+        rightEnd.press(forDuration: 0.1, thenDragTo: leftEnd)
         XCTAssertTrue(page(8, of: 8).waitForExistence(timeout: 5))
-        app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+        leftEnd.press(forDuration: 0.1, thenDragTo: rightEnd)
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reader settings"].exists)
         XCTAssertTrue(app.buttons["Bookmark page"].exists)

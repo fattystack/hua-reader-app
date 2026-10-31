@@ -142,12 +142,13 @@ jobs:
           app-id: ${{ secrets.CLOVER_BOT_APP_ID }}
           private-key: ${{ secrets.CLOVER_BOT_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
-          permission-checks: read
           permission-contents: write
           permission-pull-requests: write
       - name: Merge if Claude approved this commit and CI passed on it
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
+          # The job's own token reads the check run; the app installation holds only contents and pull requests.
+          CHECKS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json state --jq .state)
@@ -155,7 +156,7 @@ jobs:
           verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
             --jq "[.reviews[] | select((.author.login | test(\"^(clover-reviewer|github-actions)\")) and .commit.oid == \"$SHA\")] | last | .state // \"NONE\"")
           held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
-          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
+          ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
             --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')
           echo "PR #$PR is $state at $head. Claude's verdict on $SHA: $verdict. CI: $ci. Hold: $held."
           if [ "$state" != "OPEN" ]; then
@@ -167,7 +168,7 @@ jobs:
           elif [ "$verdict" != "APPROVED" ]; then
             echo "Not merging: Claude has not approved $SHA."
           elif [ "$ci" != "success" ]; then
-            echo "Not merging: CI is $ci on $SHA. The merge runs again when CI completes."
+            echo "Not merging: CI is $ci on $SHA. Once this workflow is on main, merge-after-ci picks the PR up when CI completes."
           else
             gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
           fi
@@ -198,12 +199,13 @@ jobs:
           app-id: ${{ secrets.CLOVER_BOT_APP_ID }}
           private-key: ${{ secrets.CLOVER_BOT_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
-          permission-checks: read
           permission-contents: write
           permission-pull-requests: write
       - name: Merge if Claude approved this commit and CI passed on it
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
+          # The job's own token reads the check run; the app installation holds only contents and pull requests.
+          CHECKS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json state --jq .state)
@@ -211,7 +213,7 @@ jobs:
           verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
             --jq "[.reviews[] | select((.author.login | test(\"^(clover-reviewer|github-actions)\")) and .commit.oid == \"$SHA\")] | last | .state // \"NONE\"")
           held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
-          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
+          ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
             --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')
           echo "PR #$PR is $state at $head. Claude's verdict on $SHA: $verdict. CI: $ci. Hold: $held."
           if [ "$state" != "OPEN" ]; then
