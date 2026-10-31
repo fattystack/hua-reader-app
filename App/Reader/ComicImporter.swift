@@ -353,9 +353,18 @@ enum ComicImporter {
     private nonisolated static func pageDestination(directory: URL, name: String) -> URL? {
         guard LibraryFiles.isSafeFileName(name) else { return nil }
         let destination = directory.appendingPathComponent(name, isDirectory: false)
-        let prefix = directory.standardizedFileURL.path + "/"
-        guard destination.standardizedFileURL.path.hasPrefix(prefix) else { return nil }
+        guard isDirectChild(destination, of: directory) else { return nil }
         return destination
+    }
+
+    /// True when `destination` sits directly inside `directory`.
+    /// Resolves symlinks on both sides instead of comparing `standardizedFileURL` paths:
+    /// on device, standardizing strips `/private` only from paths that already exist, so a
+    /// not-yet-created destination under an existing folder would look like it lives elsewhere.
+    nonisolated static func isDirectChild(_ destination: URL, of directory: URL) -> Bool {
+        let parent = destination.deletingLastPathComponent().resolvingSymlinksInPath().path
+        let root = directory.resolvingSymlinksInPath().path
+        return parent == root
     }
 
     private nonisolated static func sanitizedExtension(_ name: String) -> String {
@@ -368,8 +377,7 @@ enum ComicImporter {
     }
 
     private nonisolated static func copyIntoInbox(from url: URL, to destination: URL, inbox: URL, displayName: String) throws {
-        let prefix = inbox.standardizedFileURL.path + "/"
-        guard destination.standardizedFileURL.path.hasPrefix(prefix) else {
+        guard isDirectChild(destination, of: inbox) else {
             throw ImportFailure.copyFailed(displayName)
         }
         var coordinationError: NSError?
