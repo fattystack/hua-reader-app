@@ -93,7 +93,8 @@ final class SmokeTests: ReaderUITestCase {
         snap("10-history")
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["Your sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["extensions-row"].exists)
         XCTAssertTrue(app.buttons["Browse actions"].exists)
         snap("11-browse")
 

@@ -41,13 +41,18 @@ enum Theme {
     static let sectionGap: CGFloat = 30
     static let rowHeight: CGFloat = 52
     static let cardRadius: CGFloat = 18
-    /// Inset groups of rows (More, settings pages). Tighter than `cardRadius`.
+    /// Inset groups of rows (More, settings pages, Browse's source lists). Tighter than `cardRadius`.
     static let groupRadius: CGFloat = 16
     static let buttonRadius: CGFloat = 14
+    /// In-content search fields.
+    static let fieldRadius: CGFloat = 12
     static let coverRadius: CGFloat = 10
     /// Monochrome icon tile at the start of a settings row.
     static let tileSize: CGFloat = 30
     static let tileRadius: CGFloat = 8
+    /// Rows in a grouped source card: one line of name over one line of detail.
+    static let sourceRowHeight: CGFloat = 60
+    static let hairline: CGFloat = 0.5
 
     private static func adaptive(dark: UInt32, light: UInt32, alpha: CGFloat = 1) -> Color {
         Color(UIColor { traits in
@@ -123,36 +128,22 @@ struct CoverTitleOverlay: View {
     }
 }
 
-/// Small colored initial used on a Browse source row. The color is stable for a name.
+/// The initial of a source that has no icon, on a raised tile. 32pt and r8 by default, the Browse source row size.
 struct SourceInitialTile: View {
     let name: String
-
-    private static let palette: [Color] = [
-        Color(red: 255 / 255, green: 103 / 255, blue: 64 / 255),
-        Color(red: 46 / 255, green: 107 / 255, blue: 255 / 255),
-        Color(red: 43 / 255, green: 147 / 255, blue: 72 / 255),
-        Color(red: 138 / 255, green: 92 / 255, blue: 246 / 255),
-        Color(red: 224 / 255, green: 161 / 255, blue: 0),
-    ]
+    var size: CGFloat = 32
 
     private var letter: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(trimmed.first ?? "?").uppercased()
     }
 
-    private var fill: Color {
-        let hash = name.unicodeScalars.reduce(0) { partial, scalar in
-            (partial &* 33 &+ Int(scalar.value)) % 10_000
-        }
-        return Self.palette[abs(hash) % Self.palette.count]
-    }
-
     var body: some View {
         Text(letter)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .font(.system(size: size * 14 / 32, weight: .bold))
+            .foregroundStyle(Theme.label)
+            .frame(width: size, height: size)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
             .accessibilityHidden(true)
     }
 }
