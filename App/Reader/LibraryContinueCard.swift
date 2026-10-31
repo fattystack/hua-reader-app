@@ -9,6 +9,33 @@ enum LibraryCover {
     /// A novel plugin's id and the cover link it gave.
     case novelPlugin(String, String?)
     case empty
+
+    /// The cover for a saved series and/or a file on the device, by the Library grid's rules.
+    /// Downloaded only never asks a server for a cover, and a missing server or extension falls back to the file.
+    static func of(
+        saved: SavedSeries?,
+        file: ComicRecord?,
+        downloadedOnly: Bool,
+        servers: [ServerRecord],
+        extensions: [InstalledExtensionRecord],
+        novelPlugins: [InstalledNovelPluginRecord] = []
+    ) -> LibraryCover {
+        if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
+        if let saved {
+            if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
+                if novelPlugins.contains(where: { $0.pluginID == pluginID && $0.hasFile }) {
+                    return .novelPlugin(pluginID, saved.thumbnailURL)
+                }
+            } else if let pkg = saved.externalPkg {
+                let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
+                if installed { return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "") }
+            } else if let server = servers.first(where: { $0.id == saved.serverID }) {
+                return .remote(server.resolved(saved.thumbnailURL), server.source)
+            }
+        }
+        if let file { return .file(file.id, file.coverFileName) }
+        return .empty
+    }
 }
 
 /// Draws a `LibraryCover` to fill its frame.

@@ -9,6 +9,9 @@ struct HistorySegment: View {
     @Binding var segment: UpdatesView.Segment
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query private var savedSeries: [SavedSeries]
+    @Query private var servers: [ServerRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
     @State private var confirmClear = false
@@ -111,7 +114,7 @@ struct HistorySegment: View {
                 openID = comic.id
             } label: {
                 UpdateRow(title: comic.title, subtitle: subtitle) {
-                    FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
+                    LibraryCoverView(cover: cover(for: comic), maxPixel: 240)
                 }
             }
             .buttonStyle(.plain)
@@ -144,6 +147,21 @@ struct HistorySegment: View {
                 }
             }
         }
+    }
+
+    /// The saved series a downloaded chapter belongs to, so its row shows the series cover instead of the chapter's
+    /// first page. Same rule as the Library grid: the series name matches exactly one Library series title.
+    private func owningSeries(_ comic: ComicRecord) -> SavedSeries? {
+        guard let name = comic.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let matches = savedSeries.filter { $0.inLibrary && $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == name }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    /// The Library grid's cover rules: Downloaded only and a missing server or extension keep the page on the device.
+    private func cover(for comic: ComicRecord) -> LibraryCover {
+        LibraryCover.of(
+            saved: owningSeries(comic), file: comic, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions
+        )
     }
 
     /// "9:41 PM".
