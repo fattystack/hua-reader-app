@@ -19,9 +19,8 @@ final class BookmarkTests: ReaderUITestCase {
         openSampleChrome()
         XCTAssertTrue(app.staticTexts["Ashen Tide"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Sample Manga"].exists)
-        app.buttons["Reader settings"].tap()
-        app.buttons["All reader settings"].tap()
-        app.buttons["Add bookmark"].tap()
+        // The bookmark lives in the control bar.
+        app.buttons["Bookmark page"].tap()
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
         snap("40-reader-bookmarked")
 
@@ -29,9 +28,10 @@ final class BookmarkTests: ReaderUITestCase {
         app.launchArguments = [] // relaunch without reset
         app.launch()
         openSampleChrome()
-        app.buttons["Reader settings"].tap()
-        app.buttons["All reader settings"].tap()
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
+        app.buttons["Reader settings"].tap()
+        XCTAssertTrue(app.buttons["More settings"].waitForExistence(timeout: 5))
+        app.buttons["More settings"].tap()
         XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: 5))
         snap("41-reader-bookmarks-list")
     }

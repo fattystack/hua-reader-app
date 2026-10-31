@@ -177,7 +177,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         revealReaderChrome()
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        let webtoon = app.buttons["Strip"]
+        let webtoon = app.buttons["Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Left to right"].isSelected)
         webtoon.tap()
@@ -249,7 +249,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5), "buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) texts: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         settings.tap()
-        let webtoon = app.buttons["Strip"]
+        let webtoon = app.buttons["Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
         webtoon.tap()
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))

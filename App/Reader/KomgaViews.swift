@@ -541,6 +541,8 @@ struct RemoteReaderView: View {
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
     @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
+    @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
+    @AppStorage(PageLayoutSettings.cropBordersKey) private var cropDefault = false
     /// Display overrides for this series. Nil fields use the Settings defaults. Unsaved when `modeKey` is nil.
     @State private var settings: ReaderSessionSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -623,14 +625,14 @@ struct RemoteReaderView: View {
                     } else {
                         // Only the pages slide: the bar buttons stay inside the safe area, off the status bar.
                         reader(size: geo.size)
-                            .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode == .vertical, rtl: mode == .rtl)
+                            .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode.isVertical, rtl: mode == .rtl)
                             .ignoresSafeArea()
                         Color.black.opacity(1 - display.brightness)
                             .ignoresSafeArea()
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         if chrome {
-                            chromeOverlay.transition(.opacity)
+                            chromeOverlay(topInset: geo.safeAreaInsets.top).transition(.opacity)
                         } else {
                             ReaderPagePill(page: page, count: count, title: edge == nil ? nil : "Chapter end")
                         }
@@ -695,12 +697,21 @@ struct RemoteReaderView: View {
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
-                brightness: readerOverrideBinding($settings, scope: modeKey, keyPath: \.brightness, fallback: brightness),
+                brightness: $brightness,
+                scale: readerEnumBinding(
+                    readerOverrideBinding($settings, scope: modeKey, keyPath: \.scale, fallback: scaleRaw), fallback: ReaderScale.fitScreen
+                ),
+                background: readerEnumBinding(
+                    readerOverrideBinding($settings, scope: modeKey, keyPath: \.background, fallback: backgroundRaw), fallback: ReaderBackground.black
+                ),
+                cropBorders: readerOverrideBinding($settings, scope: modeKey, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
-                onPreviousChapter: { if let previousChapter { openNeighbor(previousChapter.id, motion: .backward) } },
-                onNextChapter: { if let nextChapter { openNeighbor(nextChapter.id, motion: .forward) } },
-                previousChapterEnabled: previousChapter != nil,
-                nextChapterEnabled: nextChapter != nil
+                scopeTitle: seriesName ?? title ?? "this chapter",
+                chapters: sequence.ordered,
+                currentChapterID: chapterID,
+                previousChapter: previousChapter,
+                nextChapter: nextChapter,
+                openChapter: { link, motion in openNeighbor(link.id, motion: motion) }
             )
         }
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
@@ -732,24 +743,33 @@ struct RemoteReaderView: View {
         }
     }
 
-    /// Only brightness is kept for each series. The rest follows More > Reader, which "All reader settings" edits too.
+    /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which
+    /// "More settings" edits too. Brightness is the app-wide value.
     private var display: ReaderDisplaySettings {
-        ReaderSessionSettings(brightness: settings.brightness).display(
+        settings.withoutBrightness.display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
-            nightLight: nightLight, warmth: warmth
+            nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
+    }
+
+    /// The series name when it is one, for the top bar and the sheet footer.
+    private var seriesName: String? {
+        series.flatMap { name -> String? in
+            guard !name.isEmpty, name != title else { return nil }
+            return name
+        }
     }
 
     private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
 
     @ViewBuilder
     private func reader(size: CGSize) -> some View {
-        if mode == .vertical {
+        if mode.isVertical {
             VerticalReader(
                 pages: (0..<count).map { StoredPage(file: "", width: sizes[$0]?.width ?? 0, height: sizes[$0]?.height ?? 0) },
                 urls: urls.indices.map { have.contains($0) ? urls[$0] : nil },
                 page: $page, seekToken: seekToken, background: background.color,
-                nightLight: display.nightLight, warmth: display.warmth, onCenterTap: { chrome.toggle() },
+                nightLight: display.nightLight, warmth: display.warmth, paged: mode == .verticalPaged, onCenterTap: { chrome.toggle() },
                 chapterEnd: transitionModel,
                 onNextChapter: {
                     // The pull reached the chapter end. A top-bar jump does not come through here.
@@ -764,6 +784,7 @@ struct RemoteReaderView: View {
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
+                scale: display.readerScale, crop: display.cropBorders,
                 page: $page, onCenterTap: { chrome.toggle() },
                 showsPrevious: previousChapter != nil, showsNext: true, transition: transitionModel,
                 edge: $edge, onCommit: { side in
@@ -800,22 +821,21 @@ struct RemoteReaderView: View {
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: chapterID) }
     private var nextChapter: ReaderChapterLink? { sequence.next(of: chapterID) }
 
-    private var chromeOverlay: some View {
+    /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
+    /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
+    private func chromeOverlay(topInset: CGFloat) -> some View {
         let edgeNote = title.flatMap {
             ChapterCatalog.subtitle(currentTitle: $0, sequence: sequence, currentID: chapterID, edge: edge)
         }
-        let seriesName = series.flatMap { name -> String? in
-            guard !name.isEmpty, name != title else { return nil }
-            return name
-        }
-        return VStack(spacing: 10) {
+        let chapter = title.map(ChapterNavigation.displayTitle)
+        return VStack(spacing: 0) {
             ReaderTopBar(
-                title: title ?? "",
-                subtitle: edgeNote ?? seriesName,
+                title: seriesName ?? title ?? "",
+                subtitle: edgeNote ?? (seriesName == nil ? nil : chapter),
                 backSymbol: "xmark",
                 backLabel: "Close",
-                onBack: { close() },
-                onSettings: { showDisplay = true }
+                topInset: topInset,
+                onBack: { close() }
             )
             .modifier(ChapterJumpActions(
                 previous: previousChapter.map { link in { openNeighbor(link.id, motion: .backward) } },
@@ -823,11 +843,12 @@ struct RemoteReaderView: View {
             ))
             Spacer()
             if !showDisplay {
-                ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo)
+                ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo, onSettings: { showDisplay = true })
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 34)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .tint(Theme.accent)
     }

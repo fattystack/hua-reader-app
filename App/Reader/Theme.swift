@@ -28,6 +28,29 @@ enum Theme {
     /// The fill is translucent, so the design's 50% would show through it on a light page.
     static let tabBarShadow = Color(UIColor { .black.withAlphaComponent($0.userInterfaceStyle == .dark ? 0.5 : 0.14) })
 
+    // Reader chrome (UX 20). The reader forces a dark scheme on its bars and sheet, so these are fixed dark values.
+    /// Full-width top bar: rgba(20,20,22,0.86) over a blur.
+    static let readerTopBarFill = fixed(0x141416, alpha: 0.86)
+    /// The floating control pill: rgba(28,28,30,0.88) over a blur.
+    static let readerPillFill = fixed(0x1C1C1E, alpha: 0.88)
+    /// The settings sheet: rgba(28,28,30,0.96) over a blur.
+    static let readerSheetFill = fixed(0x1C1C1E, alpha: 0.96)
+    /// The 44pt round buttons in both bars.
+    static let readerButtonFill = Color.white.opacity(0.10)
+    static let readerBarBorder = Color.white.opacity(0.08)
+    static let readerBarShadow = Color.black.opacity(0.5)
+    /// Slider track, grabber, hairlines and the selected segment.
+    static let readerTrack = fixed(0x48484A)
+    /// Mode tiles, the settings card and the chapter buttons.
+    static let readerTile = fixed(0x2C2C2E)
+    static let readerTileSelected = fixed(0x3A3A3C)
+    /// The segmented control's track inside a card.
+    static let readerSegmentTrack = fixed(0x1C1C1E)
+    /// The sheet footer and the small sun.
+    static let readerFootnote = fixed(0x8E8E93)
+    /// Sub-titles in the reader bars.
+    static let readerSubtitle = fixed(0xAEAEB2)
+
     static let largeTitle = Font.largeTitle.bold()
     static let largeTitleTracking: CGFloat = -0.6
     static let sectionHeader = Font.title3.bold()
@@ -55,6 +78,13 @@ enum Theme {
     /// Rows in a grouped source card: one line of name over one line of detail.
     static let sourceRowHeight: CGFloat = 60
     static let hairline: CGFloat = 0.5
+
+    /// One value in both appearances, for chrome that is always dark.
+    private static func fixed(_ hex: UInt32, alpha: Double = 1) -> Color {
+        Color(
+            red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255
+        ).opacity(alpha)
+    }
 
     private static func adaptive(dark: UInt32, light: UInt32, alpha: CGFloat = 1) -> Color {
         Color(UIColor { traits in
