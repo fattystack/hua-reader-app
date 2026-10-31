@@ -105,7 +105,7 @@ struct NovelPluginCover: View {
            let data = Data(base64Encoded: String(text[text.index(after: comma)...]), options: .ignoreUnknownCharacters) {
             return UIImage(data: data)
         }
-        guard let url = NovelPluginRepo.webURL(text) else { return nil }
+        guard let url = NovelPluginRepo.webURL(text), !NovelPluginFetch.isLocal(url) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         if let headers = try? await NovelPluginRuntime.shared.descriptor(pluginID).imageHeaders {

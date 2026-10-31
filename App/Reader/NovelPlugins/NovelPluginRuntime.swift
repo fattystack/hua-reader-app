@@ -1,19 +1,24 @@
 import Foundation
+import Network
 import ReaderCore
 import WebKit
 
-/// Runs installed novel plugins (LNReader format) in one hidden web view, created on first use.
+/// Runs installed novel plugins (LNReader format), each in its own hidden web view, created on first use.
 ///
-/// The page loads `lnreader-runtime.js` (built from App/NovelPluginRuntime) and nothing else. Its content security
-/// policy blocks every network request the page could make itself, so a plugin reaches the internet only through
-/// the `lnreader` message handler, which answers with URLSession: http and https only, with size and time limits.
-/// The web view runs in WebKit's own process, so a misbehaving plugin cannot touch the app's memory or files.
+/// A plugin's page loads `lnreader-runtime.js` (built from App/NovelPluginRuntime) and that plugin's script, nothing
+/// else. Plugins never share a page, so one cannot read or replace another's globals, and Reader knows which plugin
+/// sent a message by the page it came from. The page's content security policy blocks every network request it could
+/// make itself, so a plugin reaches the internet only through the `lnreader` message handler, which answers with
+/// URLSession: http and https only, never this device or the local network, with size and time limits, and with that
+/// plugin's own cookie jar. The pages run in WebKit's own process, so a plugin cannot touch the app's memory or files.
 @MainActor
 final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
     static let shared = NovelPluginRuntime()
 
     /// How long one plugin call may take, requests included.
     static let callTimeout: Duration = .seconds(60)
+    /// Pages kept at once. Past this the least recently used idle one is closed; it reloads when next used.
+    static let maxPages = 4
 
     private static let page = """
         <!DOCTYPE html><html><head><meta charset="utf-8">\
@@ -21,44 +26,44 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
         </head><body></body></html>
         """
 
-    private var webView: WKWebView?
-    private var pageReady = false
-    private var pageWaiters: [CheckedContinuation<Void, Error>] = []
-    private var loaded: [String: NovelPluginDescriptor] = [:]
-    private let bridge = NovelPluginBridge()
+    private var pages: [String: PluginPage] = [:]
+    /// Loads under way, so callers asking for the same plugin at once share one page.
+    private var loading: [String: Task<NovelPluginDescriptor, Error>] = [:]
+    private var useCount = 0
+    private var runtimeScript: String?
+    private let storage = NovelPluginStorage()
 
     // MARK: Calls
 
     /// The plugin's description, loading its installed script first if needed.
     func descriptor(_ pluginID: String) async throws -> NovelPluginDescriptor {
-        if let known = loaded[pluginID] { return known }
+        if let page = pages[pluginID], let known = page.descriptor {
+            touch(page)
+            return known
+        }
+        if let pending = loading[pluginID] { return try await pending.value }
         guard NovelPluginRepo.isValidID(pluginID),
               let code = try? String(contentsOf: NovelPlugins.codeURL(pluginID), encoding: .utf8) else { throw NovelPluginError.notInstalled }
         return try await load(pluginID, code: code)
     }
 
-    /// Loads `code` as `pluginID` and returns its description. Install uses this to reject a script that is not a plugin.
+    /// Loads `code` as `pluginID` in a fresh page and returns its description. Install uses this to reject a script
+    /// that is not a plugin. An update gets a new page, so the new script never sees the old one's globals.
     @discardableResult
     func load(_ pluginID: String, code: String) async throws -> NovelPluginDescriptor {
-        let webView = try await readyPage()
-        let stored = bridge.storageJSON(pluginID)
-        let token = bridge.token(for: pluginID)
-        let reply = try await withTimeout {
-            try await webView.callAsyncJavaScript(
-                "return __lnr.load(id, code, stored, token)",
-                arguments: ["id": pluginID, "code": code, "stored": stored, "token": token], in: nil, contentWorld: .page
-            ) as? String
-        }
-        let descriptor = try NovelPluginReply.decode(NovelPluginDescriptor.self, from: reply ?? "")
-        loaded[pluginID] = descriptor
-        return descriptor
+        close(pluginID)
+        let task = Task { @MainActor in try await self.start(pluginID, code: code) }
+        loading[pluginID] = task
+        defer { if loading[pluginID] == task { loading[pluginID] = nil } }
+        return try await task.value
     }
 
-    /// Drops a plugin from the page, after uninstall or before an update loads its new script.
+    /// Closes the plugin's page and drops what Reader holds for it: its stored values (reread from disk next time)
+    /// and its cookies. After uninstall, or before an update loads its new script.
     func forget(_ pluginID: String) {
-        loaded[pluginID] = nil
-        bridge.forget(pluginID)
-        webView?.evaluateJavaScript("window.__lnr && __lnr.forget(\(NovelPageController.quoted(pluginID)))") { _, _ in }
+        close(pluginID)
+        storage.forget(pluginID)
+        NovelPluginFetch.forget(pluginID)
     }
 
     func popular(_ pluginID: String, page: Int, latest: Bool) async throws -> [NovelPluginNovel] {
@@ -89,9 +94,13 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
 
     private func call<T: Decodable>(_ pluginID: String, _ method: String, _ args: [String: Any]) async throws -> T {
         _ = try await descriptor(pluginID)
-        let webView = try await readyPage()
+        guard let page = pages[pluginID] else { throw Self.stopped }
         guard let argsData = try? JSONSerialization.data(withJSONObject: args),
               let argsJSON = String(data: argsData, encoding: .utf8) else { throw NovelPluginError.badReply }
+        page.busy += 1
+        defer { page.busy -= 1 }
+        touch(page)
+        let webView = page.webView
         let reply = try await withTimeout {
             try await webView.callAsyncJavaScript(
                 "return await __lnr.call(id, method, JSON.parse(args))",
@@ -100,6 +109,8 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
         }
         return try NovelPluginReply.decode(T.self, from: reply ?? "")
     }
+
+    private static let stopped = NovelPluginError.source("The source stopped unexpectedly. Try again.")
 
     /// Runs `work`, giving up after `callTimeout`. WebKit cannot cancel a running script, so a late answer is dropped.
     private func withTimeout(_ work: @escaping @MainActor @Sendable () async throws -> String?) async throws -> String? {
@@ -132,60 +143,92 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
         }
     }
 
-    // MARK: Page
+    // MARK: Pages
 
-    private func readyPage() async throws -> WKWebView {
-        if let webView, pageReady { return webView }
-        if webView == nil, !makePage() {
-            throw NovelPluginError.source("The novel plugin runtime is missing from this build.")
+    /// Opens a page for the plugin, waits for it, and loads the script into it.
+    private func start(_ pluginID: String, code: String) async throws -> NovelPluginDescriptor {
+        let page = try makePage(pluginID)
+        pages[pluginID] = page
+        page.busy += 1
+        defer { page.busy -= 1 }
+        do {
+            if !page.ready { try await withCheckedThrowingContinuation { page.waiters.append($0) } }
+            let stored = storage.json(pluginID)
+            let webView = page.webView
+            let reply = try await withTimeout {
+                try await webView.callAsyncJavaScript(
+                    "return __lnr.load(id, code, stored)",
+                    arguments: ["id": pluginID, "code": code, "stored": stored], in: nil, contentWorld: .page
+                ) as? String
+            }
+            let descriptor = try NovelPluginReply.decode(NovelPluginDescriptor.self, from: reply ?? "")
+            guard pages[pluginID] === page else { throw Self.stopped }
+            page.descriptor = descriptor
+            touch(page)
+            closeIdlePages()
+            return descriptor
+        } catch {
+            if pages[pluginID] === page { close(pluginID) }
+            throw error
         }
-        try await withCheckedThrowingContinuation { pageWaiters.append($0) }
-        guard let webView else { throw NovelPluginError.badReply }
-        return webView
     }
 
-    /// False when the runtime script is missing from the app bundle.
-    private func makePage() -> Bool {
-        guard let url = Bundle.main.url(forResource: "lnreader-runtime", withExtension: "js"),
-              let script = try? String(contentsOf: url, encoding: .utf8) else { return false }
+    private func makePage(_ pluginID: String) throws -> PluginPage {
+        if runtimeScript == nil {
+            runtimeScript = Bundle.main.url(forResource: "lnreader-runtime", withExtension: "js")
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        }
+        guard let script = runtimeScript else { throw NovelPluginError.source("The novel plugin runtime is missing from this build.") }
         let configuration = WKWebViewConfiguration()
-        // Nothing the page stores outlives the app session; plugin storage goes through the bridge instead.
+        // Nothing the page stores outlives the app session; plugin storage goes through the handler instead.
         configuration.websiteDataStore = .nonPersistent()
         let controller = configuration.userContentController
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
-        controller.addScriptMessageHandler(bridge, contentWorld: .page, name: "lnreader")
+        controller.addScriptMessageHandler(
+            NovelPluginHandler(pluginID: pluginID, storage: storage), contentWorld: .page, name: "lnreader"
+        )
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
         webView.navigationDelegate = self
-        self.webView = webView
-        pageReady = false
         webView.loadHTMLString(Self.page, baseURL: nil)
-        return true
+        return PluginPage(pluginID: pluginID, webView: webView)
     }
 
-    private func finishWaiting(_ error: Error?) {
-        let waiters = pageWaiters
-        pageWaiters = []
-        for waiter in waiters {
-            if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    private func touch(_ page: PluginPage) {
+        useCount += 1
+        page.lastUse = useCount
+    }
+
+    /// Past `maxPages`, closes the least recently used pages that have no call running.
+    private func closeIdlePages() {
+        while pages.count > Self.maxPages {
+            guard let oldest = pages.values.filter({ $0.busy == 0 }).min(by: { $0.lastUse < $1.lastUse }) else { return }
+            close(oldest.pluginID)
         }
     }
 
+    /// Closes the page. Its stored values and cookies stay; it reloads on the next call.
+    private func close(_ pluginID: String) {
+        guard let page = pages.removeValue(forKey: pluginID) else { return }
+        page.webView.navigationDelegate = nil
+        page.webView.stopLoading()
+        page.webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        page.finishWaiting(Self.stopped)
+    }
+
+    private func page(for webView: WKWebView) -> PluginPage? { pages.values.first { $0.webView === webView } }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView === self.webView else { return }
-        pageReady = true
-        finishWaiting(nil)
+        guard let page = page(for: webView) else { return }
+        page.ready = true
+        page.finishWaiting(nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        guard webView === self.webView else { return }
-        reset()
-        finishWaiting(error)
+        if let page = page(for: webView) { close(page.pluginID) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        guard webView === self.webView else { return }
-        reset()
-        finishWaiting(error)
+        if let page = page(for: webView) { close(page.pluginID) }
     }
 
     /// The page may only ever show the runtime document.
@@ -197,62 +240,80 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
         decisionHandler(scheme == nil || scheme == "about" ? .allow : .cancel)
     }
 
-    /// WebKit's process for the page ended (memory pressure, a crash). Start over on the next call.
+    /// WebKit's process for the page ended (memory pressure, a crash). The next call opens a new page.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        guard webView === self.webView else { return }
-        reset()
-        finishWaiting(NovelPluginError.source("The source stopped unexpectedly. Try again."))
-    }
-
-    private func reset() {
-        webView?.navigationDelegate = nil
-        webView?.configuration.userContentController.removeAllScriptMessageHandlers()
-        webView = nil
-        pageReady = false
-        loaded = [:]
+        if let page = page(for: webView) { close(page.pluginID) }
     }
 }
 
-/// Answers the runtime's messages: `fetch` through URLSession, and `storage` writes kept per plugin on disk.
-/// Every message carries the token Reader gave the plugin when it loaded. The plugin is found from that token, never
-/// from anything else the page says, so one plugin cannot fetch with another's cookies or write another's storage.
+/// One plugin's page.
 @MainActor
-private final class NovelPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
-    /// Each plugin's stored values: key to the item JSON the runtime wrote.
-    private var stores: [String: [String: String]] = [:]
-    /// Token to plugin id, and the reverse. A token is random and lives only for this app session.
-    private var plugins: [String: String] = [:]
-    private var tokens: [String: String] = [:]
+private final class PluginPage {
+    let pluginID: String
+    let webView: WKWebView
+    var ready = false
+    var waiters: [CheckedContinuation<Void, Error>] = []
+    var descriptor: NovelPluginDescriptor?
+    /// Calls running in the page. A busy page is never closed to make room.
+    var busy = 0
+    var lastUse = 0
 
-    func token(for pluginID: String) -> String {
-        if let token = tokens[pluginID] { return token }
-        let token = UUID().uuidString + UUID().uuidString
-        tokens[pluginID] = token
-        plugins[token] = pluginID
-        return token
+    init(pluginID: String, webView: WKWebView) {
+        self.pluginID = pluginID
+        self.webView = webView
+    }
+
+    func finishWaiting(_ error: Error?) {
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting {
+            if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+        }
+    }
+}
+
+/// Answers one plugin page's messages: `fetch` through URLSession, `storage` writes kept on disk. It belongs to that
+/// page alone, so the plugin is known from where the message arrived, never from anything the page says.
+@MainActor
+private final class NovelPluginHandler: NSObject, WKScriptMessageHandlerWithReply {
+    let pluginID: String
+    let storage: NovelPluginStorage
+
+    init(pluginID: String, storage: NovelPluginStorage) {
+        self.pluginID = pluginID
+        self.storage = storage
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let op = body["op"] as? String,
-              let token = body["token"] as? String, let plugin = plugins[token] else {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let op = body["op"] as? String else {
             return (nil, "Bad message")
         }
         switch op {
         case "fetch":
             guard let request = NovelPluginFetch.Request(body) else { return (["error": "Reader only loads http and https links."], nil) }
-            let reply = await NovelPluginFetch.perform(request, pluginID: plugin)
+            guard !NovelPluginFetch.isLocal(request.url) else {
+                return (["error": "Novel sources can’t reach this device or your local network."], nil)
+            }
+            let reply = await NovelPluginFetch.perform(request, pluginID: pluginID)
             return (reply.dictionary, nil)
         case "storage":
             guard let key = body["key"] as? String else { return (nil, nil) }
-            setStored(plugin, key: key, item: body["value"] as? String)
+            storage.set(pluginID, key: key, item: body["value"] as? String)
             return (nil, nil)
         default:
             return (nil, "Unknown message")
         }
     }
+}
+
+/// Each plugin's stored values, kept in its folder as storage.json.
+@MainActor
+private final class NovelPluginStorage {
+    /// Key to the item JSON the runtime wrote, per plugin.
+    private var stores: [String: [String: String]] = [:]
 
     /// The plugin's stored values as one JSON object, for the runtime to load with the plugin.
-    func storageJSON(_ pluginID: String) -> String {
+    func json(_ pluginID: String) -> String {
         var object: [String: Any] = [:]
         for (key, item) in store(pluginID) {
             if let value = try? JSONSerialization.jsonObject(with: Data(item.utf8), options: .fragmentsAllowed) { object[key] = value }
@@ -261,12 +322,7 @@ private final class NovelPluginBridge: NSObject, WKScriptMessageHandlerWithReply
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// After uninstall or before an update: its stored values are reread, its token and its cookies dropped.
-    func forget(_ pluginID: String) {
-        stores[pluginID] = nil
-        if let token = tokens.removeValue(forKey: pluginID) { plugins[token] = nil }
-        NovelPluginFetch.forget(pluginID)
-    }
+    func forget(_ pluginID: String) { stores[pluginID] = nil }
 
     private func store(_ pluginID: String) -> [String: String] {
         if let cached = stores[pluginID] { return cached }
@@ -277,7 +333,7 @@ private final class NovelPluginBridge: NSObject, WKScriptMessageHandlerWithReply
     }
 
     // shortcut: every write rewrites the plugin's small storage file; batch the writes if a plugin stores a lot.
-    private func setStored(_ pluginID: String, key: String, item: String?) {
+    func set(_ pluginID: String, key: String, item: String?) {
         var values = store(pluginID)
         guard key.count <= 512, (item?.count ?? 0) <= 256 * 1024 else { return }
         values[key] = item
@@ -319,6 +375,35 @@ enum NovelPluginFetch {
         let session = URLSession(configuration: configuration)
         sessions[pluginID] = session
         return session
+    }
+
+    /// True for this device and the local network, where the user's own servers usually are: loopback, private,
+    /// link-local and carrier-grade NAT (Tailscale) addresses, `.local` and single-label names. Plugins may not reach
+    /// them, directly or through a redirect.
+    nonisolated static func isLocal(_ url: URL) -> Bool {
+        guard var host = url.host?.lowercased(), !host.isEmpty else { return true }
+        host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if !host.contains(".") && !host.contains(":") { return true }
+        if host == "localhost" || [".localhost", ".local", ".home.arpa", ".internal", ".lan"].contains(where: { host.hasSuffix($0) }) {
+            return true
+        }
+        if let v4 = IPv4Address(host) { return isLocal(v4) }
+        if let v6 = IPv6Address(host) {
+            let bytes = [UInt8](v6.rawValue)
+            if v6.isLoopback || v6.isLinkLocal || bytes.allSatisfy({ $0 == 0 }) { return true }
+            if bytes[0] & 0xFE == 0xFC { return true } // fc00::/7, unique local
+            if let mapped = v6.asIPv4 { return isLocal(mapped) }
+            return false
+        }
+        // A name never ends in a number, so this is an address in a form the resolver still reads (127.1, 0x7f.0.0.1).
+        let last = host.split(separator: ".").last.map(String.init) ?? ""
+        return last.allSatisfy(\.isNumber) || last.hasPrefix("0x")
+    }
+
+    private nonisolated static func isLocal(_ address: IPv4Address) -> Bool {
+        let b = [UInt8](address.rawValue)
+        return b[0] == 0 || b[0] == 10 || b[0] == 127 || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && (16...31).contains(b[1]))
+            || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && (64...127).contains(b[1])) || b[0] >= 224
     }
 
     static func forget(_ pluginID: String) {
@@ -372,7 +457,7 @@ enum NovelPluginFetch {
         if request.method != "GET", request.method != "HEAD" { urlRequest.httpBody = request.body }
         do {
             // Streamed, so a huge answer is dropped at the limit instead of being held in memory first.
-            let (bytes, response) = try await session(for: pluginID).bytes(for: urlRequest)
+            let (bytes, response) = try await session(for: pluginID).bytes(for: urlRequest, delegate: LocalRedirectGuard())
             guard let http = response as? HTTPURLResponse else { return Reply(error: "The site sent no HTTP answer.") }
             let tooLarge = Reply(error: "The page is too large.")
             guard http.expectedContentLength <= Int64(maxBytes) else { return tooLarge }
@@ -393,5 +478,16 @@ enum NovelPluginFetch {
         } catch {
             return Reply(error: error.localizedDescription)
         }
+    }
+}
+
+/// Stops a plugin's request from being redirected to this device, the local network, or anything but http(s).
+/// The plugin then gets the redirect answer itself.
+private final class LocalRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
+    ) async -> URLRequest? {
+        guard let url = request.url, NovelPluginRepo.webURL(url.absoluteString) != nil, !NovelPluginFetch.isLocal(url) else { return nil }
+        return request
     }
 }
