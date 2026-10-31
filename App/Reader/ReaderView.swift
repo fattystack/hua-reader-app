@@ -198,7 +198,7 @@ struct ReaderView: View {
                 .multilineTextAlignment(.center)
                 .opacity(0.8)
             Button("Back to library") { dismiss() }
-                .buttonStyle(.borderedProminent)
+                .accentButton()
         }
         .foregroundStyle(background.foreground)
         .padding(32)
@@ -238,7 +238,7 @@ struct ReaderView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .environment(\.colorScheme, .dark)
-        .tint(.accentColor)
+        .tint(Theme.accent)
     }
 
     private func goTo(_ newPage: Int) {

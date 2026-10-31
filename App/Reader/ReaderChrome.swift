@@ -332,8 +332,8 @@ struct ReaderSettingsSheet: View {
 
 /// Mode, direction and brightness. The three controls people change without leaving the chapter.
 struct ReaderQuickSettings: View {
-    /// Figma's sheet fill, #1C1C1E.
-    static let fill = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
+    /// #1C1C1E: the sheet is forced dark while this shows.
+    static let fill = Theme.surface
 
     @Binding var mode: ReadingMode
     @Binding var brightness: Double

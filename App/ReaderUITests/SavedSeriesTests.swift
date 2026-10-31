@@ -39,7 +39,7 @@ final class SavedSeriesTests: ReaderUITestCase {
         revealReaderChrome()
         app.buttons["Close"].tap()
 
-        tab("History").tap()
+        openHistory()
         let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         XCTAssertTrue(entry.label.contains("Fixture Volume 1"))

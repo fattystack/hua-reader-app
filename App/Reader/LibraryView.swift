@@ -2,6 +2,9 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+/// Pushed by value: a closure-pushed page would stay on top of any value route opened from it.
+private enum LibraryPage: Hashable { case history, updates }
+
 struct LocalSeriesRoute: Hashable {
     var name: String
     /// The downloaded files that belong to this card. Empty falls back to every file with `name`.
@@ -74,6 +77,12 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
+            .navigationDestination(for: LibraryPage.self) { page in
+                switch page {
+                case .history: HistoryView()
+                case .updates: UpdatesView()
+                }
+            }
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
             }
@@ -175,8 +184,8 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 10)
             }
             if snapshot.entries.isEmpty {
@@ -197,7 +206,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 24)
                 .accessibilityIdentifier("library-grid")
             } else {
@@ -226,9 +235,8 @@ struct LibraryView: View {
                         }
                         .padding(.horizontal, 14)
                         .frame(minHeight: 34)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        // Fixed indigo behind white text: the adaptive one is too light in dark mode.
-                        .background(selected ? Theme.brandIndigo : Color(.tertiarySystemFill), in: Capsule())
+                        .foregroundStyle(selected ? Theme.label : Theme.secondary)
+                        .background(selected ? Theme.raised : .clear, in: Capsule())
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -320,20 +328,20 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(series.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(series.listStatus).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                Text(series.sourceDetail).font(.caption.weight(.semibold)).foregroundStyle(Theme.indigo).lineLimit(1)
+                Text(series.sourceDetail).font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary).lineLimit(1)
                 HStack(spacing: 8) {
                     Capsule()
-                        .fill(Color(.systemGray5))
+                        .fill(Theme.raised)
                         .frame(height: 3)
                         .overlay(alignment: .leading) {
                             Capsule()
-                                .fill(Theme.indigo)
+                                .fill(Theme.accent)
                                 .scaleEffect(x: series.progressFraction, y: 1, anchor: .leading)
                         }
                     if series.total > 0 {
                         Text("\(series.finishedChapters)/\(series.total)")
                             .font(.caption2)
-                            .foregroundStyle(Color(.systemGray))
+                            .foregroundStyle(Theme.secondary)
                             .fixedSize()
                     }
                 }
@@ -350,16 +358,15 @@ struct LibraryView: View {
         .accessibilityHint(hint(entry))
     }
 
-    /// Unread count in an indigo pill; a faint check once everything is read; nothing when the chapter count is unknown.
+    /// Unread count in a raised pill; a faint check once everything is read; nothing when the chapter count is unknown.
     @ViewBuilder
     private func listBadge(_ series: LibrarySeries) -> some View {
         if series.unread > 0 {
             Text("\(series.unread)")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
                 .padding(.horizontal, 7)
                 .frame(minWidth: 24, minHeight: 22)
-                .background(Theme.brandIndigo, in: Capsule())
+                .background(Theme.raised, in: Capsule())
                 .accessibilityHidden(true)
         } else if series.total > 0, series.started {
             Text("✓")
@@ -391,7 +398,7 @@ struct LibraryView: View {
             Text("Reader doesn’t come with any comics. Import CBZ, ZIP, or images you already have from Files or iCloud Drive. Everything stays on this device.")
         } actions: {
             Button("Import") { importer.requestPicker() }
-                .buttonStyle(.borderedProminent)
+                .accentButton()
                 .controlSize(.large)
                 .accessibilityLabel("Import comics")
         }
@@ -401,25 +408,29 @@ struct LibraryView: View {
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
         let hasUnreadUpdates = (updates.first?.foundAt.timeIntervalSince1970 ?? 0) > updatesSeenAt
         ToolbarItem(placement: .topBarLeading) {
-            NavigationLink {
-                UpdatesView()
-            } label: {
-                Image(systemName: "bell")
-                    .frame(width: 44, height: 44)
-                    .overlay(alignment: .topTrailing) {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 7, height: 7)
-                            .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
-                            .opacity(hasUnreadUpdates ? 1 : 0)
-                            .offset(x: -8, y: 10)
-                            .accessibilityHidden(true)
-                    }
+            HStack(spacing: 0) {
+                NavigationLink(value: LibraryPage.history) {
+                    Image(systemName: "clock").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("History")
+                NavigationLink(value: LibraryPage.updates) {
+                    Image(systemName: "bell")
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            Circle()
+                                .fill(Theme.accent)
+                                .frame(width: 7, height: 7)
+                                .overlay { Circle().strokeBorder(Theme.background, lineWidth: 1.5) }
+                                .opacity(hasUnreadUpdates ? 1 : 0)
+                                .offset(x: -8, y: 10)
+                                .accessibilityHidden(true)
+                        }
+                }
+                .accessibilityLabel("Updates")
+                .accessibilityValue(hasUnreadUpdates ? "New chapters" : "")
             }
             .buttonStyle(.borderless)
-            .modifier(LibraryToolGlass(circle: true))
-            .accessibilityLabel("Updates")
-            .accessibilityValue(hasUnreadUpdates ? "New chapters" : "")
+            .modifier(LibraryToolGlass())
         }
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 0) {
@@ -432,9 +443,9 @@ struct LibraryView: View {
                         .frame(width: 44, height: 44)
                         .overlay(alignment: .topTrailing) {
                         Circle()
-                            .fill(Color.accentColor)
+                            .fill(Theme.accent)
                             .frame(width: 8, height: 8)
-                            .overlay { Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5) }
+                            .overlay { Circle().strokeBorder(Theme.background, lineWidth: 1.5) }
                             .opacity(state.filters.activeCount > 0 ? 1 : 0)
                             .offset(x: -8, y: 10)
                             .accessibilityHidden(true)
@@ -740,13 +751,11 @@ private enum LibraryCover {
 }
 
 private struct LibraryToolGlass: ViewModifier {
-    var circle = false
-
     func body(content: Content) -> some View {
         if #available(iOS 26, *), Theme.usesGlass {
-            content.glassEffect(.regular, in: circle ? AnyShape(Circle()) : AnyShape(Capsule()))
+            content.foregroundStyle(Theme.label).glassEffect(.regular, in: Capsule())
         } else {
-            content.foregroundStyle(Color.accentColor)
+            content.foregroundStyle(Theme.label)
         }
     }
 }

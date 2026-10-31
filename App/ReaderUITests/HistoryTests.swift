@@ -4,7 +4,7 @@ import XCTest
 final class HistoryTests: ReaderUITestCase {
     func testContinueReadingResumesOnSavedPage() {
         launch(.seededWithHistory)
-        tab("History").tap()
+        openHistory()
 
         XCTAssertTrue(app.staticTexts["Continue Reading"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Page 4 of 8"].exists)
@@ -19,7 +19,7 @@ final class HistoryTests: ReaderUITestCase {
 
     func testSwipeToRemoveAndClear() {
         launch(.seededWithHistory)
-        tab("History").tap()
+        openHistory()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sample Webtoon")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeLeft()
@@ -27,7 +27,7 @@ final class HistoryTests: ReaderUITestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         snap("16-history-swipe")
         remove.tap()
-        XCTAssertFalse(row.waitForExistence(timeout: 2))
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
 
         app.buttons["Clear"].tap()
         app.buttons["Clear History"].tap()

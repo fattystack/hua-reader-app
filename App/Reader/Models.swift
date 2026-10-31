@@ -109,7 +109,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
-/// A new chapter found by the background or pull-to-refresh check; listed in the Updates tab.
+/// A new chapter found by the background or pull-to-refresh check; listed on the Updates page.
 @Model
 final class UpdateRecord {
     var key: String = ""

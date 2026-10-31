@@ -61,7 +61,7 @@ struct SavedSeriesRow: View {
             },
             Group {
                 if let package {
-                    Text(package.name).font(.caption).foregroundStyle(Theme.indigo)
+                    Text(package.name).font(.caption).foregroundStyle(Theme.tertiary)
                 } else {
                     Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
                 }
@@ -80,7 +80,7 @@ struct SavedSeriesRow: View {
         let server = servers.first { $0.id == series.serverID }
         let content = layout(
             OPDSThumbnail(url: server?.resolved(series.thumbnailURL), source: server?.source ?? ServerSource(id: UUID(), username: "")),
-            Group { if let server { Text(server.name).font(.caption).foregroundStyle(Theme.indigo) } },
+            Group { if let server { Text(server.name).font(.caption).foregroundStyle(Theme.tertiary) } },
             label: "\(series.title), \(subtitle)"
         )
         if let server, let url = URL(string: server.urlString) {

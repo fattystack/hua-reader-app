@@ -56,7 +56,7 @@ struct PaywallView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 28)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .accentButton()
                         .controlSize(.large)
                         .disabled(selected == nil || busy)
                     }
@@ -126,13 +126,13 @@ struct PaywallView: View {
                         Spacer()
                         Text(priceText(product)).font(.body)
                         Image(systemName: product.id == selectedID ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(product.id == selectedID ? Color.accentColor : .secondary)
+                            .foregroundStyle(product.id == selectedID ? Theme.accent : .secondary)
                     }
                     .padding(14)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                     .overlay {
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.accentColor, lineWidth: product.id == selectedID ? 2 : 0)
+                            .stroke(Theme.accent, lineWidth: product.id == selectedID ? 2 : 0)
                     }
                 }
                 .buttonStyle(.plain)

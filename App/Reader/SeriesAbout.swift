@@ -34,13 +34,6 @@ struct SeriesAboutInfo {
     }
 }
 
-extension Theme {
-    /// Cards are rounder with Liquid Glass; classic (pre-26, or `UIDesignRequiresCompatibility`) keeps 12.
-    static var cardRadius: CGFloat {
-        usesGlass ? 26 : 12
-    }
-}
-
 /// Lays children out left to right and wraps to a new line when a row is full.
 struct ChipFlow: Layout {
     var spacing: CGFloat
@@ -82,7 +75,7 @@ private extension View {
     /// The rounded grey row the About section's links sit in; at least 44 pt tall.
     func card() -> some View {
         padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 }
 
@@ -165,7 +158,7 @@ struct SeriesAboutSection: View {
                     Text("ALSO KNOWN AS").font(.caption.smallCaps()).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         Text(first.joined(separator: " · ")).lineLimit(1)
-                        if more > 0 { Text("+\(more)").foregroundStyle(Color.accentColor).layoutPriority(1) }
+                        if more > 0 { Text("+\(more)").foregroundStyle(Theme.accent).layoutPriority(1) }
                     }
                     .font(.subheadline)
                 }

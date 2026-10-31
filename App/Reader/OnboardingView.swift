@@ -68,7 +68,7 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .accentButton()
             .padding(.horizontal, 32)
             .padding(.bottom, isLast ? 8 : 24)
             if isLast {
@@ -78,6 +78,6 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(Color(.systemBackground))
+        .background(Theme.background)
     }
 }

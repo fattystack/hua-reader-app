@@ -53,9 +53,8 @@ struct SourceIcon: View {
             } else {
                 Text(String(name.prefix(1)).uppercased())
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.indigo)
+                    .background(Theme.raised)
             }
         }
         .frame(width: 30, height: 30)
@@ -610,7 +609,7 @@ struct SourceLoadFailure: View {
                     Label("This site wants to check you're human", systemImage: "checkmark.shield")
                         .foregroundStyle(.secondary)
                     HStack {
-                        Button("Open in Browser") { browse(url) }.buttonStyle(.borderedProminent)
+                        Button("Open in Browser") { browse(url) }.accentButton()
                         Button("Try Again", action: retry)
                     }
                 }
@@ -622,7 +621,7 @@ struct SourceLoadFailure: View {
             } description: {
                 Text(error.message).lineLimit(3)
             } actions: {
-                Button("Try Again", action: retry).buttonStyle(.borderedProminent)
+                Button("Try Again", action: retry).accentButton()
                 if error.message.hasPrefix("This site is blocking"), let url = blockingURL {
                     Button("Open in Browser") { browse(url) }
                 }

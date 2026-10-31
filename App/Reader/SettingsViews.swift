@@ -215,7 +215,7 @@ struct TitleLanguagesView: View {
                                 }
                             }
                             Spacer()
-                            if selected.contains(code) { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                            if selected.contains(code) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                         }
                         .contentShape(Rectangle())
                     }

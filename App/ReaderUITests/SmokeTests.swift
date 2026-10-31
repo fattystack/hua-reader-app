@@ -88,7 +88,7 @@ final class SmokeTests: ReaderUITestCase {
         snap("09-updates")
         closeUpdates()
 
-        tab("History").tap()
+        openHistory()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
         snap("10-history")
 
