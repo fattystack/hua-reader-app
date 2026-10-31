@@ -133,6 +133,8 @@ jobs:
     needs: review
     # Not only on review success: a review job that fails after posting its approval must still reach the gate, which
     # re-reads everything itself. On workflow_run the review job is skipped by design and the CI result is the trigger.
+    # Keep `!cancelled()`: without it GitHub adds an implicit success(), which a skipped `needs: review` fails, and the
+    # workflow_run path would never run.
     if: >-
       !cancelled() && (
         (github.event_name == 'pull_request' && needs.review.result != 'skipped') ||
