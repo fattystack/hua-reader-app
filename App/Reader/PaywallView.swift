@@ -27,7 +27,7 @@ struct PaywallView: View {
                     if store.isPro {
                         Label("You have Reader Pro", systemImage: "checkmark.seal.fill")
                             .font(.headline)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Theme.accent)
                     } else {
                         plans
                     }
