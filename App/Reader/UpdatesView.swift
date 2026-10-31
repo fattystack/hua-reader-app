@@ -421,9 +421,9 @@ private struct NewChaptersSegment: View {
         try? modelContext.save()
     }
 
-    /// Opening a chapter reads it: the row turns grey. Komga books open in the reader; OPDS and Kavita entries open their page.
+    /// Opening a chapter reads it: the row turns grey once something opens, not when the server could not be reached.
+    /// Komga books open in the reader; OPDS and Kavita entries open their page.
     private func open(_ update: UpdateRecord) {
-        markRead(update)
         guard let server = serverRecord(for: update), let url = URL(string: server.urlString) else { return }
         let source = server.source
         let seriesTitle = update.seriesTitle
@@ -431,23 +431,27 @@ private struct NewChaptersSegment: View {
         case .komga:
             let komga = KomgaServer(source: source, api: KomgaAPI(base: url), title: server.name)
             guard let chapterID = update.chapterID else {
+                markRead(update)
                 pushed = .server(komga)
                 return
             }
             let serverID = server.id
             run(update.key) {
                 let book: KomgaBook = try await komgaGet(komga.api.book(id: chapterID), source: source)
+                markRead(update)
                 reading = KomgaUpdateReading(server: komga, serverID: serverID, book: book, seriesTitle: seriesTitle)
             }
         case .opds, .kavita:
             let link = update.linkURL.flatMap(URL.init) ?? url
             let feedLocation = OPDSLocation(source: source, url: link, title: seriesTitle)
             guard let chapterID = update.chapterID else {
+                markRead(update)
                 pushed = .feed(feedLocation)
                 return
             }
             run(update.key) {
                 let feed = try await ServerClient.feed(link, source: source)
+                markRead(update)
                 if let entry = feed.entries.first(where: { $0.id == chapterID }) {
                     pushed = .book(OPDSBook(source: source, entry: entry, series: seriesTitle, feed: link))
                 } else {
