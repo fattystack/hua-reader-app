@@ -1,0 +1,93 @@
+import ReaderCore
+import SwiftUI
+
+/// Where a Library cover comes from. Shared by the grid, the list and the Continue card.
+enum LibraryCover {
+    case file(UUID, String)
+    case remote(URL?, ServerSource)
+    case external(String, Int, String)
+    case empty
+}
+
+/// Draws a `LibraryCover` to fill its frame.
+struct LibraryCoverView: View {
+    let cover: LibraryCover
+    var maxPixel: CGFloat = 480
+
+    var body: some View {
+        switch cover {
+        case .file(let id, let file):
+            FileImage(url: LibraryFiles.pageURL(id: id, file: file), maxPixel: maxPixel)
+        case .remote(let url, let source):
+            OPDSThumbnail(url: url, source: source, fills: true)
+        case .external(let pkg, let source, let url):
+            ExternalCover(pkg: pkg, source: source, url: url, fills: true)
+        case .empty:
+            Rectangle().fill(.quaternary)
+        }
+    }
+}
+
+/// What the Continue reading card shows and does.
+struct LibraryContinueTarget {
+    var title: String
+    /// "Chapter 112 · 8 pages left".
+    var detail: String
+    /// 0...1 for the thin bar; nil draws none.
+    var fraction: Double?
+    var cover: LibraryCover
+    var open: () -> Void
+}
+
+/// UX 16: the most recently read, unfinished series. One tap anywhere resumes it at the saved page.
+struct LibraryContinueCard: View {
+    let target: LibraryContinueTarget
+
+    var body: some View {
+        Button(action: target.open) {
+            HStack(spacing: 14) {
+                LibraryCoverView(cover: target.cover, maxPixel: 240)
+                    .frame(width: 48, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(target.title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                        .lineLimit(1)
+                    if !target.detail.isEmpty {
+                        Text(target.detail)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    }
+                    if let fraction = target.fraction {
+                        Capsule()
+                            .fill(Theme.readerTileSelected)
+                            .frame(height: 4)
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(Theme.accent)
+                                    .scaleEffect(x: min(max(fraction, 0), 1), y: 1, anchor: .leading)
+                            }
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.accent, in: Circle())
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Resume \(target.title)")
+        .accessibilityValue(target.detail)
+        .accessibilityHint("Opens the reader at the saved page")
+        .accessibilityIdentifier("continue-card")
+    }
+}

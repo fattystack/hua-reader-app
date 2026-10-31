@@ -2,19 +2,33 @@ import XCTest
 
 @MainActor
 final class HistoryTests: ReaderUITestCase {
+    /// The Continue card sits on Library (UX 16); History lists the rest by day with the page in the subtitle.
     func testContinueReadingResumesOnSavedPage() {
         launch(.seededWithHistory)
+        let card = app.buttons["Resume Sample Manga"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertEqual(card.value as? String, "4 pages left")
+        snap("14-library-continue")
+
         openHistory()
-
-        XCTAssertTrue(app.staticTexts["Continue Reading"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Page 4 of 8"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Page 4 of 8'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Today"].exists)
         XCTAssertTrue(app.staticTexts["Yesterday"].exists)
-        XCTAssertTrue(app.staticTexts["Finished"].exists)
-        snap("14-history-continue")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Finished'")).firstMatch.exists)
+        snap("14-history-list")
+        closeUpdates()
 
-        app.buttons["Resume Sample Manga"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
         XCTAssertTrue(page(4, of: 8).waitForExistence(timeout: 10))
         snap("15-history-resumed-reader")
+    }
+
+    /// Finished comics never make the card, and removing the in-progress one from History hides the card too.
+    func testContinueCardHidesWithNothingInProgress() {
+        launch(.seeded)
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["continue-card"].exists)
     }
 
     func testSwipeToRemoveAndClear() {
@@ -29,7 +43,8 @@ final class HistoryTests: ReaderUITestCase {
         remove.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
 
-        app.buttons["Clear"].tap()
+        app.buttons["History actions"].tap()
+        app.buttons["Clear history"].tap()
         app.buttons["Clear History"].tap()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
 

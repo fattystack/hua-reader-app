@@ -223,11 +223,6 @@ struct LibraryOptionsSheet: View {
                 toggleRow("Source", binding(\.display.showSourceBadge))
             }
             .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-            sectionTitle("Tabs")
-            VStack(spacing: 0) {
-                toggleRow("Show counts on category tabs", binding(\.display.showTabCounts))
-            }
-            .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         }
     }
 

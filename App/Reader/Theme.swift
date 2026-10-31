@@ -22,6 +22,12 @@ enum Theme {
     static let onAccent = Color.black
 
     static let tabBarFill = adaptive(dark: 0x242426, light: 0xFFFFFF, alpha: 0.82)
+    /// The Library header's glass pill: rgba(44,44,46,0.88) over a blur (UX 16).
+    static let headerMenuFill = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF, alpha: 0.88)
+    /// The ring that lifts the badge dot off the header pill.
+    static let headerBadgeRing = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF)
+    /// The unread pill on a Library cover: rgba(0,0,0,0.72), always over artwork.
+    static let coverBadgeFill = Color.black.opacity(0.72)
     static let tabBarBorder = label.opacity(0.08)
     static let tabBarItem = adaptive(dark: 0xE5E5EA, light: 0x2C2C2E)
     static let tabBarPill = label.opacity(0.10)
@@ -77,6 +83,13 @@ enum Theme {
     static let tileRadius: CGFloat = 8
     /// Rows in a grouped source card: one line of name over one line of detail.
     static let sourceRowHeight: CGFloat = 60
+    /// Category pills on Library.
+    static let pillHeight: CGFloat = 32
+    /// The Library cover grid: 3 columns on iPhone, 14pt between columns and 24pt between rows.
+    static let gridColumnGap: CGFloat = 14
+    static let gridRowGap: CGFloat = 24
+    /// Covers in the Library grid are 108 by 160 on a 393pt screen; the ratio keeps that shape on other widths.
+    static let gridCoverRatio: CGFloat = 108 / 160
     static let hairline: CGFloat = 0.5
 
     /// One value in both appearances, for chrome that is always dark.
@@ -109,54 +122,6 @@ extension View {
         buttonStyle(.borderedProminent)
             .foregroundStyle(Theme.onAccent)
             .buttonBorderShape(.roundedRectangle(radius: Theme.buttonRadius))
-    }
-}
-
-/// "2 | 48": a raised half (e.g. unread chapters) next to a dark half (the total). The raised half is optional.
-struct CoverBadge: View {
-    var highlight: Int?
-    let total: Int
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if let highlight { segment(highlight, fill: Theme.raised) }
-            segment(total, fill: Theme.surface.opacity(0.82))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        // Sits on artwork, not on a themed background.
-        .environment(\.colorScheme, .dark)
-        .accessibilityHidden(true)
-    }
-
-    private func segment(_ value: Int, fill: Color) -> some View {
-        Text("\(value)")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .frame(minHeight: 18)
-            .background(fill)
-    }
-}
-
-/// White title over a dark fade at the bottom of a cover.
-struct CoverTitleOverlay: View {
-    let title: String
-    @ScaledMetric(relativeTo: .footnote) private var fontSize: CGFloat = 12.5
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: fontSize, weight: .semibold))
-            .tracking(-0.1)
-            .foregroundStyle(.white)
-            .lineLimit(2)
-            .multilineTextAlignment(.leading)
-            .padding(8)
-            .padding(.top, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(alignment: .bottom) {
-                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            }
     }
 }
 
