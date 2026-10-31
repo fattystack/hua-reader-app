@@ -87,7 +87,9 @@ struct BackupSection: View {
                         id: $0.id.uuidString, title: $0.title, pageCount: $0.pageCount, coverFileName: $0.coverFileName,
                         sourceRaw: $0.sourceRaw, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt, lastPage: $0.lastPage,
                         modeRaw: $0.modeRaw, categoryID: $0.category?.id.uuidString,
-                        bookmarks: $0.bookmarks, seriesStatusRaw: $0.seriesStatusRaw
+                        bookmarks: $0.bookmarks, seriesStatusRaw: $0.seriesStatusRaw,
+                        contentTypeRaw: $0.contentTypeRaw.isEmpty ? nil : $0.contentTypeRaw,
+                        lastProgression: $0.isNovel ? $0.lastProgression : nil
                     )
                 },
                 settings: BackupSettings(
@@ -158,7 +160,7 @@ struct BackupSection: View {
             progress = (index + 1, backup.comics.count)
             let id = UUID(uuidString: comic.id)!
             let found = existing[comic.id]
-            let hasFiles = FileManager.default.fileExists(atPath: LibraryFiles.directory(id: id).appendingPathComponent("manifest.json").path)
+            let hasFiles = LibraryFiles.hasFiles(id: id)
             switch Backup.action(for: comic, existingLastReadAt: found.map(\.lastReadAt), hasPageFiles: hasFiles) {
             case .skip:
                 skipped += 1
@@ -167,6 +169,7 @@ struct BackupSection: View {
                 if let raw = comic.seriesStatusRaw { found?.seriesStatusRaw = raw }
             case .updateProgress:
                 found?.lastPage = comic.lastPage
+                found?.lastProgression = comic.lastProgression ?? 0
                 found?.lastReadAt = comic.lastReadAt
                 found?.bookmarks = comic.bookmarks ?? found?.bookmarks ?? []
                 if let raw = comic.seriesStatusRaw { found?.seriesStatusRaw = raw }
@@ -178,8 +181,10 @@ struct BackupSection: View {
                 )
                 record.lastReadAt = comic.lastReadAt
                 record.lastPage = comic.lastPage
+                record.lastProgression = comic.lastProgression ?? 0
                 record.bookmarks = comic.bookmarks ?? []
                 record.seriesStatusRaw = comic.seriesStatusRaw ?? ""
+                record.contentTypeRaw = comic.contentTypeRaw ?? ""
                 if let categoryID = comic.categoryID {
                     if categories[categoryID] == nil, let source = incomingCategories[categoryID], let uuid = UUID(uuidString: source.id) {
                         let category = CategoryRecord(name: source.name)

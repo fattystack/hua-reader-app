@@ -69,7 +69,7 @@ final class WatchedFolderController {
         }
         message = nil
         let seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
-        let new = WatchedFolder.newFiles(files.map(\.file), seen: seen)
+        let new = WatchedFolder.newFiles(files.map(\.file), seen: seen, epub: Labs.novelsEnabled())
         guard !new.isEmpty else { return }
         // Keep only keys still in the folder so the set doesn't grow forever.
         let present = Set(files.map(\.file.key))

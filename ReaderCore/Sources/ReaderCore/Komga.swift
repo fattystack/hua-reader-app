@@ -118,19 +118,24 @@ public struct KomgaBook: Codable, Hashable, Sendable, Identifiable {
         return min(max(0, progress.page - 1), max(0, media.pagesCount - 1))
     }
 
+    /// An EPUB book (Komga serves them since 1.8). It has no page images to stream; it is downloaded and read as a novel.
+    public var isEPUB: Bool { media.mediaType == "application/epub+zip" }
+
     /// Extension for the original file, which the importer uses to pick a reader; unknown types are assumed to be CBZ.
     public var fileExtension: String {
         switch media.mediaType {
         case "application/pdf": "pdf"
+        case "application/epub+zip": PageList.epubExtension
         case "application/x-rar-compressed", "application/vnd.rar", "application/x-cbr": "cbr"
         default: "cbz"
         }
     }
 
-    /// "Unread", "Page 2 of 3" or "Read".
+    /// "Unread", "Page 2 of 3" or "Read". An EPUB in progress has no page count worth showing, so it is "Reading".
     public var statusText: String {
         guard let progress = readProgress else { return "Unread" }
-        return progress.completed ? "Read" : "Page \(progress.page) of \(media.pagesCount)"
+        if progress.completed { return "Read" }
+        return isEPUB ? "Reading" : "Page \(progress.page) of \(media.pagesCount)"
     }
 }
 
@@ -192,10 +197,47 @@ public struct KomgaAPI: Hashable, Sendable {
     /// The original file of a book, for downloading.
     public func file(book: String) -> URL? { url("books/\(book)/file", ids: [book]) }
     public func readProgress(book: String) -> URL? { url("books/\(book)/read-progress", ids: [book]) }
+    /// GET and PUT the Readium-style position of an EPUB book (Komga 1.9 and later).
+    public func progression(book: String) -> URL? { url("books/\(book)/progression", ids: [book]) }
 
     /// PATCH body for `readProgress(book:)`; `index` is the reader's 0-based page.
     public static func progressBody(index: Int, count: Int) -> Data {
         let body = KomgaReadProgress(page: index + 1, completed: index + 1 >= count)
         return (try? JSONEncoder().encode(body)) ?? Data()
+    }
+
+    /// PUT body for `progression(book:)`: a Readium locator for `location` in a novel of `chapters`.
+    /// `href` is the chapter document's path inside the EPUB, as Komga's manifest names it.
+    public static func progressionBody(
+        href: String, title: String?, location: NovelLocation, chapterCount: Int, device: String, modified: Date = .now
+    ) -> Data {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var locator: [String: Any] = [
+            "href": href,
+            "type": "application/xhtml+xml",
+            "locations": [
+                "progression": location.progression,
+                "totalProgression": location.total(chapterCount: chapterCount),
+            ],
+        ]
+        if let title, !title.isEmpty { locator["title"] = title }
+        let body: [String: Any] = [
+            "modified": formatter.string(from: modified),
+            "device": ["id": device, "name": "Reader"],
+            "locator": locator,
+        ]
+        return (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// The chapter and progression a Komga progression answer points at, matched to `chapters` by path. Nil when unknown.
+    public static func location(from data: Data, chapters: [NovelChapter]) -> NovelLocation? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let locator = object["locator"] as? [String: Any], let href = locator["href"] as? String else { return nil }
+        let path = EPUB.normalize(href.removingPercentEncoding ?? href)
+        guard let index = chapters.firstIndex(where: { $0.path == path || $0.path.hasSuffix("/" + path) }) else { return nil }
+        let locations = locator["locations"] as? [String: Any]
+        let progression = (locations?["progression"] as? Double) ?? 0
+        return NovelLocation(chapter: index, progression: progression)
     }
 }

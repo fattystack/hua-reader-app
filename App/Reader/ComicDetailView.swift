@@ -29,7 +29,7 @@ struct ComicDetailView: View {
         SeriesDetailView(
             title: comic.title,
             author: nil,
-            meta: "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
+            meta: comic.isNovel ? SeriesDetailCopy.heading(count: comic.pageCount).lowercased() : "\(comic.pageCount) \(comic.pageCount == 1 ? "page" : "pages")",
             about: SeriesAboutInfo(title: comic.title),
             chapters: [
                 SeriesChapterItem(
@@ -55,7 +55,7 @@ struct ComicDetailView: View {
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
-        .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic).readerZoom(in: zoom) }
+        .fullScreenCover(isPresented: $reading) { LibraryReaderView(comic: comic).readerZoom(in: zoom) }
     }
 }
 

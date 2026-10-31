@@ -247,7 +247,7 @@ private struct KomgaBooksView: View {
                     id: book.id,
                     label: AnyView(ChapterRow(book: book)),
                     trailing: AnyView(downloadButton(book)),
-                    open: { reading = book }
+                    open: { open(book) }
                 )
             },
             heading: SeriesDetailCopy.heading(count: books.count),
@@ -256,7 +256,7 @@ private struct KomgaBooksView: View {
                 ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
             resume: resumeBook.map { book in
                 let label = (resumeTarget?.title(.komga)) ?? "Resume"
-                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { reading = book }
+                return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(book.title)") { open(book) }
             },
             library: SeriesLibraryControl(
                 inLibrary: saved?.inLibrary == true,
@@ -323,6 +323,21 @@ private struct KomgaBooksView: View {
             .id(book.id)
             .readerZoom(in: zoom)
         }
+    }
+
+    /// An EPUB has no pages to stream: a downloaded copy opens in the novel reader, otherwise it is fetched first.
+    /// With novels off, it goes to the page reader as before.
+    private func open(_ book: KomgaBook) {
+        if book.isEPUB, Labs.novelsEnabled() {
+            if let local = seriesComics[DownloadItem.stem(of: book.title)] {
+                openComic = local.id
+            } else {
+                downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
+                              importer: importer, context: modelContext)
+            }
+            return
+        }
+        reading = book
     }
 
     /// Streaming leaves a History entry on the series record, created as not-in-library when needed.

@@ -1,0 +1,338 @@
+import ReaderCore
+import SwiftUI
+import WebKit
+
+/// What the chapter page reports back through its script.
+enum NovelPageEvent: Equatable {
+    /// The document and the page script are in place; styles and the start position can be applied.
+    case ready
+    /// Position inside the chapter, 0...1, with whether the end is on screen.
+    case progress(Double, atEnd: Bool)
+    /// A tap that was not on a link or a selection, as fractions of the view.
+    case tap(x: Double, y: Double)
+    /// A page turn that could not move further in that direction.
+    case edge(forward: Bool)
+    /// The "Next chapter" button at the end of the text.
+    case next
+    /// A link tapped inside the text, as written in the book (relative to the chapter).
+    case link(href: String)
+}
+
+/// Drives the chapter page: inject the stylesheet, move to a position, turn a page.
+@MainActor
+final class NovelPageController {
+    weak var webView: WKWebView?
+
+    func apply(css: String, paged: Bool) {
+        run("window.__novel && window.__novel.setStyle(\(Self.quoted(css)), \(paged));")
+    }
+
+    func goTo(_ progression: Double) {
+        run("window.__novel && window.__novel.goTo(\(min(1, max(0, progression))));")
+    }
+
+    /// Scrolls one screen (or one page in paged mode). The page reports `.edge` when it cannot.
+    func page(forward: Bool) {
+        run("window.__novel && window.__novel.page(\(forward ? 1 : -1));")
+    }
+
+    func setNext(title: String?) {
+        run("window.__novel && window.__novel.setNext(\(title.map(Self.quoted) ?? "null"));")
+    }
+
+    private func run(_ script: String) {
+        webView?.evaluateJavaScript(script) { _, _ in }
+    }
+
+    /// A JavaScript string literal.
+    static func quoted(_ text: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [text])) ?? Data()
+        let array = String(decoding: data, as: UTF8.self)
+        return String(array.dropFirst().dropLast())
+    }
+}
+
+/// One chapter of an EPUB in a web view. Resources are served straight out of the archive under a private scheme,
+/// so nothing from the book touches the file system and the book's own relative links keep working.
+struct NovelWebView: UIViewRepresentable {
+    let archive: EPUBArchive
+    let chapterPath: String
+    /// A new value loads `chapterPath` again, even when it is the same document.
+    let loadToken: Int
+    let paged: Bool
+    let background: UIColor
+    let controller: NovelPageController
+    let onEvent: (NovelPageEvent) -> Void
+
+    static let scheme = "reader-epub"
+
+    static func url(for path: String) -> URL? {
+        let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+        return URL(string: "\(scheme)://book/\(encoded)")
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onEvent: onEvent) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(EPUBSchemeHandler(archive: archive), forURLScheme: Self.scheme)
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: NovelPageScript.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+        configuration.userContentController.add(ScriptMessageProxy(context.coordinator), name: "novel")
+        configuration.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isOpaque = false
+        webView.backgroundColor = background
+        webView.scrollView.backgroundColor = background
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.allowsLinkPreview = false
+        webView.allowsBackForwardNavigationGestures = false
+        webView.accessibilityIdentifier = "novel-reader"
+        controller.webView = webView
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onEvent = onEvent
+        webView.backgroundColor = background
+        webView.scrollView.backgroundColor = background
+        webView.scrollView.isPagingEnabled = paged
+        webView.scrollView.alwaysBounceVertical = !paged
+        webView.scrollView.alwaysBounceHorizontal = false
+        if context.coordinator.loadedToken != loadToken {
+            context.coordinator.loadedToken = loadToken
+            if let url = Self.url(for: chapterPath) {
+                webView.load(URLRequest(url: url))
+            }
+        }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "novel")
+        webView.stopLoading()
+    }
+
+    /// Turns script messages into events. Messages arrive on the main thread, where the SwiftUI closure runs.
+    final class Coordinator {
+        var onEvent: (NovelPageEvent) -> Void
+        var loadedToken = -1
+
+        init(onEvent: @escaping (NovelPageEvent) -> Void) {
+            self.onEvent = onEvent
+        }
+
+        func receive(_ body: Any) {
+            guard let message = body as? [String: Any], let type = message["type"] as? String else { return }
+            switch type {
+            case "ready":
+                onEvent(.ready)
+            case "progress":
+                let value = (message["value"] as? Double) ?? 0
+                onEvent(.progress(value, atEnd: (message["atEnd"] as? Bool) ?? false))
+            case "tap":
+                onEvent(.tap(x: (message["x"] as? Double) ?? 0.5, y: (message["y"] as? Double) ?? 0.5))
+            case "edge":
+                onEvent(.edge(forward: (message["direction"] as? String) != "previous"))
+            case "next":
+                onEvent(.next)
+            case "link":
+                if let href = message["href"] as? String { onEvent(.link(href: href)) }
+            default:
+                break
+            }
+        }
+    }
+}
+
+/// Keeps the user content controller from retaining the coordinator (it holds its handlers strongly).
+private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
+    weak var coordinator: NovelWebView.Coordinator?
+
+    init(_ coordinator: NovelWebView.Coordinator) {
+        self.coordinator = coordinator
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let body = message.body
+        MainActor.assumeIsolated {
+            coordinator?.receive(body)
+        }
+    }
+}
+
+/// Serves `reader-epub://book/<entry path>` out of the open archive. Reads happen off the main thread; replies go
+/// back on the main thread, where WebKit started the task. Tasks are kept by identity so a stopped one is dropped.
+private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
+    private let archive: EPUBArchive
+    private let lock = NSLock()
+    private var pending: [ObjectIdentifier: any WKURLSchemeTask] = [:]
+
+    init(archive: EPUBArchive) {
+        self.archive = archive
+    }
+
+    /// The entry path in a scheme URL, percent-decoded, without the leading slash.
+    static func entryPath(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        return path.hasPrefix("/") ? String(path.dropFirst()) : path
+    }
+
+    // WebKit calls these on the main thread. The task objects are only touched there.
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        let id = ObjectIdentifier(urlSchemeTask)
+        let url: URL? = MainActor.assumeIsolated {
+            guard let url = urlSchemeTask.request.url else {
+                urlSchemeTask.didFailWithError(URLError(.badURL))
+                return nil
+            }
+            return url
+        }
+        guard let url else { return }
+        lock.lock()
+        pending[id] = urlSchemeTask
+        lock.unlock()
+        let path = Self.entryPath(url)
+        let archive = self.archive
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let loaded: Result<Data, any Error> = Result { try archive.data(at: path) }
+            DispatchQueue.main.async { [self] in
+                finish(id, url: url, path: path, loaded: loaded)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        lock.lock()
+        pending[ObjectIdentifier(urlSchemeTask)] = nil
+        lock.unlock()
+    }
+
+    private func finish(_ id: ObjectIdentifier, url: URL, path: String, loaded: Result<Data, any Error>) {
+        lock.lock()
+        let task = pending.removeValue(forKey: id)
+        lock.unlock()
+        guard let task else { return }
+        MainActor.assumeIsolated {
+            switch loaded {
+            case .success(let data):
+                let mime = EPUB.mimeType(forPath: path)
+                let response = URLResponse(
+                    url: url, mimeType: mime, expectedContentLength: data.count,
+                    textEncodingName: EPUB.isText(mimeType: mime) ? "utf-8" : nil
+                )
+                task.didReceive(response)
+                task.didReceive(data)
+                task.didFinish()
+            case .failure:
+                task.didFailWithError(URLError(.fileDoesNotExist))
+            }
+        }
+    }
+}
+
+/// Runs in every chapter: a viewport, the reader's stylesheet, taps, scroll position, page turns and the end button.
+enum NovelPageScript {
+    static let source = #"""
+    (function () {
+      if (window.__novel) { return; }
+      var post = function (m) { try { window.webkit.messageHandlers.novel.postMessage(m); } catch (e) {} };
+      var root = document.documentElement;
+      var head = document.head || root.appendChild(document.createElement('head'));
+      var meta = document.createElement('meta');
+      meta.name = 'viewport';
+      meta.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+      head.appendChild(meta);
+      var style = document.createElement('style');
+      style.id = 'reader-novel-style';
+      head.appendChild(style);
+      var paged = false;
+      var ticking = false;
+      var pendingTarget = null;
+      var endBox = null;
+      function layout() {
+        root.style.setProperty('--novel-vw', window.innerWidth + 'px');
+        root.style.setProperty('--novel-vh', window.innerHeight + 'px');
+      }
+      function length() {
+        return paged ? Math.max(0, root.scrollWidth - window.innerWidth) : Math.max(0, root.scrollHeight - window.innerHeight);
+      }
+      function offset() { return paged ? (window.scrollX || window.pageXOffset || 0) : (window.scrollY || window.pageYOffset || 0); }
+      function snap(x) { var w = Math.max(1, window.innerWidth); return Math.round(x / w) * w; }
+      function progression() { var l = length(); return l <= 0 ? 1 : Math.min(1, Math.max(0, offset() / l)); }
+      function report() { post({ type: 'progress', value: progression(), atEnd: offset() >= length() - 2 }); }
+      function scrollTo(target) {
+        var max = length();
+        var clamped = Math.max(0, Math.min(max, target));
+        if (paged) { window.scrollTo(snap(clamped), 0); } else { window.scrollTo(0, clamped); }
+      }
+      window.addEventListener('scroll', function () {
+        if (ticking) { return; }
+        ticking = true;
+        window.requestAnimationFrame(function () { ticking = false; report(); });
+      }, { passive: true });
+      window.addEventListener('resize', function () { layout(); report(); });
+      window.addEventListener('load', function () {
+        layout();
+        if (pendingTarget !== null) { scrollTo(pendingTarget * length()); pendingTarget = null; }
+        report();
+      });
+      document.addEventListener('click', function (e) {
+        var t = e.target;
+        var link = t && t.closest && t.closest('a[href]');
+        if (link) { e.preventDefault(); post({ type: 'link', href: link.getAttribute('href') || '' }); return; }
+        if (t && t.closest && t.closest('button, input, textarea, select, video, audio, summary')) { return; }
+        var s = window.getSelection && window.getSelection();
+        if (s && s.type === 'Range' && !s.isCollapsed) { return; }
+        post({ type: 'tap', x: e.clientX / Math.max(1, window.innerWidth), y: e.clientY / Math.max(1, window.innerHeight) });
+      });
+      window.__novel = {
+        setStyle: function (css, isPaged) {
+          paged = !!isPaged;
+          style.textContent = css;
+          layout();
+          window.requestAnimationFrame(function () { scrollTo(progression() * length()); report(); });
+        },
+        goTo: function (p) {
+          layout();
+          var target = Math.max(0, Math.min(1, p));
+          if (document.readyState !== 'complete') { pendingTarget = target; }
+          scrollTo(target * length());
+          report();
+        },
+        page: function (direction) {
+          var step = paged ? window.innerWidth : Math.floor(window.innerHeight * 0.85);
+          var current = offset();
+          var max = length();
+          if (direction > 0 && current >= max - 2) { post({ type: 'edge', direction: 'next' }); return; }
+          if (direction < 0 && current <= 2) { post({ type: 'edge', direction: 'previous' }); return; }
+          scrollTo(current + direction * step);
+          report();
+        },
+        setNext: function (title) {
+          if (endBox) { endBox.remove(); endBox = null; }
+          if (!document.body) { return; }
+          endBox = document.createElement('div');
+          endBox.id = 'novel-end';
+          if (title) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Next: ' + title;
+            button.addEventListener('click', function (e) { e.preventDefault(); post({ type: 'next' }); });
+            endBox.appendChild(button);
+          } else {
+            var note = document.createElement('div');
+            note.className = 'note';
+            note.textContent = 'The end';
+            endBox.appendChild(note);
+          }
+          document.body.appendChild(endBox);
+          report();
+        }
+      };
+      layout();
+      post({ type: 'ready' });
+    })();
+    """#
+}

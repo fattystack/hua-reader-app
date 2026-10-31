@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+@testable import ReaderCore
+
+@Suite struct NovelTests {
+    @Test func locationClampsAndTotals() {
+        let location = NovelLocation(chapter: -2, progression: 1.7)
+        #expect(location == NovelLocation(chapter: 0, progression: 1))
+        #expect(NovelLocation(chapter: 1, progression: .nan).progression == 0)
+        #expect(NovelLocation(chapter: 9, progression: 0.5).clamped(chapterCount: 4) == NovelLocation(chapter: 3, progression: 0.5))
+        #expect(NovelLocation(chapter: 1, progression: 0.5).total(chapterCount: 4) == 0.375)
+        #expect(NovelLocation(chapter: 3, progression: 1).total(chapterCount: 4) == 1)
+        #expect(NovelLocation.start.total(chapterCount: 0) == 0)
+        #expect(NovelLocation(chapter: 3, progression: 0.9995).isAtEnd(chapterCount: 4))
+        #expect(!NovelLocation(chapter: 2, progression: 1).isAtEnd(chapterCount: 4))
+    }
+
+    @Test func readingProgressForTheLibrary() {
+        #expect(NovelProgress.reading(location: .start, chapterCount: 4, hasBeenRead: false) == .unread)
+        #expect(NovelProgress.reading(location: .start, chapterCount: 0, hasBeenRead: true) == .unread)
+        #expect(NovelProgress.reading(location: NovelLocation(chapter: 1, progression: 0.5), chapterCount: 4, hasBeenRead: true) == .reading(percent: 38))
+        // Only the end of the last chapter finishes a novel; 99% stays "reading" even when rounding would say 100.
+        #expect(NovelProgress.reading(location: NovelLocation(chapter: 3, progression: 0.99), chapterCount: 4, hasBeenRead: true) == .reading(percent: 99))
+        #expect(NovelProgress.reading(location: NovelLocation(chapter: 3, progression: 1), chapterCount: 4, hasBeenRead: true) == .finished)
+    }
+
+    @Test func timeLeft() {
+        #expect(NovelProgress.minutesLeft(characters: 0) == 0)
+        #expect(NovelProgress.minutesLeft(characters: 10) == 1)
+        #expect(NovelProgress.minutesLeft(characters: 1_400 * 7) == 7)
+        #expect(NovelProgress.timeLeftText(characters: 0) == nil)
+        #expect(NovelProgress.timeLeftText(characters: 1_400 * 7) == "7 min left")
+        #expect(NovelProgress.timeLeftText(characters: 1_400 * 65) == "1 hr 5 min left")
+        #expect(NovelProgress.timeLeftText(characters: 1_400 * 120) == "2 hr left")
+    }
+
+    @Test func manifestRoundTripsAndCountsWhatIsLeft() throws {
+        let manifest = NovelManifest(title: "Ashen Tide", author: "Mika", language: "en", chapters: [
+            NovelChapter(path: "a.xhtml", title: "One", characters: 1_000),
+            NovelChapter(path: "b.xhtml", title: nil, characters: 2_000),
+            NovelChapter(path: "c.xhtml", title: "Three", characters: 3_000),
+        ])
+        let decoded = try NovelManifest.decode(try manifest.encode())
+        #expect(decoded == manifest)
+        #expect(decoded.version == 1)
+        #expect(manifest.charactersLeft(from: .start) == 6_000)
+        #expect(manifest.charactersLeft(from: NovelLocation(chapter: 1, progression: 0.5)) == 4_000)
+        #expect(manifest.charactersLeft(from: NovelLocation(chapter: 2, progression: 1)) == 0)
+        #expect(manifest.charactersLeft(from: NovelLocation(chapter: 9, progression: 0)) == 3_000)
+        #expect(NovelManifest(title: "", author: nil, language: nil, chapters: []).charactersLeft(from: .start) == 0)
+    }
+
+    @Test func settingsClampLoadAndSave() {
+        let defaults = UserDefaults(suiteName: "NovelTests-\(UUID().uuidString)")!
+        #expect(NovelReaderSettings.load(from: defaults) == .standard)
+        #expect(NovelReaderSettings.standard.size == 18)
+        var settings = NovelReaderSettings(theme: .night, font: .charter, size: 99, spacing: .loose, paged: true)
+        #expect(settings.size == 28)
+        settings.size = 3
+        #expect(settings.clamped().size == 14)
+        settings.save(to: defaults)
+        #expect(NovelReaderSettings.load(from: defaults) == settings.clamped())
+    }
+
+    @Test func stylesheetCarriesTheChoices() {
+        let scroll = NovelReaderSettings(theme: .paper, font: .sans, size: 20, spacing: .tight, paged: false).css()
+        #expect(scroll.contains("color-scheme: light"))
+        #expect(scroll.contains("background: #F3EAD8 !important"))
+        #expect(scroll.contains("color: #3B2F22 !important"))
+        #expect(scroll.contains("font-size: 20px !important"))
+        #expect(scroll.contains("line-height: 1.4 !important"))
+        #expect(scroll.contains("padding: 24px 20px 64px !important"))
+        #expect(!scroll.contains("column-width"))
+
+        let paged = NovelReaderSettings(theme: .night, font: .serif, size: 18, spacing: .normal, paged: true).css()
+        #expect(paged.contains("color-scheme: dark"))
+        #expect(paged.contains("column-width: calc(var(--novel-vw) - 56px) !important"))
+        #expect(paged.contains("column-gap: 56px !important"))
+        #expect(paged.contains("overflow-y: hidden !important"))
+        #expect(NovelTheme.allCases.count == 5)
+        #expect(NovelTheme.black.isDark && !NovelTheme.white.isDark)
+        #expect(NovelFont.allCases.map(\.label) == ["New York", "SF Pro", "Charter"])
+    }
+
+    @Test func contentTypeStoredValues() {
+        #expect(ContentType(stored: "") == .manga)
+        #expect(ContentType(stored: "novel") == .novel)
+        #expect(ContentType(stored: "junk") == .manga)
+        #expect(ContentType.manga.stored == "")
+        #expect(ContentType.novel.stored == "novel")
+        let defaults = UserDefaults(suiteName: "NovelTests-labs-\(UUID().uuidString)")!
+        #expect(!Labs.novelsEnabled(defaults))
+        defaults.set(true, forKey: Labs.novelsKey)
+        #expect(Labs.novelsEnabled(defaults))
+    }
+
+    @Test func importKindsAndWatchedFolderFollowTheSwitch() {
+        #expect(PageList.kind(forFileName: "Book.EPUB") == .unsupported("Book.EPUB: unsupported file type. Use CBZ, ZIP, PDF or images."))
+        #expect(PageList.kind(forFileName: "Book.epub", epub: true) == .epub)
+        #expect(PageList.kind(forFileName: "Book.cbz", epub: true) == .archive)
+        let date = Date(timeIntervalSince1970: 1_000)
+        let files = [WatchedFile(name: "novel.epub", size: 1, modified: date), WatchedFile(name: "comic.cbz", size: 1, modified: date)]
+        #expect(WatchedFolder.newFiles(files, seen: []).map(\.name) == ["comic.cbz"])
+        #expect(WatchedFolder.newFiles(files, seen: [], epub: true).map(\.name) == ["comic.cbz", "novel.epub"])
+    }
+
+    @Test func libraryFiltersByContentType() {
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        func chapter(_ id: String, _ type: ContentType, series: String? = nil) -> LibraryChapterInput {
+            LibraryChapterInput(id: id, title: id, seriesName: series, addedAt: day, lastReadAt: nil, categoryID: nil,
+                                finished: false, onHold: false, contentType: type)
+        }
+        let chapters = [
+            chapter("m", .manga), chapter("n", .novel),
+            chapter("v1", .novel, series: "Light"), chapter("v2", .novel, series: "Light"),
+            chapter("x1", .novel, series: "Mixed"), chapter("x2", .manga, series: "Mixed"),
+        ]
+        let saved = [LibrarySavedInput(id: "k", title: "Server Novel", addedAt: day, lastReadAt: nil, categoryID: nil,
+                                       source: .komga, lastChapter: 0, chapterCount: 3, onHold: false, contentType: .novel)]
+        let all = LibraryCatalog.series(chapters: chapters, saved: saved)
+        #expect(all.map(\.contentType) == [.novel, .novel, .manga, .manga, .novel])
+        let novels = LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.novel]), query: "")
+        #expect(novels.map(\.title) == ["Server Novel", "Light", "n"])
+        let manga = LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.manga]), query: "")
+        #expect(manga.map(\.title) == ["Mixed", "m"])
+        #expect(LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.manga, .novel]), query: "").count == 5)
+
+        let filters = LibraryFilters(unread: .include, types: [.novel])
+        #expect(filters.activeCount == 2)
+        #expect(filters.summaryLine == "2 filters · Unread, Novels")
+        let state = LibraryScreenState(filters: filters)
+        #expect(LibraryScreenState.decode(state.json())?.filters.types == [.novel])
+        // A state saved before the type filter existed decodes with no type filter.
+        #expect(LibraryScreenState.decode(#"{"filters":{"unread":1}}"#)?.filters.types == [])
+    }
+
+    @Test func komgaEPUBBooksAndProgression() throws {
+        let json = Data(#"{"id":"b1","name":"Vol 1","media":{"pagesCount":0,"mediaType":"application/epub+zip"}}"#.utf8)
+        let book = try JSONDecoder().decode(KomgaBook.self, from: json)
+        #expect(book.isEPUB)
+        #expect(book.fileExtension == "epub")
+        let api = KomgaAPI(base: URL(string: "https://host.test/komga")!)
+        #expect(api.progression(book: "b1")?.absoluteString == "https://host.test/komga/api/v1/books/b1/progression")
+        #expect(api.progression(book: "../x") == nil)
+
+        let chapters = [NovelChapter(path: "OEBPS/a.xhtml", title: "A"), NovelChapter(path: "OEBPS/b.xhtml", title: "B")]
+        let body = KomgaAPI.progressionBody(
+            href: "OEBPS/b.xhtml", title: "B", location: NovelLocation(chapter: 1, progression: 0.5), chapterCount: 2,
+            device: "dev", modified: Date(timeIntervalSince1970: 0)
+        )
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(object["modified"] as? String == "1970-01-01T00:00:00.000Z")
+        let locator = try #require(object["locator"] as? [String: Any])
+        #expect(locator["href"] as? String == "OEBPS/b.xhtml")
+        #expect(locator["title"] as? String == "B")
+        let locations = try #require(locator["locations"] as? [String: Any])
+        #expect(locations["progression"] as? Double == 0.5)
+        #expect(locations["totalProgression"] as? Double == 0.75)
+        #expect(KomgaAPI.location(from: body, chapters: chapters) == NovelLocation(chapter: 1, progression: 0.5))
+        let relative = Data(#"{"locator":{"href":"b.xhtml","locations":{"progression":0.25}}}"#.utf8)
+        #expect(KomgaAPI.location(from: relative, chapters: chapters) == NovelLocation(chapter: 1, progression: 0.25))
+        #expect(KomgaAPI.location(from: Data("{}".utf8), chapters: chapters) == nil)
+    }
+
+    @Test func opdsEPUBAcquisitions() {
+        let link = OPDSAcquisition(url: URL(string: "https://host.test/book.epub")!, mimeType: "application/epub+zip")
+        #expect(link.kind == .epub)
+        #expect(link.fileExtension == "epub")
+        #expect(OPDSAcquisition(url: URL(string: "https://host.test/book.epub")!, mimeType: "application/octet-stream").kind == .epub)
+        #expect(OPDSAcquisition(url: URL(string: "https://host.test/book.cbz")!, mimeType: "application/octet-stream").kind == .archive)
+    }
+
+    @Test func backupKeepsTheContentType() throws {
+        let comic = BackupComic(
+            id: UUID().uuidString, title: "Novel", pageCount: 12, coverFileName: "cover.jpg", sourceRaw: "epub",
+            addedAt: Date(timeIntervalSince1970: 1000), lastReadAt: nil, lastPage: 2, modeRaw: "", categoryID: nil,
+            contentTypeRaw: "novel", lastProgression: 0.5
+        )
+        let backup = Backup(categories: [], comics: [comic], settings: BackupSettings())
+        let decoded = try Backup.decode(try backup.encode())
+        #expect(decoded.comics[0].contentTypeRaw == "novel")
+        #expect(decoded.comics[0].lastProgression == 0.5)
+        let old = Data(#"{"version":1,"createdAt":"2024-01-01T00:00:00Z","categories":[],"comics":[],"settings":{}}"#.utf8)
+        #expect(try Backup.decode(old).comics.isEmpty)
+    }
+}

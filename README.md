@@ -41,6 +41,12 @@ To make a plain `git pull` enough, run `scripts/install-hooks.sh` once. It insta
 
 Comics are copied into the app’s documents folder. CBR/RAR and CB7 are not supported yet. PDF pages are rendered to JPEG on import. OPDS 1.2 and 2.0 catalogs work under Browse (plain HTTP is allowed on the local network only). Komga (native API) and Kavita (OPDS plus reader progress sync) servers can be added under Browse.
 
+## Labs
+
+**More → Labs** holds features that are built but not finished. They are off by default and hidden from the rest of the app until switched on.
+
+- **Light novels**: EPUB files import from Files, the watched folder, Komga and Kavita, and open in a text reader (five themes, three fonts, size, spacing, scroll or pages, chapter list, time left). The Library filter gains a Manga / Novels choice. Parsing lives in `ReaderCore` (`EPUB.swift`, `Novel.swift`); the reader serves chapters straight out of the archive under a private URL scheme, so nothing from a book is written to disk as a path. Progress is a chapter plus a fraction of it. Not done yet: Komga progress sync for EPUBs (the request body builder is in `KomgaAPI.progressionBody`), imported fonts, and novel-specific tracker searches.
+
 ## Tests
 
 Platform-independent logic (archive reading, natural sort, page lists, the reading-mode heuristic, categories, and sorting) lives in the `ReaderCore` Swift package. ZIPFoundation reads the archives.

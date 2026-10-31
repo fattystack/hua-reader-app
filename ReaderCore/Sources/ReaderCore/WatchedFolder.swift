@@ -19,12 +19,12 @@ public struct WatchedFile: Equatable, Sendable {
 public enum WatchedFolder {
     /// Files worth importing that haven't been seen yet, sorted by name.
     /// shortcut: only CBZ/ZIP/PDF; loose images would merge into one comic, so they're skipped.
-    public static func newFiles(_ files: [WatchedFile], seen: Set<String>) -> [WatchedFile] {
+    public static func newFiles(_ files: [WatchedFile], seen: Set<String>, epub: Bool = false) -> [WatchedFile] {
         files
             .filter { file in
                 guard !file.name.hasPrefix(".") else { return false }
-                switch PageList.kind(forFileName: file.name) {
-                case .archive, .pdf: return !seen.contains(file.key)
+                switch PageList.kind(forFileName: file.name, epub: epub) {
+                case .archive, .pdf, .epub: return !seen.contains(file.key)
                 case .image, .unsupported: return false
                 }
             }

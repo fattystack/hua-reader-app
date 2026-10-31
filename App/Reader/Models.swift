@@ -40,6 +40,10 @@ final class ComicRecord {
     var bookmarks: [Int] = []
     /// "onHold" when this file's series is On Hold. Empty means the status follows chapter progress.
     var seriesStatusRaw: String = ""
+    /// "novel" for an EPUB read as text. Empty (every record from before novels) means manga. Defaulted so stores migrate.
+    var contentTypeRaw: String = ""
+    /// A novel's position inside its last chapter, 0...1; `lastPage` is the chapter index. Unused by manga.
+    var lastProgression: Double = 0
 
     init(
         id: UUID,
@@ -68,8 +72,27 @@ final class ComicRecord {
         set { modeRaw = newValue.rawValue }
     }
 
+    var contentType: ContentType {
+        get { ContentType(stored: contentTypeRaw) }
+        set { contentTypeRaw = newValue.stored }
+    }
+
+    var isNovel: Bool { contentType == .novel }
+
+    /// A novel's chapter and how far through it; `pageCount` is the chapter count.
+    var novelLocation: NovelLocation {
+        get { NovelLocation(chapter: lastPage, progression: lastProgression).clamped(chapterCount: pageCount) }
+        set {
+            lastPage = newValue.chapter
+            lastProgression = newValue.progression
+        }
+    }
+
     var progress: ReadingProgress {
-        ReadingProgress.make(lastPage: lastPage, pageCount: pageCount, hasBeenRead: lastReadAt != nil)
+        if isNovel {
+            return NovelProgress.reading(location: novelLocation, chapterCount: pageCount, hasBeenRead: lastReadAt != nil)
+        }
+        return ReadingProgress.make(lastPage: lastPage, pageCount: pageCount, hasBeenRead: lastReadAt != nil)
     }
 
     func libraryItem() -> ReaderCore.LibraryItem {
@@ -163,6 +186,8 @@ final class SavedSeries {
     var categoryID: String?
     /// "onHold" when the reader marked the series On Hold. Empty means the status follows chapter progress.
     var statusRaw: String = ""
+    /// "novel" when the server lists this series as text books. Empty means manga.
+    var contentTypeRaw: String = ""
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID
@@ -173,6 +198,11 @@ final class SavedSeries {
     }
 
     var progressText: String? { ChapterProgress.text(read: lastChapter, of: chapterCount) }
+
+    var contentType: ContentType {
+        get { ContentType(stored: contentTypeRaw) }
+        set { contentTypeRaw = newValue.stored }
+    }
 
     static func find(_ context: ModelContext, server: UUID, series: String) -> SavedSeries? {
         let all = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.seriesID == series }))) ?? []

@@ -7,6 +7,7 @@ extension OPDSEntry {
     var downloadAcquisition: OPDSAcquisition? {
         acquisitions.first { $0.kind == .archive } ?? acquisitions.first { $0.kind == .pdf }
             ?? acquisitions.first { $0.kind == .image }
+            ?? (Labs.novelsEnabled() ? acquisitions.first { $0.kind == .epub } : nil)
     }
 }
 

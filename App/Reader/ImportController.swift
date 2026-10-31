@@ -110,6 +110,7 @@ final class ImportController {
         // PDF pages render at this screen's real pixel size, so they match Files at 1x.
         let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.nativeBounds.size ?? .zero
         let pdfLongSide = max(ComicImporter.pdfPageLongSide, screen.width, screen.height)
+        let novels = Labs.novelsEnabled()
 
         let batch: ImportBatch
         do {
@@ -131,7 +132,8 @@ final class ImportController {
                     staged: staged,
                     libraryRoot: libraryRoot,
                     fallbackDate: fallbackDate,
-                    pdfLongSide: pdfLongSide
+                    pdfLongSide: pdfLongSide,
+                    novels: novels
                 ) { event in
                     continuation.yield(event)
                 }
@@ -156,6 +158,7 @@ final class ImportController {
                 modeRaw: comic.modeRaw
             )
             record.seriesName = series
+            record.contentTypeRaw = comic.contentTypeRaw
             context.insert(record)
         }
         try? context.save()

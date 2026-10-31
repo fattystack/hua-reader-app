@@ -7,6 +7,7 @@ struct MoreView: View {
     @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = "auto"
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage(Privacy.incognitoKey) private var incognito = false
+    @AppStorage(Labs.novelsKey) private var novels = false
 
     var body: some View {
         NavigationStack {
@@ -66,6 +67,13 @@ struct MoreView: View {
                         MoreRow(title: "Appearance", value: appearanceValue)
                     }
                     .moreRowInsets()
+                    NavigationLink {
+                        LabsView()
+                    } label: {
+                        MoreRow(title: "Labs", value: novels ? "Novels" : "")
+                    }
+                    .moreRowInsets()
+                    .accessibilityIdentifier("more-labs")
                     NavigationLink {
                         AboutView()
                     } label: {
