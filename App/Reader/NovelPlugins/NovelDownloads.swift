@@ -13,7 +13,14 @@ enum NovelChapterStore {
     }
 
     static func hash(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        var hex = [UInt8]()
+        hex.reserveCapacity(32)
+        for byte in SHA256.hash(data: Data(text.utf8)).prefix(16) {
+            hex.append(digits[Int(byte >> 4)])
+            hex.append(digits[Int(byte & 0x0F)])
+        }
+        return String(decoding: hex, as: UTF8.self)
     }
 
     /// The key a novel's downloads are kept and looked up under.
@@ -93,8 +100,17 @@ final class NovelDownloads {
     private(set) var queued: [String: Set<String>] = [:]
     /// Why the last download failed; a failed chapter goes back to offering Download.
     private(set) var lastError: String?
-    private var jobs: [Job] = []
-    private var task: Task<Void, Never>?
+    @ObservationIgnored private var jobs: [Job] = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// File names by chapter path, so a series page drawing thousands of rows hashes each path once, not per redraw.
+    @ObservationIgnored private var names: [String: String] = [:]
+
+    func fileName(chapterPath: String) -> String {
+        if let name = names[chapterPath] { return name }
+        let name = NovelChapterStore.fileName(chapterPath: chapterPath)
+        names[chapterPath] = name
+        return name
+    }
 
     /// Reads which chapters of a novel are on the device. Cheap; call when its page appears.
     func load(novelKey: String) {
@@ -103,7 +119,7 @@ final class NovelDownloads {
     }
 
     func status(novelKey: String, chapterPath: String) -> ChapterDownloadStatus {
-        let name = NovelChapterStore.fileName(chapterPath: chapterPath)
+        let name = fileName(chapterPath: chapterPath)
         if downloaded[novelKey]?.contains(name) == true { return .downloaded }
         if queued[novelKey]?.contains(name) == true { return .inProgress }
         return .notDownloaded
@@ -115,15 +131,15 @@ final class NovelDownloads {
     func hasAny(novelKey: String) -> Bool { count(novelKey: novelKey) > 0 || queued[novelKey]?.isEmpty == false }
 
     func add(_ chapters: [NovelPluginChapter], pluginID: String, novelKey: String) {
-        var names = queued[novelKey] ?? []
+        var waiting = queued[novelKey] ?? []
         let done = downloaded[novelKey] ?? []
         for chapter in chapters {
-            let name = NovelChapterStore.fileName(chapterPath: chapter.path)
-            guard !names.contains(name), !done.contains(name) else { continue }
-            names.insert(name)
+            let name = fileName(chapterPath: chapter.path)
+            guard !waiting.contains(name), !done.contains(name) else { continue }
+            waiting.insert(name)
             jobs.append(Job(pluginID: pluginID, novelKey: novelKey, chapter: chapter))
         }
-        queued[novelKey] = names
+        queued[novelKey] = waiting
         lastError = nil
         pump()
     }
@@ -141,17 +157,17 @@ final class NovelDownloads {
         task = Task {
             while let job = jobs.first {
                 jobs.removeFirst()
-                let name = NovelChapterStore.fileName(chapterPath: job.chapter.path)
+                let name = fileName(chapterPath: job.chapter.path)
                 do {
                     let body = try await NovelPluginRuntime.shared.chapter(job.pluginID, path: job.chapter.path)
                     let key = job.novelKey
                     let path = job.chapter.path
                     try await Task.detached { try NovelChapterStore.write(body, novelKey: key, chapterPath: path) }.value
-                    // A removal while this one ran wins.
+                    // A removal while this one ran wins: only this chapter's file goes, so anything queued since stays.
                     if queued[job.novelKey]?.contains(name) == true {
                         downloaded[job.novelKey, default: []].insert(name)
                     } else {
-                        NovelChapterStore.removeAll(novelKey: job.novelKey)
+                        try? FileManager.default.removeItem(at: NovelChapterStore.fileURL(novelKey: key, chapterPath: path))
                     }
                 } catch {
                     lastError = error.localizedDescription
