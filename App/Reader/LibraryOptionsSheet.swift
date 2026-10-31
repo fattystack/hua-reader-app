@@ -1,13 +1,12 @@
 import ReaderCore
 import SwiftUI
 
-/// Sheets use spring(duration: 0.4, bounce: 0.1). Reduce Motion keeps the system sheet, with no custom movement.
+/// Sheets use one ease-out, like the rest of the app. Reduce Motion keeps the system sheet, with no custom movement.
 enum ReaderMotion {
     static let sheetDuration = 0.4
-    static let sheetBounce = 0.1
 
     static func sheet(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .spring(duration: sheetDuration, bounce: sheetBounce)
+        reduceMotion ? nil : .easeOut(duration: sheetDuration)
     }
 }
 

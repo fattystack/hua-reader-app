@@ -183,7 +183,6 @@ enum ChapterMotionStyle {
 private enum ChapterPalette {
     static let label2 = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6)
     static let label3 = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.3)
-    static let ok = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
     /// The card sits on black, so the ring does not follow a light appearance.
     static let ring = Theme.accentFixed
 }
@@ -256,7 +255,7 @@ struct ChapterTransitionCards: View {
                     Text("Marked as read · synced to tracking")
                         .font(.system(size: 13, weight: .medium))
                 }
-                .foregroundStyle(ChapterPalette.ok)
+                .foregroundStyle(ChapterPalette.label2)
                 .padding(.top, 6)
             }
         }
