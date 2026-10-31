@@ -91,8 +91,10 @@ struct SeriesMoreMenu {
     /// The Library name Migrate searches the other sources for.
     var migrateName: String?
     var categories: SeriesCategoriesTarget?
+    /// Deletes this series' downloaded chapters. Nil when there are none, or the source keeps no downloads of its own.
+    var removeDownloads: (() -> Void)?
 
-    var isEmpty: Bool { share == nil && openInWebView == nil && migrateName == nil && categories == nil }
+    var isEmpty: Bool { share == nil && openInWebView == nil && migrateName == nil && categories == nil && removeDownloads == nil }
 }
 
 /// The series page every source uses: cover and title, one Continue button with three icon buttons, About, and the chapter list.
@@ -361,6 +363,9 @@ struct SeriesDetailView: View {
             }
             if let categories = more.categories {
                 Button("Edit categories", systemImage: "folder") { editingCategories = categories }
+            }
+            if let removeDownloads = more.removeDownloads {
+                Button("Remove downloads", systemImage: "trash", role: .destructive, action: removeDownloads)
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())

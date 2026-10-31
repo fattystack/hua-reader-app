@@ -397,6 +397,7 @@ struct NovelPluginNovelView: View {
     @State private var reading: NovelPluginReading?
     @State private var sourceName = ""
     @State private var confirmingRemove = false
+    @State private var confirmingRemoveDownloads = false
     @Namespace private var zoom
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
@@ -416,6 +417,9 @@ struct NovelPluginNovelView: View {
 
     private var resumeLocation: NovelLocation? { entry?.novelPluginLocation(in: chapters) }
 
+    private var downloads: NovelDownloads { .shared }
+    private var novelKey: String { NovelChapterStore.novelKey(pluginID: route.pluginID, novelPath: route.novel.path) }
+
     /// Opened from History, Continue is pressed only when the chapter read last is in the list by title (by its saved
     /// position only for entries that never kept a title). Otherwise Continue is Start, and pressing it for the reader
     /// would overwrite the saved place.
@@ -428,6 +432,7 @@ struct NovelPluginNovelView: View {
     var body: some View {
         let shown = newestFirst ? Array(chapters.enumerated().reversed()) : Array(chapters.enumerated())
         let current = resumeLocation?.chapter
+        let key = novelKey
         SeriesDetailView(
             title: novel.name,
             author: detail?.author,
@@ -440,6 +445,7 @@ struct NovelPluginNovelView: View {
                     subtitle: chapter.releaseTime,
                     read: state(index, current: current),
                     progress: index == current ? progressText : nil,
+                    download: downloadState(chapter, index: index, key: key),
                     open: { reading = NovelPluginReading(location: NovelLocation(chapter: index, progression: 0)) }
                 )
             },
@@ -455,10 +461,11 @@ struct NovelPluginNovelView: View {
                 longPress: changeLibrary
             ),
             tracking: nil,
-            download: nil,
+            download: chapters.isEmpty ? nil : downloadControl(current: current, key: key),
             more: SeriesMoreMenu(
                 openInWebView: { Task { if let url = await NovelPluginRuntime.shared.webURL(route.pluginID, path: route.novel.path, isNovel: true) { openURL(url) } } },
-                categories: SeriesCategoriesTarget(seriesName: novel.name, saved: entry?.inLibrary == true ? entry : nil)
+                categories: SeriesCategoriesTarget(seriesName: novel.name, saved: entry?.inLibrary == true ? entry : nil),
+                removeDownloads: downloads.count(novelKey: key) > 0 ? { confirmingRemoveDownloads = true } : nil
             ),
             isLoading: detail == nil && failure == nil,
             isEmpty: detail != nil && chapters.isEmpty && !loadingPages,
@@ -476,6 +483,12 @@ struct NovelPluginNovelView: View {
         } message: {
             Text("“\(novel.name)” will no longer be in your Library.")
         }
+        .confirmationDialog("Remove downloaded chapters?", isPresented: $confirmingRemoveDownloads, titleVisibility: .visible) {
+            Button("Remove downloads", role: .destructive) { downloads.removeAll(novelKey: novelKey) }
+        } message: {
+            Text("\(downloads.count(novelKey: novelKey)) chapters of “\(novel.name)” will be deleted from this device.")
+        }
+        .onAppear { downloads.load(novelKey: novelKey) }
         .fullScreenCover(item: $reading) { start in
             // No zoom transition: on iOS 18 it closes the cover on a sideways swipe, which page turns would set off.
             NovelBookReader { book(start: start.location) }
@@ -530,6 +543,44 @@ struct NovelPluginNovelView: View {
         }
     }
 
+    // MARK: Downloads
+
+    private func downloadState(_ chapter: NovelPluginChapter, index: Int, key: String) -> SeriesChapterDownload {
+        switch downloads.status(novelKey: key, chapterPath: chapter.path) {
+        case .notDownloaded:
+            return .ready { download([chapter], key: key) }
+        case .inProgress:
+            return .busy
+        case .downloaded:
+            return .done(open: { reading = NovelPluginReading(location: NovelLocation(chapter: index, progression: 0)) })
+        }
+    }
+
+    /// Queues `picked`, keeping the chapter list beside them so the novel opens offline.
+    private func download(_ picked: [NovelPluginChapter], key: String) {
+        guard !picked.isEmpty else { return }
+        if var saved = detail {
+            saved.chapters = chapters
+            NovelChapterStore.saveDetail(saved, novelKey: key)
+        }
+        downloads.add(picked, pluginID: route.pluginID, novelKey: key)
+    }
+
+    /// Next 5, Unread and All, in reading order. Read means before the chapter Continue opens.
+    private func downloadControl(current: Int?, key: String) -> SeriesDownloadControl {
+        let candidates = chapters.enumerated().map { index, chapter in
+            SeriesDownloadCandidate(
+                id: chapter.path, read: state(index, current: current),
+                downloaded: downloads.status(novelKey: key, chapterPath: chapter.path) != .notDownloaded
+            )
+        }
+        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
+        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
+            let ids = Set(picks[scope] ?? [])
+            download(chapters.filter { ids.contains($0.path) }, key: key)
+        }
+    }
+
     private func changeLibrary() {
         if entry?.inLibrary == true {
             confirmingRemove = true
@@ -553,7 +604,7 @@ struct NovelPluginNovelView: View {
         return NovelBook(
             title: novel.name,
             chapters: chapters.enumerated().map { NovelChapter(path: PluginNovelContent.path(forChapter: $0.offset), title: $0.element.name) },
-            content: PluginNovelContent(pluginID: pluginID, chapters: chapters),
+            content: PluginNovelContent(pluginID: pluginID, novelPath: novel.path, chapters: chapters),
             start: start,
             record: { [cache = EntryCache(entry)] location in
                 // Progress arrives as the reader scrolls; the entry is looked up once, not on every event.
@@ -576,6 +627,7 @@ struct NovelPluginNovelView: View {
             detail = fresh
             chapters = fresh.chapters
             failure = nil
+            if downloads.count(novelKey: novelKey) > 0 { NovelChapterStore.saveDetail(fresh, novelKey: novelKey) }
             if let entry {
                 entry.title = fresh.name.isEmpty ? entry.title : fresh.name
                 if let cover = fresh.cover { entry.thumbnailURL = cover }
@@ -594,6 +646,11 @@ struct NovelPluginNovelView: View {
             finishLoading()
         } catch {
             failure = error.localizedDescription
+            // Offline: the list kept with the downloads, so downloaded chapters still open.
+            if chapters.isEmpty, let saved = NovelChapterStore.readDetail(novelKey: novelKey) {
+                detail = saved
+                chapters = saved.chapters
+            }
         }
     }
 

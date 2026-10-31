@@ -1,0 +1,161 @@
+import CryptoKit
+import Foundation
+import Observation
+import ReaderCore
+
+/// Chapters of plugin novels kept on the device, so they open without the source. One folder per novel under
+/// Application Support/NovelDownloads, one file per chapter holding the text the plugin returned. Names are hashes of
+/// the plugin id, the novel's path and the chapter's path, so nothing a site sends becomes a file name.
+enum NovelChapterStore {
+    static func root() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("NovelDownloads", isDirectory: true)
+    }
+
+    static func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The key a novel's downloads are kept and looked up under.
+    static func novelKey(pluginID: String, novelPath: String) -> String {
+        hash(pluginID + "\n" + novelPath)
+    }
+
+    static func folder(novelKey: String) -> URL {
+        root().appendingPathComponent(novelKey, isDirectory: true)
+    }
+
+    static func fileName(chapterPath: String) -> String { hash(chapterPath) + ".html" }
+
+    static func fileURL(novelKey: String, chapterPath: String) -> URL {
+        folder(novelKey: novelKey).appendingPathComponent(fileName(chapterPath: chapterPath), isDirectory: false)
+    }
+
+    static func read(novelKey: String, chapterPath: String) -> String? {
+        guard let data = try? Data(contentsOf: fileURL(novelKey: novelKey, chapterPath: chapterPath)) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func write(_ body: String, novelKey: String, chapterPath: String) throws {
+        let folder = folder(novelKey: novelKey)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var url = fileURL(novelKey: novelKey, chapterPath: chapterPath)
+        try Data(body.utf8).write(to: url, options: .atomic)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
+    /// The novel's page as last fetched, kept beside its downloads so they can be listed and opened offline.
+    static func saveDetail(_ detail: NovelPluginDetail, novelKey: String) {
+        guard let data = try? JSONEncoder().encode(detail) else { return }
+        let folder = folder(novelKey: novelKey)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var url = folder.appendingPathComponent("novel.json", isDirectory: false)
+        try? data.write(to: url, options: .atomic)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
+    static func readDetail(novelKey: String) -> NovelPluginDetail? {
+        let url = folder(novelKey: novelKey).appendingPathComponent("novel.json", isDirectory: false)
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(NovelPluginDetail.self, from: $0) }
+    }
+
+    /// The file names in a novel's folder: what is downloaded.
+    static func files(novelKey: String) -> Set<String> {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(novelKey: novelKey).path)) ?? []
+        return Set(names.filter { $0.hasSuffix(".html") })
+    }
+
+    static func removeAll(novelKey: String) {
+        try? FileManager.default.removeItem(at: folder(novelKey: novelKey))
+    }
+}
+
+/// Downloads plugin novel chapters one at a time and keeps track of which are on the device. Shared by every novel
+/// page, so a download keeps going when its page is closed.
+@MainActor
+@Observable
+final class NovelDownloads {
+    static let shared = NovelDownloads()
+
+    struct Job: Equatable {
+        var pluginID: String
+        var novelKey: String
+        var chapter: NovelPluginChapter
+    }
+
+    /// Downloaded chapter file names, by novel key. Filled for a novel by `load`.
+    private(set) var downloaded: [String: Set<String>] = [:]
+    /// Waiting and running chapters, by novel key: the chapter file names.
+    private(set) var queued: [String: Set<String>] = [:]
+    /// Why the last download failed; a failed chapter goes back to offering Download.
+    private(set) var lastError: String?
+    private var jobs: [Job] = []
+    private var task: Task<Void, Never>?
+
+    /// Reads which chapters of a novel are on the device. Cheap; call when its page appears.
+    func load(novelKey: String) {
+        let files = NovelChapterStore.files(novelKey: novelKey)
+        if downloaded[novelKey] != files { downloaded[novelKey] = files }
+    }
+
+    func status(novelKey: String, chapterPath: String) -> ChapterDownloadStatus {
+        let name = NovelChapterStore.fileName(chapterPath: chapterPath)
+        if downloaded[novelKey]?.contains(name) == true { return .downloaded }
+        if queued[novelKey]?.contains(name) == true { return .inProgress }
+        return .notDownloaded
+    }
+
+    func count(novelKey: String) -> Int { downloaded[novelKey]?.count ?? 0 }
+
+    func add(_ chapters: [NovelPluginChapter], pluginID: String, novelKey: String) {
+        var names = queued[novelKey] ?? []
+        let done = downloaded[novelKey] ?? []
+        for chapter in chapters {
+            let name = NovelChapterStore.fileName(chapterPath: chapter.path)
+            guard !names.contains(name), !done.contains(name) else { continue }
+            names.insert(name)
+            jobs.append(Job(pluginID: pluginID, novelKey: novelKey, chapter: chapter))
+        }
+        queued[novelKey] = names
+        lastError = nil
+        pump()
+    }
+
+    /// Stops this novel's waiting downloads and deletes the ones on the device.
+    func removeAll(novelKey: String) {
+        jobs.removeAll { $0.novelKey == novelKey }
+        queued[novelKey] = nil
+        NovelChapterStore.removeAll(novelKey: novelKey)
+        downloaded[novelKey] = []
+    }
+
+    private func pump() {
+        guard task == nil else { return }
+        task = Task {
+            while let job = jobs.first {
+                jobs.removeFirst()
+                let name = NovelChapterStore.fileName(chapterPath: job.chapter.path)
+                do {
+                    let body = try await NovelPluginRuntime.shared.chapter(job.pluginID, path: job.chapter.path)
+                    let key = job.novelKey
+                    let path = job.chapter.path
+                    try await Task.detached { try NovelChapterStore.write(body, novelKey: key, chapterPath: path) }.value
+                    // A removal while this one ran wins.
+                    if queued[job.novelKey]?.contains(name) == true {
+                        downloaded[job.novelKey, default: []].insert(name)
+                    } else {
+                        NovelChapterStore.removeAll(novelKey: job.novelKey)
+                    }
+                } catch {
+                    lastError = error.localizedDescription
+                }
+                queued[job.novelKey]?.remove(name)
+            }
+            task = nil
+        }
+    }
+}

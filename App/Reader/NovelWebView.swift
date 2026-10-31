@@ -277,6 +277,10 @@ enum NovelPageScript {
       // The page a slide is heading for, so a second tap mid-slide turns from there rather than from halfway.
       var turnTarget = null;
       var touchStart = null;
+      // A position being restored on open. WebKit clamps an early scroll to 0 while its scroll view still has the old
+      // content size, so the jump is retried for a moment; progress is not reported meanwhile, so 0 never overwrites
+      // the saved place. A touch hands the page to the reader.
+      var restoring = null;
       var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
       function layout() {
         root.style.setProperty('--novel-vw', window.innerWidth + 'px');
@@ -297,6 +301,7 @@ enum NovelPageScript {
         return Math.min(pageCount() - 1, Math.round(offset() / screen()));
       }
       function report() {
+        if (restoring !== null) { return; }
         var l = length();
         post({ type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2, page: pageIndex(), pages: pageCount() });
       }
@@ -314,6 +319,25 @@ enum NovelPageScript {
         turnTarget = x;
         window.scrollTo({ left: x, top: 0, behavior: 'smooth' });
       }
+      function restore(p) {
+        var started = Date.now();
+        var token = {};
+        restoring = token;
+        function attempt() {
+          if (restoring !== token) { return; }
+          var target = Math.max(0, Math.min(length(), p * length()));
+          if (paged) { target = snap(target); }
+          scrollTo(target);
+          var settled = Math.abs(offset() - target) < 2;
+          if ((settled && Date.now() - started > 250) || Date.now() - started > 1500) {
+            restoring = null;
+            report();
+            return;
+          }
+          window.setTimeout(attempt, 50);
+        }
+        attempt();
+      }
       window.addEventListener('scroll', function () {
         if (turnTarget !== null && Math.abs(offset() - turnTarget) < 2) { turnTarget = null; }
         if (ticking) { return; }
@@ -323,11 +347,12 @@ enum NovelPageScript {
       window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
         layout();
-        if (pendingTarget !== null) { scrollTo(pendingTarget * length()); pendingTarget = null; }
+        if (pendingTarget !== null) { restore(pendingTarget); pendingTarget = null; }
         report();
       });
       // In pages, a swipe past the first or last page turns to the previous or next chapter, as the manga pager does.
       document.addEventListener('touchstart', function (e) {
+        restoring = null;
         if (!paged || e.touches.length !== 1) { touchStart = null; return; }
         touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, offset: offset() };
       }, { passive: true });
@@ -364,16 +389,19 @@ enum NovelPageScript {
           paged = !!isPaged;
           style.textContent = css;
           layout();
-          window.requestAnimationFrame(function () { scrollTo(progression() * length()); report(); });
+          window.requestAnimationFrame(function () { if (restoring === null) { scrollTo(progression() * length()); } report(); });
         },
         goTo: function (p) {
           layout();
           var target = Math.max(0, Math.min(1, p));
           if (document.readyState !== 'complete') { pendingTarget = target; }
-          scrollTo(target * length());
+          if (target > 0) { restore(target); return; }
+          restoring = null;
+          scrollTo(0);
           report();
         },
         goToPage: function (index) {
+          restoring = null;
           layout();
           var count = pageCount();
           var i = Math.max(0, Math.min(count - 1, index));
@@ -381,6 +409,7 @@ enum NovelPageScript {
           report();
         },
         page: function (direction) {
+          restoring = null;
           var step = paged ? window.innerWidth : Math.floor(window.innerHeight * 0.85);
           var current = paged && turnTarget !== null ? turnTarget : offset();
           var max = length();

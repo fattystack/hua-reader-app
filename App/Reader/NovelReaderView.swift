@@ -77,13 +77,16 @@ struct NovelBookReader: View {
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(Privacy.incognitoKey) private var incognito = false
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var book: NovelBook?
     @State private var failure: String?
     @State private var settings = NovelReaderSettings.load(from: .standard)
     @State private var controller = NovelPageController()
     @State private var chapter = 0
-    @State private var progression = 0.0
+    /// Where the reader is, and the place not yet handed to `book.record`. Not observed: it changes on every scroll
+    /// frame, and redrawing the reader (or saving the place) that often starves the web view of the main thread.
+    @State private var position = NovelReadingPosition()
     /// The page (screen) of the chapter on show, and how many it has, as the page script counts them.
     @State private var page = 0
     @State private var pages = 1
@@ -110,7 +113,7 @@ struct NovelBookReader: View {
     private var timeLeft: String? {
         guard !chapters.isEmpty else { return nil }
         let manifest = NovelManifest(title: "", author: nil, language: nil, chapters: chapters)
-        return NovelProgress.timeLeftText(characters: manifest.charactersLeft(from: NovelLocation(chapter: chapter, progression: progression)))
+        return NovelProgress.timeLeftText(characters: manifest.charactersLeft(from: NovelLocation(chapter: chapter, progression: position.progression)))
     }
 
     private var previousAction: (() -> Void)? {
@@ -158,6 +161,12 @@ struct NovelBookReader: View {
         .onChange(of: keepAwake) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            flushRecord()
+            book?.save()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            flushRecord()
             book?.save()
         }
         .onChange(of: settings) { _, updated in
@@ -256,11 +265,12 @@ struct NovelBookReader: View {
             }
             let location = loaded.start.clamped(chapterCount: loaded.chapters.count)
             chapter = location.chapter
-            progression = location.progression
+            position.progression = location.progression
             pendingProgression = location.progression
             notedFinish = false
             book = loaded
             loadToken += 1
+            prefetch(around: location.chapter)
         } catch {
             failure = error.localizedDescription
         }
@@ -273,9 +283,10 @@ struct NovelBookReader: View {
             controller.setNext(title: nextTitle)
             controller.goTo(pendingProgression)
         case .progress(let value, let atEnd, let newPage, let count):
-            progression = value
-            pages = count
-            page = newPage
+            position.progression = value
+            // Only a new page or page count redraws the reader; the fraction changes on every frame.
+            if pages != count { pages = count }
+            if page != newPage { page = newPage }
             record(value, atEnd: atEnd)
         case .tap(let x, _):
             if chrome {
@@ -303,14 +314,53 @@ struct NovelBookReader: View {
         }
     }
 
+    /// Notes the place. It reaches the book (and the database, which redraws every view watching it) once scrolling
+    /// settles, at most every few seconds while it goes on, and at once on a chapter change, close or backgrounding.
     private func record(_ value: Double, atEnd: Bool) {
         guard Privacy.recordsProgress, let book, !chapters.isEmpty else { return }
-        book.record(NovelLocation(chapter: chapter, progression: atEnd ? 1 : value))
+        let now = Date.now
+        if position.pending == nil { position.firstPendingAt = now }
+        position.pending = NovelLocation(chapter: chapter, progression: atEnd ? 1 : value)
+        position.lastEventAt = now
         if atEnd, chapter == chapters.count - 1, !notedFinish {
             notedFinish = true
+            flushRecord()
             book.save()
             book.finished()
+            return
         }
+        guard position.flushTask == nil else { return }
+        position.flushTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(400))
+                let now = Date.now
+                if now.timeIntervalSince(position.lastEventAt) >= NovelReadingPosition.settle
+                    || now.timeIntervalSince(position.firstPendingAt) >= NovelReadingPosition.maxDelay { break }
+            }
+            // A cancelled wait was replaced (or flushed) by whoever cancelled it.
+            guard !Task.isCancelled else { return }
+            position.flushTask = nil
+            flushRecord()
+        }
+    }
+
+    /// Hands the noted place to the book now.
+    private func flushRecord() {
+        position.flushTask?.cancel()
+        position.flushTask = nil
+        guard let pending = position.pending else { return }
+        position.pending = nil
+        guard Privacy.recordsProgress else { return }
+        book?.record(pending)
+    }
+
+    /// Starts fetching the next chapters (and the one before), so turning to them does not wait on the source.
+    private func prefetch(around index: Int) {
+        guard let book else { return }
+        let paths = [index + 1, index + 2, index - 1]
+            .filter { book.chapters.indices.contains($0) }
+            .map { book.chapters[$0].path }
+        book.content.prefetch(paths: paths)
     }
 
     /// Shows chapter `index` from `progression` (1 opens at its end, for stepping back).
@@ -320,14 +370,16 @@ struct NovelBookReader: View {
             controller.goTo(progression)
             return
         }
+        flushRecord()
         chapter = index
-        self.progression = progression
+        position.progression = progression
         pendingProgression = progression
         page = 0
         pages = 1
         if Privacy.recordsProgress { book?.record(NovelLocation(chapter: index, progression: progression)) }
         book?.save()
         loadToken += 1
+        prefetch(around: index)
     }
 
     private func openNext() {
@@ -348,6 +400,21 @@ struct NovelBookReader: View {
         guard let index = chapters.firstIndex(where: { $0.path == path }) else { return }
         open(index, at: 0)
     }
+}
+
+/// The reader's place between saves. A plain class, so writing it does not redraw anything.
+@MainActor
+final class NovelReadingPosition {
+    /// Quiet time after the last scroll before the place is saved.
+    static let settle: TimeInterval = 1
+    /// The longest a place waits while scrolling goes on.
+    static let maxDelay: TimeInterval = 8
+
+    var progression = 0.0
+    var pending: NovelLocation?
+    var firstPendingAt = Date.distantPast
+    var lastEventAt = Date.distantPast
+    var flushTask: Task<Void, Never>?
 }
 
 /// The table of contents. Search filters it; the open chapter is marked.
