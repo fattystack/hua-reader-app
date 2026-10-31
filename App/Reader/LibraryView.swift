@@ -743,18 +743,7 @@ struct LibraryView: View {
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
-        // Downloaded only never asks a server for a cover. A file already on the device is enough.
-        if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
-        if let saved {
-            if let pkg = saved.externalPkg {
-                let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
-                if installed { return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "") }
-            } else if let server = servers.first(where: { $0.id == saved.serverID }) {
-                return .remote(server.resolved(saved.thumbnailURL), server.source)
-            }
-        }
-        if let file { return .file(file.id, file.coverFileName) }
-        return .empty
+        LibraryCover.of(saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions)
     }
 
     private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
