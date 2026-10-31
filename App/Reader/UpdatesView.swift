@@ -167,10 +167,10 @@ struct UpdatesView: View {
     @ViewBuilder
     private func actions(_ update: UpdateRecord, swipe: Bool) -> some View {
         if localComic(update) == nil {
-            Button("Download", systemImage: "arrow.down") { download(update) }.tint(swipe ? Theme.secondary : nil)
+            Button("Download", systemImage: "arrow.down") { download(update) }.tint(swipe ? Theme.secondary : Theme.accent)
         }
         if update.readAt == nil {
-            Button("Mark as read", systemImage: "checkmark") { markRead(update) }.tint(swipe ? Theme.accent : nil)
+            Button("Mark as read", systemImage: "checkmark") { markRead(update) }.tint(Theme.accent)
         }
     }
 
