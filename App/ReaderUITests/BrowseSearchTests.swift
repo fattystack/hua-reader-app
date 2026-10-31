@@ -36,7 +36,7 @@ final class BrowseSearchTests: ReaderUITestCase {
         snap("51-browse-search-results")
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["2 Chapters"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["2 chapters"].waitForExistence(timeout: 10))
     }
 
     func testLongPressOffersLatestPinAndSettings() {

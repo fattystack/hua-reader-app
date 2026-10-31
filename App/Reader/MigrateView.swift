@@ -47,7 +47,7 @@ struct MigrateView: View {
 }
 
 /// Searches the user's sources for a series and moves the library entry to the chosen match.
-private struct MigrateTargetView: View {
+struct MigrateTargetView: View {
     let seriesName: String
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss

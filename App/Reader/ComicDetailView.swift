@@ -6,6 +6,7 @@ import SwiftUI
 struct ComicDetailView: View {
     let comic: ComicRecord
     @Environment(Trackers.self) private var trackingController
+    @Environment(\.modelContext) private var modelContext
     @State private var reading = false
     @State private var tracking = false
     @Namespace private var zoom
@@ -19,10 +20,16 @@ struct ComicDetailView: View {
             in: [chapter], storedNewestFirst: SeriesDetailCapabilities.local.storedNewestFirst,
             readAgain: SeriesDetailCapabilities.local.readAgainWhenFinished
         ) else { return nil }
-        let title = target.title(.local)
+        let title = SeriesContinueLabel.text(verb: target.verb, chapterTitle: comic.title)
         return SeriesResumeControl(title: title, accessibilityLabel: "\(title) \(comic.title)", identifier: "read-button") {
             reading = true
         }
+    }
+
+    /// "Page 3 of 8" while the file is part-way through.
+    private var progress: String? {
+        guard chapter.seriesReadState == .inProgress else { return nil }
+        return SeriesDetailCopy.pageText(page: comic.lastPage + 1, of: comic.pageCount)
     }
 
     var body: some View {
@@ -34,9 +41,11 @@ struct ComicDetailView: View {
             chapters: [
                 SeriesChapterItem(
                     id: chapter.chapterID,
-                    label: AnyView(LocalChapterLabel(title: comic.title, state: chapter.seriesReadState)),
-                    trailing: AnyView(EmptyView()),
-                    open: { reading = true }
+                    title: comic.title,
+                    read: chapter.seriesReadState,
+                    progress: progress,
+                    open: { reading = true },
+                    markRead: chapter.seriesReadState == .read ? nil : markRead
                 ),
             ],
             heading: SeriesDetailCopy.heading(count: 1),
@@ -44,9 +53,10 @@ struct ComicDetailView: View {
             sort: nil,
             resume: resume,
             library: nil,
-            share: nil,
             tracking: SeriesDetailCapabilities.local.tracking
                 ? SeriesTrackingControl(linked: trackingController.isLinked(series: series)) { tracking = true } : nil,
+            download: nil,
+            more: SeriesMoreMenu(migrateName: series, categories: SeriesCategoriesTarget(seriesName: series)),
             isLoading: false,
             isEmpty: false,
             cover: AnyView(FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 720)),
@@ -57,26 +67,11 @@ struct ComicDetailView: View {
         .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
         .fullScreenCover(isPresented: $reading) { ReaderView(comic: comic).readerZoom(in: zoom) }
     }
-}
 
-private struct LocalChapterLabel: View {
-    let title: String
-    let state: SeriesReadState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                Text(state.label)
-                    .font(.footnote)
-                    .foregroundStyle(state == .inProgress ? Theme.accent : .secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+    /// The last page is the saved position, which is what finishing the file in the reader leaves behind.
+    private func markRead() {
+        comic.lastPage = max(0, comic.pageCount - 1)
+        comic.lastReadAt = .now
+        try? modelContext.save()
     }
 }

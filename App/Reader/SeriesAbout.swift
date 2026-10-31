@@ -89,7 +89,7 @@ private struct Chip: View {
     }
 }
 
-/// Summary, one line of genres and the "Also known as" strip; shows nothing for a series without metadata.
+/// Summary, one grey line of genres and the "Also known as" strip; shows nothing for a series without metadata.
 struct SeriesAboutSection: View {
     let info: SeriesAboutInfo
     @AppStorage(TitleLanguages.languagesKey) private var languages = ""
@@ -108,8 +108,8 @@ struct SeriesAboutSection: View {
                     aboutLink
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 24)
         }
     }
 
@@ -128,20 +128,19 @@ struct SeriesAboutSection: View {
         .accessibilityIdentifier("about-link")
     }
 
-    /// The most genres that fit on one line, then "+N" for the rest; opens the About page, which has them all.
+    /// "Fantasy · Action · Drama · Seinen" on one grey line, cut with an ellipsis; opens the About page, which has them all.
     private var genreLine: some View {
         let genres = info.genres
-        return NavigationLink { SeriesAboutView(info: info) } label: { ViewThatFits(in: .horizontal) {
-            ForEach(Array((0...genres.count).reversed()), id: \.self) { count in
-                HStack(spacing: 6) {
-                    ForEach(genres.prefix(count), id: \.self) { Chip(text: $0) }
-                    if count < genres.count { Chip(text: "+\(genres.count - count)") }
-                }
-            }
-        } }
+        return NavigationLink { SeriesAboutView(info: info) } label: {
+            Text(genres.joined(separator: " · "))
+                .font(Theme.caption)
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+        }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Genres: " + genres.joined(separator: ", "))
     }
@@ -199,6 +198,9 @@ private struct SummaryText: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             Text(text).lineLimit(expanded ? nil : 3).frame(maxWidth: .infinity, alignment: .leading)
+                .font(.subheadline)
+                .lineSpacing(1)
+                .foregroundStyle(Theme.bodyText)
                 .contentShape(Rectangle())
                 .onTapGesture { if canToggle { toggle() } }
                 // The same text clamped and unclamped, only measured, so the answer does not change while expanded.
@@ -209,6 +211,8 @@ private struct SummaryText: View {
                         Text(text).fixedSize(horizontal: false, vertical: true).hidden()
                             .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
                     }
+                    .font(.subheadline)
+                    .lineSpacing(1)
                 }
                 .onPreferenceChange(HeightsKey.self) { heights = $0 }
             if canToggle {

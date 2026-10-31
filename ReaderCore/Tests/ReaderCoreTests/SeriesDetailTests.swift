@@ -118,9 +118,13 @@ import Testing
     }
 
     @Test func copyMatchesTheExistingSeriesPage() {
-        #expect(SeriesDetailCopy.heading(count: 0) == "0 Chapters")
-        #expect(SeriesDetailCopy.heading(count: 1) == "1 Chapter")
-        #expect(SeriesDetailCopy.heading(count: 2) == "2 Chapters")
+        #expect(SeriesDetailCopy.heading(count: 0) == "0 chapters")
+        #expect(SeriesDetailCopy.heading(count: 1) == "1 chapter")
+        #expect(SeriesDetailCopy.heading(count: 248) == "248 chapters")
+        #expect(SeriesDetailCopy.sortFilterValue(newestFirst: true, downloadedOnly: true) == "Newest first, Downloaded")
+        #expect(SeriesDetailCopy.sortFilterValue(newestFirst: nil, downloadedOnly: false) == "")
+        #expect(SeriesDetailCopy.pageText(page: 14, of: 22) == "Page 14 of 22")
+        #expect(SeriesDetailCopy.pageText(page: 3, of: 0) == "Page 3")
         #expect(SeriesDetailCopy.sortValue(newestFirst: true) == "Newest first")
         #expect(SeriesDetailCopy.sortValue(newestFirst: false) == "Oldest first")
         #expect(SeriesDetailCopy.libraryHint(inLibrary: false) == "Saves the series without downloading it")
@@ -131,5 +135,49 @@ import Testing
         let ids = ["v1", "v2"]
         #expect(SeriesChapterOrder.displayed(ids, storedNewestFirst: false, showNewestFirst: false) == ["v1", "v2"])
         #expect(SeriesChapterOrder.displayed(ids, storedNewestFirst: false, showNewestFirst: true) == ["v2", "v1"])
+    }
+
+    @Test func continueLabelNamesTheChapterItOpens() {
+        #expect(SeriesContinueLabel.text(verb: .start, chapterTitle: "Chapter 1") == "Start reading")
+        #expect(SeriesContinueLabel.text(verb: .readAgain, chapterTitle: "Chapter 248") == "Read again")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: "Chapter 112") == "Continue Ch. 112")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: "Ch.112 - The Fall") == "Continue Ch. 112")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: "Chapter 12.5: Extra") == "Continue Ch. 12.5")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: "Fixture Volume 2") == "Continue Vol. 2")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: "Fixture Chapter One") == "Continue")
+        #expect(SeriesContinueLabel.text(verb: .resume, chapterTitle: nil) == "Continue")
+        #expect(SeriesContinueLabel.shortTitle("2nd Impact") == nil)
+    }
+
+    @Test func downloadMenuPicksNextUnreadOrAllMissingChapters() {
+        func chapter(_ id: String, _ read: SeriesReadState, downloaded: Bool = false) -> SeriesDownloadCandidate {
+            SeriesDownloadCandidate(id: id, read: read, downloaded: downloaded)
+        }
+        let chapters = [
+            chapter("1", .read, downloaded: true),
+            chapter("2", .read),
+            chapter("3", .inProgress),
+            chapter("4", .unread, downloaded: true),
+            chapter("5", .unread),
+            chapter("6", .unread),
+            chapter("7", .unread),
+            chapter("8", .unread),
+            chapter("9", .unread),
+            chapter("10", .unread),
+        ]
+        #expect(SeriesDownloadPick.ids(.next, in: chapters) == ["3", "5", "6", "7", "8"])
+        #expect(SeriesDownloadPick.ids(.unread, in: chapters) == ["3", "5", "6", "7", "8", "9", "10"])
+        #expect(SeriesDownloadPick.ids(.all, in: chapters) == ["2", "3", "5", "6", "7", "8", "9", "10"])
+        #expect(SeriesDownloadPick.ids(.next, in: [chapter("1", .read), chapter("2", .read)]) == [])
+        #expect(SeriesDownloadPick.ids(.next, in: [chapter("1", .unread), chapter("2", .unread)]) == ["1", "2"])
+        #expect(SeriesDownloadScope.next.title == "Next 5")
+        #expect(SeriesDownloadScope.allCases.map(\.title) == ["Next 5", "Unread", "All"])
+    }
+
+    @Test func markPreviousSkipsChaptersAlreadyRead() {
+        let chapters = [state("a", .read), state("b", .unread), state("c", .inProgress), state("d", .unread), state("e", .unread)]
+        #expect(SeriesMarkRead.previous(of: "d", in: chapters) == ["b", "c"])
+        #expect(SeriesMarkRead.previous(of: "a", in: chapters) == [])
+        #expect(SeriesMarkRead.previous(of: "missing", in: chapters) == [])
     }
 }
