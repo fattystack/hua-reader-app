@@ -10,8 +10,16 @@ struct LoadedImage: @unchecked Sendable {
 
 enum PageDecoder {
     nonisolated static func load(url: URL, maxPixel: CGFloat, crop: Bool = false) -> LoadedImage? {
+        load(url: url, box: .square(Double(maxPixel)), crop: crop)
+    }
+
+    /// Decodes the page at the size it is drawn in `box`, never above its own pixels.
+    /// ImageIO's downsampling is sharper than shrinking a bigger bitmap on screen.
+    nonisolated static func load(url: URL, box: DecodeBox, crop: Bool = false) -> LoadedImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        let native = pixelSize(of: source)
+        let maxPixel = native.map { box.longSide(for: $0) } ?? box.longSide(for: PixelSize(width: 8192, height: 8192))
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixel),
@@ -47,13 +55,19 @@ enum PageDecoder {
     }
 
     nonisolated static func pixelSize(at url: URL) -> PixelSize? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return pixelSize(of: source)
+    }
+
+    /// Oriented size: EXIF-rotated pages report width and height the way they are drawn.
+    private nonisolated static func pixelSize(of source: CGImageSource) -> PixelSize? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = intValue(properties[kCGImagePropertyPixelWidth]),
               let height = intValue(properties[kCGImagePropertyPixelHeight]),
               width > 0, height > 0
         else { return nil }
-        return PixelSize(width: width, height: height)
+        let orientation = intValue(properties[kCGImagePropertyOrientation]) ?? 1
+        return orientation >= 5 ? PixelSize(width: height, height: width) : PixelSize(width: width, height: height)
     }
 
     /// Writes a JPEG cover next to the page. Returns the file name, or nil if decoding fails.
@@ -93,31 +107,39 @@ final class PageImageCache: @unchecked Sendable {
     }
 
     func image(for url: URL, maxPixel: CGFloat, crop: Bool = false) -> UIImage? {
-        images.object(forKey: key(url, maxPixel, crop))
+        image(for: url, box: .square(Double(maxPixel)), crop: crop)
+    }
+
+    func image(for url: URL, box: DecodeBox, crop: Bool = false) -> UIImage? {
+        images.object(forKey: key(url, box, crop))
     }
 
     func store(_ image: UIImage, for url: URL, maxPixel: CGFloat, crop: Bool = false) {
+        store(image, for: url, box: .square(Double(maxPixel)), crop: crop)
+    }
+
+    func store(_ image: UIImage, for url: URL, box: DecodeBox, crop: Bool = false) {
         let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
-        images.setObject(image, forKey: key(url, maxPixel, crop), cost: cost)
+        images.setObject(image, forKey: key(url, box, crop), cost: cost)
     }
 
     func removeAll() {
         images.removeAllObjects()
     }
 
-    /// Decodes off the main thread; ImageIO downsamples to `maxPixel`.
-    func preload(_ urls: [URL], maxPixel: CGFloat, crop: Bool = false) {
-        let missing = urls.filter { image(for: $0, maxPixel: maxPixel, crop: crop) == nil }
+    /// Decodes off the main thread; ImageIO downsamples to fit `box`.
+    func preload(_ urls: [URL], box: DecodeBox, crop: Bool = false) {
+        let missing = urls.filter { image(for: $0, box: box, crop: crop) == nil }
         guard !missing.isEmpty else { return }
         Task.detached(priority: .utility) {
             for url in missing {
-                guard let loaded = PageDecoder.load(url: url, maxPixel: maxPixel, crop: crop) else { continue }
-                PageImageCache.shared.store(loaded.image, for: url, maxPixel: maxPixel, crop: crop)
+                guard let loaded = PageDecoder.load(url: url, box: box, crop: crop) else { continue }
+                PageImageCache.shared.store(loaded.image, for: url, box: box, crop: crop)
             }
         }
     }
 
-    private func key(_ url: URL, _ maxPixel: CGFloat, _ crop: Bool) -> NSString {
-        "\(url.path)|\(Int(maxPixel.rounded()))\(crop ? "|crop" : "")" as NSString
+    private func key(_ url: URL, _ box: DecodeBox, _ crop: Bool) -> NSString {
+        "\(url.path)|\(box.key)\(crop ? "|crop" : "")" as NSString
     }
 }

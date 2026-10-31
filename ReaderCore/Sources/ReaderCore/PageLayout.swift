@@ -85,3 +85,57 @@ public enum PageBorders {
         return insets == Insets(top: 0, left: 0, bottom: 0, right: 0) ? nil : insets
     }
 }
+
+/// The space a page is drawn into, in screen pixels. Nil on a side means that side is unbounded,
+/// as in the vertical strip where the page is as tall as its width makes it.
+/// Pages are decoded to the size they are shown at: smaller looks soft, larger is shrunk on screen and shimmers.
+public struct DecodeBox: Hashable, Sendable {
+    public var width: Double?
+    public var height: Double?
+
+    /// About 96 MB as RGBA. Bounds the native-size decodes of very tall strips and the zoom decode.
+    public static let maxArea: Double = 24_000_000
+
+    public init(width: Double?, height: Double?) {
+        self.width = width
+        self.height = height
+    }
+
+    /// The old long-side limit: the page fits in a `side` × `side` square.
+    public static func square(_ side: Double) -> DecodeBox { DecodeBox(width: side, height: side) }
+
+    /// A paged-reader slot of `width` × `height` points split into `perSlot` pages.
+    /// Fit width leaves the height open; original asks for the page's own pixels.
+    /// Cropping enlarges what is left of the page, so it decodes a little larger.
+    public static func paged(width: Double, height: Double, displayScale: Double, perSlot: Int, scale: ReaderScale, crop: Bool) -> DecodeBox {
+        let headroom = crop ? 1.15 : 1
+        let cell = width * displayScale / Double(max(1, perSlot)) * headroom
+        switch scale {
+        case .fitScreen: return DecodeBox(width: cell, height: height * displayScale * headroom)
+        case .fitWidth: return DecodeBox(width: cell, height: nil)
+        case .original: return DecodeBox(width: nil, height: nil)
+        }
+    }
+
+    public func scaled(_ factor: Double) -> DecodeBox {
+        DecodeBox(width: width.map { $0 * factor }, height: height.map { $0 * factor })
+    }
+
+    /// The long side to decode an `image` at: fitted inside the box, never above the image's own size,
+    /// and no more than `maxArea` pixels.
+    public func longSide(for image: PixelSize, maxArea: Double = DecodeBox.maxArea) -> Int {
+        let w = Double(max(1, image.width)), h = Double(max(1, image.height))
+        var scale = 1.0
+        if let width, width > 0 { scale = min(scale, width / w) }
+        if let height, height > 0 { scale = min(scale, height / h) }
+        let area = w * h * scale * scale
+        if area > maxArea { scale *= (maxArea / area).squareRoot() }
+        return max(1, Int((max(w, h) * scale).rounded()))
+    }
+
+    /// Stable cache key part.
+    public var key: String {
+        func side(_ value: Double?) -> String { value.flatMap { $0.isFinite ? String(Int($0.rounded())) : nil } ?? "any" }
+        return "\(side(width))x\(side(height))"
+    }
+}

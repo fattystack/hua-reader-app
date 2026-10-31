@@ -64,7 +64,12 @@ struct VerticalReader: View {
                             let height = paged ? geo.size.height : displayHeight(stored, width: width)
                             FileImage(
                                 url: urls[index],
-                                maxPixel: min(8192, max(width, height) * displayScale),
+                                // The strip shows each page at the full width, so its height is left open:
+                                // a long webtoon page keeps its width instead of shrinking to a long-side cap.
+                                box: DecodeBox(
+                                    width: Double(width * displayScale),
+                                    height: paged ? Double(height * displayScale) : nil
+                                ),
                                 contentMode: .fit
                             )
                                 .frame(width: width, height: height)

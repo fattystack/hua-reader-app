@@ -43,7 +43,7 @@ struct ReaderView: View {
     @State private var seekToken = 0
     @State private var chrome = false
     @State private var showDisplay = false
-    @State private var preloadPixel: CGFloat = 0
+    @State private var preloadBox: DecodeBox?
     @State private var ready = false
     @State private var readingID: UUID?
     @State private var edge: ChapterEdge?
@@ -108,8 +108,8 @@ struct ReaderView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // Screen-sized decode with 1.5x headroom for zoom; ImageIO downsamples.
-            let maxPixel = min(4096, max(geo.size.width, geo.size.height) * displayScale * 1.5)
+            // Each page decodes at the size it is drawn; zooming past 1x decodes again at the zoom size.
+            let box = pageBox(geo.size)
             ZStack {
                 background.color.ignoresSafeArea()
                 if failed {
@@ -119,9 +119,10 @@ struct ReaderView: View {
                         .tint(background.foreground)
                         .accessibilityLabel("Opening comic")
                 } else {
-                    reader(maxPixel: maxPixel, size: geo.size)
+                    reader(box: box, size: geo.size)
                         .chapterArrival(presented: chapterPresented, motion: chapterMotion, vertical: current.mode.isVertical, rtl: current.mode == .rtl)
-                        .onAppear { preloadPixel = maxPixel; preload() }
+                        .onAppear { preloadBox = box; preload() }
+                        .onChange(of: box) { _, new in preloadBox = new; preload() }
                         .ignoresSafeArea()
                     Color.black.opacity(1 - display.brightness)
                         .ignoresSafeArea()
@@ -291,7 +292,7 @@ struct ReaderView: View {
     }
 
     @ViewBuilder
-    private func reader(maxPixel: CGFloat, size: CGSize) -> some View {
+    private func reader(box: DecodeBox, size: CGSize) -> some View {
         let urls = pages.compactMap { LibraryFiles.pageURL(id: current.id, file: $0.file) }
         if urls.count != pages.count {
             missing
@@ -318,7 +319,7 @@ struct ReaderView: View {
                 urls: urls,
                 rtl: current.mode == .rtl,
                 perSlot: perSlot(size),
-                maxPixel: maxPixel,
+                box: box,
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
@@ -355,6 +356,13 @@ struct ReaderView: View {
     }
 
     private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: display.spreads, size: size) }
+
+    private func pageBox(_ size: CGSize) -> DecodeBox {
+        DecodeBox.paged(
+            width: Double(size.width), height: Double(size.height), displayScale: Double(displayScale),
+            perSlot: perSlot(size), scale: display.readerScale, crop: display.cropBorders
+        )
+    }
 
     private func turn(visualDelta: Int, perSlot: Int) {
         let forward = (current.mode == .rtl) == (visualDelta < 0)
@@ -472,10 +480,10 @@ struct ReaderView: View {
     }
 
     private func preload() {
-        guard preloadPixel > 0, !current.mode.isVertical else { return }
+        guard let preloadBox, !current.mode.isVertical else { return }
         let neighbors = PageList.neighborIndices(around: page, count: pages.count)
         let urls = neighbors.compactMap { LibraryFiles.pageURL(id: current.id, file: pages[$0].file) }
-        PageImageCache.shared.preload(urls, maxPixel: preloadPixel, crop: display.cropBorders)
+        PageImageCache.shared.preload(urls, box: preloadBox, crop: display.cropBorders)
     }
 }
 
