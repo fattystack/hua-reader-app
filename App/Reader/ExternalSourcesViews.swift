@@ -18,6 +18,28 @@ enum ExternalSources {
     }
 
     static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
+    /// The Extensions screen's filter: every extension, only novel plugins, or only webtoon / manga sources.
+    enum Kind: String, CaseIterable, Identifiable {
+        case all, novels, comics
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .novels: "Novels"
+            case .comics: "Webtoon / manga"
+            }
+        }
+        var accessibilityTitle: String {
+            switch self {
+            case .all: "All extensions"
+            case .novels: "Novel extensions"
+            case .comics: "Webtoon / manga extensions"
+            }
+        }
+        var showsNovels: Bool { self != .comics }
+        var showsComics: Bool { self != .novels }
+    }
 }
 
 struct ExternalSourcesView: View {
@@ -32,9 +54,24 @@ struct ExternalSourcesView: View {
     @State private var showNotice = false
     @State private var adding = false
     @State private var errorMessage: String?
+    @State private var kind: ExternalSources.Kind = .all
 
     var body: some View {
         List {
+            if novelsOn && !shownRepos.isEmpty {
+                Section {
+                    Picker("Extensions", selection: $kind) {
+                        ForEach(ExternalSources.Kind.allCases) { item in
+                            Text(item.title).tag(item).accessibilityLabel(item.accessibilityTitle)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityIdentifier("extensionKindPicker")
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
             if shownRepos.isEmpty {
                 ContentUnavailableView {
                     Label("No repositories added", systemImage: "books.vertical")
@@ -45,36 +82,45 @@ struct ExternalSourcesView: View {
                 }
                 .listRowBackground(Color.clear)
             } else {
-                Section {
-                    ForEach(shownRepos) { repo in
-                        NavigationLink {
-                            if repo.isNovelPlugins {
-                                NovelPluginRepoView(repo: repo)
-                            } else {
-                                ExternalRepoDetailView(repo: repo)
-                            }
-                        } label: {
-                            HStack {
-                                Text(repo.name)
-                                Spacer()
-                                Text(repo.isNovelPlugins
-                                     ? ExternalSources.count(repo.sourceCount, "novel source")
-                                     : ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source"))
-                                    .foregroundStyle(.secondary)
+                if visibleRepos.isEmpty {
+                    ContentUnavailableView {
+                        Label(kind == .novels ? "No novel repositories" : "No webtoon / manga repositories", systemImage: "books.vertical")
+                    } description: {
+                        Text("Add a repository link to install \(kind == .novels ? "novel" : "webtoon / manga") sources.")
+                    }
+                    .listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        ForEach(visibleRepos) { repo in
+                            NavigationLink {
+                                if repo.isNovelPlugins {
+                                    NovelPluginRepoView(repo: repo)
+                                } else {
+                                    ExternalRepoDetailView(repo: repo)
+                                }
+                            } label: {
+                                HStack {
+                                    Text(repo.name)
+                                    Spacer()
+                                    Text(repo.isNovelPlugins
+                                         ? ExternalSources.count(repo.sourceCount, "novel source")
+                                         : ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source"))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .onDelete { offsets in
+                            let doomed = offsets.map { visibleRepos[$0] }
+                            if doomed.contains(where: hasInstalled) { removing = doomed } else { remove(doomed, uninstall: false) }
+                        }
+                    } header: {
+                        Text(repositoriesHeader)
+                    } footer: {
+                        Text("Swipe left on a repository to remove it.")
                     }
-                    .onDelete { offsets in
-                        let doomed = offsets.map { shownRepos[$0] }
-                        if doomed.contains(where: hasInstalled) { removing = doomed } else { remove(doomed, uninstall: false) }
-                    }
-                } header: {
-                    Text("Repositories")
-                } footer: {
-                    Text("Swipe left on a repository to remove it.")
                 }
-                if !installed.isEmpty {
-                    Section("Installed") {
+                if shownKind.showsComics && !installed.isEmpty {
+                    Section(novelsOn ? "Installed webtoon / manga extensions" : "Installed") {
                         ForEach(installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
                             HStack(spacing: 12) {
                                 SourceIcon(url: ExternalPackage(item).icon, file: ExternalPackage(item).iconFile, name: item.name)
@@ -94,8 +140,8 @@ struct ExternalSourcesView: View {
                         }
                     }
                 }
-                if novelsOn && !installedNovels.isEmpty {
-                    Section("Installed novel sources") {
+                if novelsOn && shownKind.showsNovels && !installedNovels.isEmpty {
+                    Section("Installed novel extensions") {
                         ForEach(installedNovels) { item in
                             HStack(spacing: 12) {
                                 SourceIcon(url: NovelPluginRepo.webURL(item.iconURL), name: item.name)
@@ -116,7 +162,9 @@ struct ExternalSourcesView: View {
                     }
                 }
                 Section {
-                    Toggle("Show 18+ sources", isOn: $showAdult)
+                    if shownKind.showsComics {
+                        Toggle("Show 18+ sources", isOn: $showAdult)
+                    }
                 } footer: {
                     if let checked = shownRepos.compactMap(\.lastRefreshedAt).max() {
                         Text("Checked for updates \(Self.when(checked)).")
@@ -166,6 +214,27 @@ struct ExternalSourcesView: View {
 
     /// Novel plugin repositories are listed only while More > Labs > Light novels is on. They stay stored either way.
     private var shownRepos: [ExternalRepoRecord] { novelsOn ? repos : repos.filter { !$0.isNovelPlugins } }
+
+    /// The filter in effect: All whenever novel sources are hidden.
+    private var shownKind: ExternalSources.Kind { novelsOn ? kind : .all }
+
+    /// The shown repositories that match the All / Novels / Webtoon / manga filter.
+    private var visibleRepos: [ExternalRepoRecord] {
+        switch shownKind {
+        case .all: shownRepos
+        case .novels: shownRepos.filter(\.isNovelPlugins)
+        case .comics: shownRepos.filter { !$0.isNovelPlugins }
+        }
+    }
+
+    private var repositoriesHeader: String {
+        guard novelsOn else { return "Repositories" }
+        switch kind {
+        case .all: return "All repositories"
+        case .novels: return "Novel repositories"
+        case .comics: return "Webtoon / manga repositories"
+        }
+    }
 
     private func hasInstalled(_ repo: ExternalRepoRecord) -> Bool {
         repo.isNovelPlugins ? installedNovels.contains { $0.repoURL == repo.url } : installed.contains { $0.repoURL == repo.url }
