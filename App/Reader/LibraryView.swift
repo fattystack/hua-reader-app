@@ -382,7 +382,7 @@ struct LibraryView: View {
                         Text("\(series.unread)")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
+                            .padding(.horizontal, 8)
                             .frame(minHeight: 22)
                             .background(Theme.coverBadgeFill, in: Capsule())
                             .padding(6)
@@ -392,7 +392,7 @@ struct LibraryView: View {
                 .overlay(alignment: .topTrailing) {
                     if display.showDownloadBadge, series.downloaded > 0 {
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
                             .background(Theme.coverBadgeFill, in: Capsule())
@@ -403,8 +403,7 @@ struct LibraryView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if display.showSourceBadge {
                         Text(series.source.label)
-                            .font(.system(size: 9, weight: .bold))
-                            .textCase(.uppercase)
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.85))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
@@ -433,11 +432,11 @@ struct LibraryView: View {
         HStack(spacing: 12) {
             cover(entry, maxPixel: 240)
                 .frame(width: 44, height: 62)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(series.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(series.listStatus).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                Text(series.sourceDetail).font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiary).lineLimit(1)
+                Text(series.sourceDetail).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
                 HStack(spacing: 8) {
                     Capsule()
                         .fill(Theme.raised)
@@ -472,14 +471,14 @@ struct LibraryView: View {
     private func listBadge(_ series: LibrarySeries) -> some View {
         if series.unread > 0 {
             Text("\(series.unread)")
-                .font(.caption.weight(.bold))
-                .padding(.horizontal, 7)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8)
                 .frame(minWidth: 24, minHeight: 22)
                 .background(Theme.raised, in: Capsule())
                 .accessibilityHidden(true)
         } else if series.total > 0, series.started {
-            Text("✓")
-                .font(.caption.weight(.bold))
+            Image(systemName: "checkmark")
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(Color(.tertiaryLabel))
                 .frame(minWidth: 24, minHeight: 22)
                 .accessibilityHidden(true)
@@ -544,10 +543,10 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func menu(_ entry: LibraryEntry) -> some View {
-        Button(entry.series.onHold ? "Remove On Hold" : "On Hold", systemImage: "pause.circle") {
+        Button(entry.series.onHold ? "Remove on hold" : "On hold", systemImage: "pause.circle") {
             setOnHold(entry, on: !entry.series.onHold)
         }
-        Button("Mark as Unread", systemImage: "circle") { markUnread(entry) }
+        Button("Mark as unread", systemImage: "circle") { markUnread(entry) }
         Menu("Category", systemImage: "folder") {
             Button("None") { assign(entry, category: nil) }
             ForEach(categories) { category in
@@ -766,11 +765,11 @@ struct LibraryView: View {
             // No unread chapters left: say so, since the cover then carries no badge.
             progress = "Finished, \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         }
-        return joined(series.title, progress, series.onHold ? "On Hold" : nil, blocked)
+        return joined(series.title, progress, series.onHold ? "On hold" : nil, blocked)
     }
 
     private func listLabel(_ series: LibrarySeries, blocked: String?) -> String {
-        joined(series.title, series.listStatus, series.onHold ? "On Hold" : nil, series.sourceDetail, blocked)
+        joined(series.title, series.listStatus, series.onHold ? "On hold" : nil, series.sourceDetail, blocked)
     }
 
     private func joined(_ parts: String?...) -> String {
@@ -858,7 +857,7 @@ struct LocalSeriesView: View {
                 HStack(spacing: 12) {
                     FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
                         .frame(width: 48, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(comic.title).font(.body.weight(.semibold)).lineLimit(2)
                         Text(comic.progress.label)

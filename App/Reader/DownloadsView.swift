@@ -45,7 +45,7 @@ struct DownloadsView: View {
                 if storage.isEmpty { Text("Comics you add to the library show up here, grouped by series.") }
             }
         }
-        .navigationTitle("Downloads")
+        .navigationTitle("Download queue")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if queue.state.hasWork || queue.state.isPaused {

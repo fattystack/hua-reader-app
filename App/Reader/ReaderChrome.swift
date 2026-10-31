@@ -392,8 +392,7 @@ struct ReaderQuickSettings: View {
     private var header: some View {
         HStack {
             Text("Reading")
-                .font(.system(size: 20, weight: .bold))
-                .tracking(-0.3)
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.white)
             Spacer()
             Button(action: done) {
@@ -570,11 +569,11 @@ struct ReaderQuickSettings: View {
         } label: {
             chapterLabel {
                 HStack(spacing: 4) {
-                    if leading { Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold)) }
+                    if leading { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }
                     Text(link.map { ChapterNavigation.barLabel($0.title) } ?? placeholder)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    if !leading { Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)) }
+                    if !leading { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) }
                 }
             }
         }

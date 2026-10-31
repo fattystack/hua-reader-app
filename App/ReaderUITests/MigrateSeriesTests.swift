@@ -19,7 +19,7 @@ final class MigrateSeriesTests: ReaderUITestCase {
 
     func testEmptyState() {
         launchMigrate(seeded: false)
-        XCTAssertTrue(app.staticTexts["No Server Series"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["No server series"].waitForExistence(timeout: 10))
         snap("60-migrate-empty")
     }
 

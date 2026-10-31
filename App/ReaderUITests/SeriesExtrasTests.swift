@@ -29,11 +29,11 @@ final class SeriesExtrasTests: ReaderUITestCase {
         // Share moved into the ⋯ menu with Open in WebView, Migrate and Edit Categories.
         app.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Open in WebView"].exists)
+        XCTAssertTrue(app.buttons["Open in browser"].exists)
         XCTAssertTrue(app.buttons["Migrate"].exists)
-        XCTAssertTrue(app.buttons["Edit Categories"].exists)
+        XCTAssertTrue(app.buttons["Edit categories"].exists)
         snap("63-series-more-menu")
-        app.buttons["Edit Categories"].tap()
+        app.buttons["Edit categories"].tap()
         XCTAssertTrue(app.navigationBars["Categories"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
 
@@ -42,7 +42,7 @@ final class SeriesExtrasTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
         app.buttons["Fixture Volume 1, Unread"].swipeLeft()
         XCTAssertTrue(app.buttons["Download"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Mark read"].exists)
+        XCTAssertTrue(app.buttons["Mark as read"].exists)
         snap("61-series-in-library")
     }
 

@@ -184,7 +184,6 @@ private enum ChapterPalette {
     static let label2 = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6)
     static let label3 = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.3)
     static let ok = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
-    static let warn = Color(red: 255 / 255, green: 159 / 255, blue: 10 / 255)
     /// Theme.accent in dark mode. The card sits on black, so it does not follow a light appearance.
     static let ring = Color(red: 1, green: 0.478, blue: 0.271)
 }
@@ -220,7 +219,7 @@ struct ChapterTransitionCards: View {
     var hint: String?
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             if edge == .next {
                 finishedCard
                 if let next = model.next {
@@ -236,7 +235,7 @@ struct ChapterTransitionCards: View {
                     .font(.system(size: 13))
                     .foregroundStyle(ChapterPalette.label3)
                     .multilineTextAlignment(.center)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -247,23 +246,22 @@ struct ChapterTransitionCards: View {
         VStack(alignment: .leading, spacing: 0) {
             kicker("Finished")
             Text(model.finishedTitle)
-                .font(.system(size: 20, weight: .bold))
-                .tracking(-0.2)
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.top, 4)
             if model.tracked {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
                     Text("Marked as read · synced to tracking")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(ChapterPalette.ok)
                 .padding(.top, 6)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .modifier(ChapterCardSurface())
     }
@@ -272,40 +270,36 @@ struct ChapterTransitionCards: View {
         VStack(alignment: .leading, spacing: 4) {
             kicker("Next")
             Text("No next chapter")
-                .font(.system(size: 20, weight: .bold))
-                .tracking(-0.2)
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.white)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .modifier(ChapterCardSurface())
     }
 
     private func neighborCard(kicker label: String, info: ChapterNeighborInfo, titleSize: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            ChapterThumb(title: info.title, url: info.coverURL)
+            ChapterThumb(url: info.coverURL)
             VStack(alignment: .leading, spacing: 0) {
                 kicker(label)
                 Text(info.title)
-                    .font(.system(size: titleSize, weight: .bold))
-                    .tracking(-0.2)
+                    .font(.system(size: titleSize, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.top, 4)
                 meta(info)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .modifier(ChapterCardSurface())
     }
 
     private func kicker(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .tracking(0.4)
-            .textCase(.uppercase)
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(ChapterPalette.label2)
     }
 
@@ -318,9 +312,9 @@ struct ChapterTransitionCards: View {
                     .font(.system(size: 13))
                     .foregroundStyle(ChapterPalette.label2)
             }
-            downloadTag(info.downloaded)
+            downloadNote(info.downloaded)
         }
-        .padding(.top, 6)
+        .padding(.top, 8)
     }
 
     private func metaLine(_ info: ChapterNeighborInfo) -> String {
@@ -332,38 +326,23 @@ struct ChapterTransitionCards: View {
         return parts.joined(separator: " · ")
     }
 
-    fileprivate func downloadTag(_ downloaded: Bool) -> some View {
+    /// Quiet meta, like the page count: whether the chapter is on this device or will stream.
+    private func downloadNote(_ downloaded: Bool) -> some View {
         Text(downloaded ? "Downloaded" : "Not downloaded · streams")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(ChapterPalette.warn)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(ChapterPalette.warn.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .font(.system(size: 12))
+            .foregroundStyle(ChapterPalette.label2)
     }
 }
 
 private struct ChapterThumb: View {
-    var title: String
     var url: URL?
 
     var body: some View {
         FileImage(url: url, maxPixel: 200, contentMode: .fill)
             .frame(width: 44, height: 62)
-            .background(gradient)
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .background(Theme.readerTile)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
             .accessibilityHidden(true)
-    }
-
-    private var gradient: LinearGradient {
-        let hue = Double(title.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 360) / 360
-        return LinearGradient(
-            colors: [
-                Color(hue: hue, saturation: 0.45, brightness: 0.58),
-                Color(hue: (hue + 30 / 360).truncatingRemainder(dividingBy: 1), saturation: 0.40, brightness: 0.28),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
 }
 
@@ -379,7 +358,7 @@ struct ChapterTransitionPage: View {
                 model: model,
                 hint: "Swipe to continue"
             )
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
@@ -413,7 +392,7 @@ struct VerticalChapterEnd: View {
                 VStack(spacing: 12) {
                     ring
                     Text("End of \(model.finishedTitle)")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                     VStack(spacing: 0) {
@@ -427,7 +406,7 @@ struct VerticalChapterEnd: View {
             }
         }
         .padding(.top, 28)
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 20)
         // Clears the page pill and home indicator at rest, so the pull label is not under them.
         .padding(.bottom, 96)
         .frame(maxWidth: .infinity, minHeight: 360, alignment: .top)
@@ -446,8 +425,8 @@ struct VerticalChapterEnd: View {
                     SpringKeyframe(reduceMotion ? 1.0 : 1.1, duration: 0.1, spring: .init(duration: 0.25, bounce: 0.3))
                     SpringKeyframe(1.0, spring: .init(duration: 0.25, bounce: 0.3))
                 }
-            Text("↓")
-                .font(.system(size: 22, weight: .regular))
+            Image(systemName: "arrow.down")
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.white)
                 .scaleEffect(reduceMotion || !held ? 1 : 1.3)
                 .animation(nil, value: held)
@@ -475,7 +454,7 @@ struct VerticalChapterEnd: View {
             Text("Pull for \(name)").opacity(armed ? 0 : 1)
             Text("Release for \(name)").opacity(armed ? 1 : 0)
         }
-        .font(.system(size: 13, weight: .bold))
+        .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.white)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : nil, value: armed)
         .accessibilityLabel(armed ? "Release for \(name)" : "Pull for \(name)")

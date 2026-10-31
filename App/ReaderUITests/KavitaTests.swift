@@ -9,7 +9,7 @@ final class KavitaTests: ReaderUITestCase {
 
         // Add the server from the pasted OPDS address (the API key is part of it).
         tab("Browse").tap()
-        app.buttons["Add Server"].tap()
+        app.buttons["Add server"].tap()
         app.segmentedControls.buttons["Kavita"].tap()
         let address = app.textFields["OPDS URL"]
         address.tap()
@@ -52,7 +52,7 @@ final class KavitaTests: ReaderUITestCase {
         app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-UITestPro", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         tab("Browse").tap()
-        app.buttons["Add Server"].tap()
+        app.buttons["Add server"].tap()
         app.segmentedControls.buttons["Kavita"].tap()
         app.textFields["OPDS URL"].tap()
         app.textFields["OPDS URL"].typeText("https://kavita.test/api/opds/fixturekey")

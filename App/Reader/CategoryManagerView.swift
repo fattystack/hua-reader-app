@@ -36,7 +36,7 @@ struct CategoryManagerPage: View {
                 } description: {
                     Text("Group comics you import, then filter the library by category.")
                 } actions: {
-                    Button("New Category") { draft = .create }
+                    Button("New category") { draft = .create }
                 }
             } else {
                 List {
@@ -53,7 +53,7 @@ struct CategoryManagerPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("New Category", systemImage: "plus") { draft = .create }
+                Button("New category", systemImage: "plus") { draft = .create }
                     .accessibilityLabel("New category")
             }
         }
@@ -132,8 +132,8 @@ private enum CategoryDraft: Identifiable {
 
     var title: String {
         switch self {
-        case .create: "New Category"
-        case .rename: "Rename Category"
+        case .create: "New category"
+        case .rename: "Rename category"
         }
     }
 }

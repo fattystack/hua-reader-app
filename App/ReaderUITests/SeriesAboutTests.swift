@@ -1,6 +1,6 @@
 import XCTest
 
-/// The About section on a series page, its About and All Titles pages, and Settings > Title Languages.
+/// The About section on a series page, its About and All titles pages, and Settings > Title languages.
 @MainActor
 final class SeriesAboutTests: ReaderUITestCase {
     private var strip: XCUIElement { app.buttons["Also known as"] }
@@ -20,8 +20,8 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         openExtensions()
-        app.buttons["Add Repository"].tap()
-        app.alerts.firstMatch.buttons["I Understand"].tap()
+        app.buttons["Add repository"].tap()
+        app.alerts.firstMatch.buttons["I understand"].tap()
         let field = app.textFields["repoLinkField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("https://external.test/repo/repo.json\n")
@@ -62,20 +62,20 @@ final class SeriesAboutTests: ReaderUITestCase {
         snap("02-about-page")
 
         app.swipeUp()
-        app.buttons["Show All 6 Titles"].tap()
+        app.buttons["Show all 6 titles"].tap()
         let all = app.buttons["All 6"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         all.tap()
         XCTAssertTrue(app.staticTexts["Korean"].waitForExistence(timeout: 5))
         snap("03-all-titles")
-        app.buttons["My Languages"].tap()
+        app.buttons["My languages"].tap()
         XCTAssertFalse(app.staticTexts["Korean"].waitForExistence(timeout: 1))
         snap("04-all-titles-mine")
 
         // Korean on in Settings, then the strip on the series page shows 템빨.
         tab("More").tap()
         app.buttons["Advanced"].tap()
-        let row = app.staticTexts["Title Languages"]
+        let row = app.staticTexts["Title languages"]
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         row.tap()
         let korean = app.buttons["Korean"]
@@ -135,7 +135,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         series.tap()
         XCTAssertTrue(app.staticTexts["1 chapter"].waitForExistence(timeout: 10))
         XCTAssertFalse(strip.exists)
-        XCTAssertFalse(app.staticTexts["ALSO KNOWN AS"].exists)
+        XCTAssertFalse(app.staticTexts["Also known as"].exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres:'")).firstMatch.exists)
         snap("08-empty-metadata-series")
     }
@@ -181,7 +181,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "When civil engineering student")).firstMatch.exists)
         snap("12-estate-about-details")
         app.swipeUp()
-        XCTAssertTrue(app.buttons["Show All 30 Titles"].exists)
+        XCTAssertTrue(app.buttons["Show all 30 titles"].exists)
         XCTAssertFalse(app.staticTexts["- The Greatest Estate Designer"].exists)
         snap("13-estate-about-titles")
     }
@@ -190,13 +190,13 @@ final class SeriesAboutTests: ReaderUITestCase {
     func testStripHidesWhenNoTitleIsInTheReadersLanguages() {
         openExternalSeries("The Greatest Estate Developer", titleLanguages: "hi")
         XCTAssertFalse(strip.exists)
-        XCTAssertFalse(app.staticTexts["ALSO KNOWN AS"].exists)
+        XCTAssertFalse(app.staticTexts["Also known as"].exists)
         snap("14-estate-no-strip")
         app.descendants(matching: .any)["Genres: Manhwa, Action, Adventure, Comedy, Fantasy"].tap()
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
         snap("15-estate-about-no-strip")
         app.swipeUp()
-        XCTAssertTrue(app.buttons["Show All 30 Titles"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Show all 30 titles"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func assertDetails(_ details: [String]) {

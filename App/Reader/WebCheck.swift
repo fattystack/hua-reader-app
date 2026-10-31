@@ -250,8 +250,8 @@ struct WebCheckNeeded: View {
         } description: {
             Text("Open the site in the browser and finish the check.")
         } actions: {
-            Button("Open in Browser", action: open).accentButton()
-            if let retry { Button("Try Again", action: retry) }
+            Button("Open in browser", action: open).accentButton()
+            if let retry { Button("Try again", action: retry) }
         }
     }
 }

@@ -46,7 +46,7 @@ struct OnboardingView: View {
                             .foregroundStyle(.tint)
                             .accessibilityHidden(true)
                         Text(step.title)
-                            .font(.title.bold())
+                            .font(.title.weight(.semibold))
                             .multilineTextAlignment(.center)
                         Text(step.text)
                             .font(.body)
@@ -63,7 +63,7 @@ struct OnboardingView: View {
             Button {
                 if isLast { onFinish(true) } else { withAnimation { page += 1 } }
             } label: {
-                Text(isLast ? "Import Files" : "Next")
+                Text(isLast ? "Import files" : "Next")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)

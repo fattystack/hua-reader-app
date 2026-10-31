@@ -71,7 +71,7 @@ struct SavedSeriesRow: View {
         HStack(spacing: 12) {
             thumbnail
                 .frame(width: 48, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(series.title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -91,7 +91,7 @@ struct SavedSeriesRow: View {
         return layout(
             Group {
                 if package != nil {
-                    ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "")
+                    ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", radius: Theme.thumbRadius)
                 } else {
                     Rectangle().fill(.quaternary).aspectRatio(2.0 / 3.0, contentMode: .fit)
                 }

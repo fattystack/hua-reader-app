@@ -2,7 +2,7 @@ import ReaderCore
 import SwiftUI
 import UIKit
 
-/// The zone map shown the first time the reader opens. A tap anywhere dismisses it.
+/// The zone map shown the first time the reader opens: three dark zones with hairlines between them. A tap anywhere dismisses it.
 struct ReaderTapZoneHint: View {
     let mode: ReadingMode
     let onDismiss: () -> Void
@@ -16,12 +16,12 @@ struct ReaderTapZoneHint: View {
                 ForEach(Array(ReaderTapZones.zones(for: mode, layout: layout).enumerated()), id: \.offset) { _, zone in
                     let width = geo.size.width * (zone.maxX - zone.minX)
                     let height = geo.size.height * (zone.maxY - zone.minY)
-                    zoneColor(zone.action)
+                    Color.black.opacity(0.7)
+                        .overlay { Rectangle().strokeBorder(.white.opacity(0.15), lineWidth: 1) }
                         .overlay {
                             Text(zone.label)
                                 .font(.headline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                                .foregroundStyle(zone.action == .next ? Self.nextColor : .white)
                                 .minimumScaleFactor(0.7)
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
@@ -56,13 +56,8 @@ struct ReaderTapZoneHint: View {
         .accessibilityAddTraits([.isButton, .isModal])
     }
 
-    private func zoneColor(_ action: ReaderTapAction) -> Color {
-        switch action {
-        case .previous: Color(red: 0.10, green: 0.46, blue: 0.82).opacity(0.72)
-        case .menu: Color(white: 0.12).opacity(0.72)
-        case .next: Color(red: 0.18, green: 0.62, blue: 0.28).opacity(0.72)
-        }
-    }
+    /// The one accent on the hint: the zone reading moves through. Fixed, because the hint sits on the page, not on the app chrome.
+    private static let nextColor = Color(red: 1, green: 0.478, blue: 0.271)
 }
 
 /// Installs the shared tap zones on the vertical reader's scroll view.

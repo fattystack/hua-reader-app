@@ -50,7 +50,7 @@ struct LibraryContinueCard: View {
             HStack(spacing: 14) {
                 LibraryCoverView(cover: target.cover, maxPixel: 240)
                     .frame(width: 48, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(target.title)
                         .font(.system(size: 17, weight: .semibold))

@@ -45,7 +45,7 @@ final class HistoryTests: ReaderUITestCase {
 
         app.buttons["History actions"].tap()
         app.buttons["Clear history"].tap()
-        app.buttons["Clear History"].tap()
+        app.sheets.firstMatch.buttons["Clear history"].tap()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
 
         // Clearing history must not reset Library progress.

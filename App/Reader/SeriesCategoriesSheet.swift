@@ -43,7 +43,7 @@ struct SeriesCategoriesSheet: View {
                     }
                 }
                 Section {
-                    Button("Manage Categories", systemImage: "folder") { managing = true }
+                    Button("Manage categories", systemImage: "folder") { managing = true }
                 }
             }
             .navigationTitle("Categories")

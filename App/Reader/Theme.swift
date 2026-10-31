@@ -59,15 +59,12 @@ enum Theme {
     /// Sub-titles in the reader bars.
     static let readerSubtitle = fixed(0xAEAEB2)
 
-    static let largeTitle = Font.largeTitle.bold()
-    static let largeTitleTracking: CGFloat = -0.6
-    static let sectionHeader = Font.title3.bold()
-    static let sectionHeaderTracking: CGFloat = -0.3
+    /// In-content section titles. Hierarchy comes from size and colour, so the weight stops at semibold and there is no tracking.
+    static let sectionHeader = Font.title3.weight(.semibold)
     static let row = Font.callout
     static let caption = Font.footnote
-    /// Uppercase label above an inset group, as on More.
-    static let groupHeader = Font.footnote.weight(.semibold)
-    static let groupHeaderTracking: CGFloat = 0.3
+    /// Sentence-case label above an inset group, as on More.
+    static let groupHeader = Font.footnote.weight(.medium)
 
     /// Side margin of every screen.
     static let margin: CGFloat = 20
@@ -80,8 +77,10 @@ enum Theme {
     /// In-content search fields.
     static let fieldRadius: CGFloat = 12
     static let coverRadius: CGFloat = 10
-    /// Monochrome icon tile at the start of a settings row.
-    static let tileSize: CGFloat = 30
+    /// Small covers in rows, 44 to 48 wide: the Continue card, Updates, History, chapter cards and search hits.
+    static let thumbRadius: CGFloat = 6
+    /// Monochrome icon tile at the start of a settings row. The same 32 as a Browse source tile, so hairlines line up.
+    static let tileSize: CGFloat = 32
     static let tileRadius: CGFloat = 8
     /// Rows in a grouped source card: one line of name over one line of detail.
     static let sourceRowHeight: CGFloat = 60
@@ -139,7 +138,7 @@ struct SourceInitialTile: View {
 
     var body: some View {
         Text(letter)
-            .font(.system(size: size * 14 / 32, weight: .bold))
+            .font(.system(size: size * 14 / 32, weight: .semibold))
             .foregroundStyle(Theme.label)
             .frame(width: size, height: size)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
@@ -147,7 +146,7 @@ struct SourceInitialTile: View {
     }
 }
 
-/// A v4 group label above an inset group: small, semibold and uppercase on screen, sentence case for VoiceOver and UI tests.
+/// A v4 group label above an inset group: small, sentence case, in the secondary colour.
 struct GroupHeader: View {
     let title: String
 
@@ -156,14 +155,11 @@ struct GroupHeader: View {
     var body: some View {
         Text(title)
             .font(Theme.groupHeader)
-            .tracking(Theme.groupHeaderTracking)
-            .textCase(.uppercase)
             .foregroundStyle(Theme.secondary)
-            .accessibilityLabel(title)
     }
 }
 
-/// A v3 list section header: small and uppercase on screen, sentence case for VoiceOver and UI tests.
+/// A list section header in sentence case. `textCase(nil)` lifts the uppercase the list style would apply.
 struct ListHeader: View {
     let title: String
 
@@ -172,7 +168,6 @@ struct ListHeader: View {
     var body: some View {
         Text(title)
             .font(.footnote)
-            .textCase(.uppercase)
-            .accessibilityLabel(title)
+            .textCase(nil)
     }
 }

@@ -202,7 +202,6 @@ struct BrowseView: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(Theme.sectionHeader)
-            .tracking(Theme.sectionHeaderTracking)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.margin)
             .padding(.top, Theme.sectionGap)
@@ -219,10 +218,10 @@ struct BrowseView: View {
         } label: {
             HStack(spacing: BrowseRow.gap) {
                 Image(systemName: "puzzlepiece.extension")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.label)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .frame(width: BrowseRow.tile, height: BrowseRow.tile)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Extensions")
@@ -331,7 +330,7 @@ struct BrowseView: View {
                 showPaywall = true
             }
         } label: {
-            SourceLine(name: "Add Server", detail: "Komga, Kavita, or an OPDS catalog", showsChevron: false) {
+            SourceLine(name: "Add server", detail: "Komga, Kavita, or an OPDS catalog", showsChevron: false) {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.label)
@@ -341,7 +340,7 @@ struct BrowseView: View {
             .browseRow(hairline: hairline)
         }
         .buttonStyle(.browseRow)
-        .accessibilityLabel("Add Server")
+        .accessibilityLabel("Add server")
     }
 
     private var listRows: [SourceListRow] {
@@ -423,7 +422,7 @@ struct BrowseView: View {
                     path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL))
                 } label: {
                     HStack(spacing: BrowseRow.gap) {
-                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url)
+                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url, radius: Theme.thumbRadius)
                             .libraryBadge(entry != nil).frame(width: 44)
                         Text(series.title).font(Theme.row).lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)

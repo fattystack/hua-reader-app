@@ -175,7 +175,7 @@ struct SeriesDetailView: View {
             if isLoading {
                 ProgressView()
             } else if isEmpty {
-                ContentUnavailableView("Nothing Here", systemImage: "books.vertical")
+                ContentUnavailableView("Nothing here", systemImage: "books.vertical")
             }
         }
         .toolbar {
@@ -204,8 +204,7 @@ struct SeriesDetailView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: titleSize, weight: .bold))
-                    .tracking(-0.5)
+                    .font(.system(size: titleSize, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if let author, !author.isEmpty {
                     Text(author).font(.subheadline).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
@@ -260,7 +259,7 @@ struct SeriesDetailView: View {
                 if resume.busy {
                     ProgressView().tint(Theme.onAccent)
                 } else {
-                    Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                    Image(systemName: "play.fill").font(.system(size: 14, weight: .semibold))
                 }
                 Text(resume.title).lineLimit(1).minimumScaleFactor(0.75)
             }
@@ -303,14 +302,13 @@ struct SeriesDetailView: View {
         HStack(spacing: 0) {
             Text(heading)
                 .font(Theme.sectionHeader)
-                .tracking(Theme.sectionHeaderTracking)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if hasSortFilter {
                 Button { showingSortFilter = true } label: {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Theme.label)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -337,13 +335,13 @@ struct SeriesDetailView: View {
                 }
             }
             if let openInWebView = more.openInWebView {
-                Button("Open in WebView", systemImage: "globe", action: openInWebView)
+                Button("Open in browser", systemImage: "globe", action: openInWebView)
             }
             if more.migrateName != nil {
                 Button("Migrate", systemImage: "arrow.triangle.swap") { migrating = true }
             }
             if let categories = more.categories {
-                Button("Edit Categories", systemImage: "folder") { editingCategories = categories }
+                Button("Edit categories", systemImage: "folder") { editingCategories = categories }
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -402,7 +400,7 @@ private struct SeriesChapterRow: View {
     var body: some View {
         Button(action: item.open) {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         if item.isNew {
                             Circle().fill(Theme.accent).frame(width: 8, height: 8)
@@ -439,7 +437,7 @@ private struct SeriesChapterRow: View {
                 Button("Download", systemImage: "arrow.down.to.line", action: download).tint(Theme.secondary)
             }
             if let markRead = item.markRead {
-                Button("Mark read", systemImage: "checkmark", action: markRead).tint(.blue)
+                Button("Mark as read", systemImage: "checkmark", action: markRead).tint(Theme.accent)
             }
         }
         .modifier(ChapterContextMenu(item: item, enabled: hasMenu))
@@ -457,12 +455,12 @@ private struct ChapterContextMenu: ViewModifier {
                 case .ready(let download):
                     Button("Download", systemImage: "arrow.down.to.line", action: download)
                 case .done(let open?):
-                    Button("Open Downloaded Copy", systemImage: "checkmark.circle", action: open)
+                    Button("Open downloaded copy", systemImage: "checkmark.circle", action: open)
                 default:
                     EmptyView()
                 }
                 if let markRead = item.markRead {
-                    Button("Mark read", systemImage: "checkmark", action: markRead)
+                    Button("Mark as read", systemImage: "checkmark", action: markRead)
                 }
                 if let markPreviousRead = item.markPreviousRead {
                     Button("Mark previous as read", systemImage: "text.badge.checkmark", action: markPreviousRead)
