@@ -522,7 +522,10 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
             self.box = box
             generation += 1
             loading.removeAll()
+            // That also cancelled any zoom decode; ask again at the new size below.
+            sharp = false
         }
+        defer { if isZoomed { loadSharp() } }
         for (index, url) in urls.enumerated() where decoded[index] != box && !loading.contains(index) {
             if let cached = PageImageCache.shared.image(for: url, box: box, crop: fit.crop) {
                 decoded[index] = box
