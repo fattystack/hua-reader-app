@@ -473,10 +473,11 @@ struct ExternalSeriesView: View {
                     if let files { return try Data(contentsOf: files[index]) }
                     return try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
                 },
-                save: { _ in }, errorTitle: "Couldn't load from this source",
+                save: { _ in },
+                visit: { [chapter = item.chapter, count = item.count] page in recordRead(chapter, page: page, pageCount: count) },
+                errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)",
-                visit: { [chapter = item.chapter, count = item.count] page in recordRead(chapter, page: page, pageCount: count) },
                 chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: false,
                 onOpenChapter: { id, motion in try await openNeighbor(id, motion: motion) },
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
