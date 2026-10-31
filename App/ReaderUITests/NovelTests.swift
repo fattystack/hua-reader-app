@@ -5,8 +5,8 @@ import XCTest
 final class NovelTests: ReaderUITestCase {
     /// The centre tap toggles the bars, so only tap when they are hidden.
     private func showChrome() {
-        if !app.buttons["Chapters"].exists { revealReaderChrome() }
-        XCTAssertTrue(app.buttons["Chapters"].waitForExistence(timeout: 5))
+        if !app.buttons["Reader settings"].exists { revealReaderChrome() }
+        XCTAssertTrue(app.buttons["Reader settings"].waitForExistence(timeout: 5))
     }
 
     private func launchWithNovel() {
@@ -47,15 +47,12 @@ final class NovelTests: ReaderUITestCase {
         snap("72-novel-chrome")
 
         settings.tap()
-        XCTAssertTrue(app.staticTexts["Text & theme"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reading"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Turn pages"].isSelected)
         app.buttons["Night theme"].tap()
         app.buttons["Larger text"].tap()
         snap("73-novel-text-sheet")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["Text & theme"].waitForNonExistence(timeout: 5))
-
-        showChrome()
-        app.buttons["Chapters"].tap()
+        app.buttons["All chapters"].tap()
         let second = app.buttons["Chapter 2: The Long Road"]
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         snap("74-novel-chapters")

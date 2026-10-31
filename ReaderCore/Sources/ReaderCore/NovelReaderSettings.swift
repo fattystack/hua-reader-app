@@ -133,7 +133,7 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
 
     /// The stylesheet the reader injects into every chapter. Colours and type win over the book's own styles;
     /// relative sizes inside the book (headings, small print) still scale from the body size.
-    /// Paged layout turns the body into columns one viewport wide; `--novel-vw` and `--novel-vh` are set by the page script.
+    /// Paged layout turns the document into columns one viewport wide; `--novel-vw` and `--novel-vh` are set by the page script.
     public func css() -> String {
         let margin = spacing.margin
         var rules = """
@@ -150,10 +150,12 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
 
         """
         if paged {
+            // The whole document is the multi-column box, one column per screen, so it scrolls sideways a page at a
+            // time. Columns on the body instead are clipped by the body itself in WebKit, and nothing turns.
+            // The root's top and bottom padding repeat on every page; the body's side padding repeats in every column.
             rules += """
-            html, body { height: var(--novel-vh) !important; overflow-y: hidden !important; }
-            html { overflow-x: auto !important; }
-            body { width: calc(var(--novel-vw) - \(2 * margin)px) !important; padding: 24px 0 24px \(margin)px !important; column-width: calc(var(--novel-vw) - \(2 * margin)px) !important; column-gap: \(2 * margin)px !important; column-fill: auto !important; }
+            html { height: var(--novel-vh) !important; margin: 0 !important; padding: 24px 0 !important; box-sizing: border-box !important; overflow-x: auto !important; overflow-y: hidden !important; column-width: var(--novel-vw) !important; column-gap: 0 !important; column-fill: auto !important; }
+            body { height: auto !important; overflow: visible !important; padding: 0 \(margin)px !important; }
             img, svg, video { max-height: calc(var(--novel-vh) - 48px) !important; object-fit: contain; }
 
             """
