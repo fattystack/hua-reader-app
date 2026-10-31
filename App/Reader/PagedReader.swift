@@ -17,7 +17,8 @@ struct PagedReader: UIViewRepresentable {
     let urls: [URL]
     let rtl: Bool
     let perSlot: Int
-    let maxPixel: CGFloat
+    /// One page's drawing space in pixels; pages decode to it.
+    let box: DecodeBox
     let background: UIColor
     /// Multiply opacity of the amber wash. Zero hides it. The wash is fitted to each page image, not the letterbox.
     var nightLightOpacity: Double = 0
@@ -60,7 +61,7 @@ struct PagedReader: UIViewRepresentable {
 
     func updateUIView(_ view: PagingScrollView, context: Context) {
         context.coordinator.parent = self
-        view.maxPixel = maxPixel
+        view.box = box
         view.backgroundColor = background
         view.tapLayout = ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides
         let fit = Fit(scale: scale, padding: CGFloat(sidePadding) / 100, crop: crop)
@@ -102,7 +103,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onCenterTap: (@MainActor () -> Void)?
     var onEdge: (@MainActor (ChapterEdge?) -> Void)?
     var onCommit: (@MainActor (ChapterEdge) -> Void)?
-    var maxPixel: CGFloat = 4096
+    var box = DecodeBox.square(4096)
     var tapLayout = ReaderTapLayout.sides
     private(set) var currentSlot = 0
     private(set) var currentContent = 0
@@ -406,7 +407,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private func refreshImages() {
         for (index, view) in slotViews.enumerated() {
             if index >= currentSlot - 1, index <= currentSlot + 3 {
-                view.loadIfNeeded(maxPixel: maxPixel)
+                view.loadIfNeeded(box: box)
             } else {
                 view.unload()
             }
@@ -425,7 +426,9 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     private let imageViews: [UIImageView]
     private var loading: Set<Int> = []
     private var generation = 0
-    private var maxPixel: CGFloat = 0
+    private var box = DecodeBox.square(0)
+    /// The box each page's screen-sized image was decoded for; nil until it is in.
+    private var decoded: [DecodeBox?]
     /// Showing (or decoding) the zoom-sized images.
     private var sharp = false
     /// Fit width made the page taller than the slot, so it scrolls at 1x.
@@ -438,6 +441,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         self.rtl = rtl
         self.fit = fit
         imageViews = urls.map { _ in FitImageView(frame: .zero) }
+        decoded = urls.map { _ in nil }
         super.init(frame: .zero)
         minimumZoomScale = 1
         maximumZoomScale = 2.5
@@ -509,10 +513,23 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     func loadIfNeeded(maxPixel: CGFloat) {
-        self.maxPixel = maxPixel
-        for (index, url) in urls.enumerated() where imageViews[index].image == nil && !loading.contains(index) {
-            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel, crop: fit.crop) {
-                imageViews[index].image = cached
+        loadIfNeeded(box: .square(Double(maxPixel)))
+    }
+
+    func loadIfNeeded(box: DecodeBox) {
+        if box != self.box {
+            // The slot changed size (rotation, spreads). The old decode stays up until the new one lands.
+            self.box = box
+            generation += 1
+            loading.removeAll()
+            // That also cancelled any zoom decode; ask again at the new size below.
+            sharp = false
+        }
+        defer { if isZoomed { loadSharp() } }
+        for (index, url) in urls.enumerated() where decoded[index] != box && !loading.contains(index) {
+            if let cached = PageImageCache.shared.image(for: url, box: box, crop: fit.crop) {
+                decoded[index] = box
+                if !sharp { imageViews[index].image = cached }
                 setNeedsLayout()
                 continue
             }
@@ -521,14 +538,15 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
             let crop = fit.crop
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, maxPixel: maxPixel, crop: crop)
+                    PageDecoder.load(url: url, box: box, crop: crop)
                 }.value
                 guard token == generation else { return }
                 loading.remove(index)
                 guard let image = loaded?.image else { return }
-                PageImageCache.shared.store(image, for: url, maxPixel: maxPixel, crop: crop)
-                // A zoom decode that landed first is sharper; keep it.
-                if imageViews[index].image == nil {
+                PageImageCache.shared.store(image, for: url, box: box, crop: crop)
+                decoded[index] = box
+                // Zoomed in, the zoom decode is sharper; keep it. dropSharp picks this one up from the cache.
+                if !sharp || imageViews[index].image == nil {
                     imageViews[index].image = image
                     setNeedsLayout()
                 }
@@ -536,17 +554,18 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
-    /// Zoomed past 1x: decode again at full resolution (up to 8192 px, as the other readers cap it), so text stays crisp.
+    /// Zoomed past 1x: decode again at the full zoom size (never above the page's own pixels), so text stays crisp.
     private func loadSharp() {
-        let pixel = min(8192, maxPixel * maximumZoomScale)
-        guard !sharp, pixel > maxPixel else { return }
+        let zoomBox = box.scaled(Double(maximumZoomScale))
+        // Original mode already shows the page's own pixels; a zoom decode would be the same image.
+        guard !sharp, zoomBox != box else { return }
         sharp = true
         let token = generation
         let crop = fit.crop
         for (index, url) in urls.enumerated() {
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, maxPixel: pixel, crop: crop)
+                    PageDecoder.load(url: url, box: zoomBox, crop: crop)
                 }.value
                 guard token == generation, sharp, let image = loaded?.image else { return }
                 imageViews[index].image = image
@@ -559,7 +578,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         guard sharp else { return }
         sharp = false
         for (index, url) in urls.enumerated() {
-            if let cached = PageImageCache.shared.image(for: url, maxPixel: maxPixel, crop: fit.crop) {
+            if let cached = PageImageCache.shared.image(for: url, box: box, crop: fit.crop) {
                 imageViews[index].image = cached
             }
         }
@@ -569,6 +588,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         generation += 1
         sharp = false
         loading.removeAll()
+        decoded = urls.map { _ in nil }
         imageViews.forEach { $0.image = nil }
         resetZoom()
     }
@@ -604,6 +624,8 @@ fileprivate final class FitImageView: UIImageView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentMode = .scaleAspectFit
+        // Mipmapped when shrunk (spread zoom-out, rotation), so fine lines and screentone don't shimmer.
+        layer.minificationFilter = .trilinear
         isUserInteractionEnabled = false
         nightLight.isUserInteractionEnabled = false
         nightLight.isAccessibilityElement = false

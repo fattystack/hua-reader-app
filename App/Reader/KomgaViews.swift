@@ -796,7 +796,11 @@ struct RemoteReaderView: View {
         } else {
             PagedReader(
                 urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: display.spreads, size: size),
-                maxPixel: min(8192, max(size.width, size.height) * displayScale * 4),
+                box: DecodeBox.paged(
+                    width: Double(size.width), height: Double(size.height), displayScale: Double(displayScale),
+                    perSlot: readerPerSlot(spreads: display.spreads, size: size),
+                    scale: display.readerScale, crop: display.cropBorders
+                ),
                 background: background.uiColor,
                 nightLightOpacity: NightLight.opacity(enabled: display.nightLight, warmth: display.warmth),
                 nightLightMultiplies: NightLight.usesMultiply(reduceTransparency: reduceTransparency),
