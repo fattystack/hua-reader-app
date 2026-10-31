@@ -16,9 +16,14 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(app.sliders["Page"].exists)
         XCTAssertFalse(app.buttons["Previous page"].exists)
         XCTAssertFalse(app.buttons["Next page"].exists)
-        app.sliders["Page"].adjust(toNormalizedSliderPosition: 1)
+        // Sample Manga reads right to left, so the slider follows: the thumb starts at the right end and the last page is
+        // at the left. Dragging by coordinates keeps the test independent of how XCTest locates a mirrored thumb.
+        let slider = app.sliders["Page"]
+        let leftEnd = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5))
+        let rightEnd = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5))
+        rightEnd.press(forDuration: 0.1, thenDragTo: leftEnd)
         XCTAssertTrue(page(8, of: 8).waitForExistence(timeout: 5))
-        app.sliders["Page"].adjust(toNormalizedSliderPosition: 0)
+        leftEnd.press(forDuration: 0.1, thenDragTo: rightEnd)
         XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reader settings"].exists)
         XCTAssertTrue(app.buttons["Bookmark page"].exists)
@@ -113,6 +118,10 @@ final class ReaderChromeTests: ReaderUITestCase {
         let card = comicCard("Fixture Series (Scanlated)")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
+        // Two chapters on this device make the card a series, so it opens the chapter list; a chapter opens the page with Read.
+        let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Vol. 1 (Scan)'")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+        chapter.tap()
         tapRead()
         let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Page '")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))

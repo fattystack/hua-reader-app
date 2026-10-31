@@ -90,8 +90,12 @@ private struct Chip: View {
 }
 
 /// Summary, one grey line of genres and the "Also known as" strip; shows nothing for a series without metadata.
+/// The links are buttons that call `openAbout`, not NavigationLinks: the section sits in one List row on the series page, and a
+/// row with a link in it takes every tap, so "More" on the summary pushed About instead of expanding, and the row grew a chevron.
 struct SeriesAboutSection: View {
     let info: SeriesAboutInfo
+    /// Pushes the About page. The caller owns the destination, outside the lazy row.
+    let openAbout: () -> Void
     @AppStorage(TitleLanguages.languagesKey) private var languages = ""
     @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
 
@@ -116,7 +120,7 @@ struct SeriesAboutSection: View {
     /// "Show all N titles" when there are titles to list, else "Details" (author, status, rank and the like).
     private var aboutLink: some View {
         let count = info.alternativeTitles.count
-        return NavigationLink { SeriesAboutView(info: info) } label: {
+        return Button(action: openAbout) {
             HStack(spacing: 8) {
                 Text(count > 0 ? "Show all \(count) titles" : "Details").font(.subheadline)
                 Spacer(minLength: 0)
@@ -131,7 +135,7 @@ struct SeriesAboutSection: View {
     /// "Fantasy · Action · Drama · Seinen" on one grey line, cut with an ellipsis; opens the About page, which has them all.
     private var genreLine: some View {
         let genres = info.genres
-        return NavigationLink { SeriesAboutView(info: info) } label: {
+        return Button(action: openAbout) {
             Text(genres.joined(separator: " · "))
                 .font(Theme.caption)
                 .foregroundStyle(Theme.secondary)
@@ -149,9 +153,7 @@ struct SeriesAboutSection: View {
     private func alsoKnownAs(_ shown: [String]) -> some View {
         let first = Array(shown.prefix(2))
         let more = shown.count - first.count
-        return NavigationLink {
-            SeriesAboutView(info: info)
-        } label: {
+        return Button(action: openAbout) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Also known as").font(.caption).foregroundStyle(.secondary)
@@ -217,6 +219,8 @@ private struct SummaryText: View {
                 .onPreferenceChange(HeightsKey.self) { heights = $0 }
             if canToggle {
                 Button(expanded ? "Less" : "More", action: toggle)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())

@@ -1,5 +1,6 @@
-# Claude (Opus 5.5, on the owner's Claude subscription) reviews every PR and merges it once it approves: does it do what it says, does it fit
-# the project, and is it safe. Reviews post as the clover-reviewer app when its secrets exist, else github-actions.
+# Claude (Opus 5.5, on the owner's Claude subscription) reviews every PR and merges it once it approves and CI is green on the same
+# commit: does it do what it says, does it fit the project, and is it safe. Reviews post as the clover-reviewer app when its secrets
+# exist, else github-actions.
 #
 # Hardening:
 # - `pull_request`, never `pull_request_target`: PR code never runs with write access or secrets from a fork.
@@ -9,24 +10,35 @@
 #   no arbitrary shell, so text in a PR can't make it run commands or push code.
 # - PR title/body are never interpolated into the prompt or a shell step; Claude reads them as data.
 # - Third-party actions are pinned to commit SHAs; the checkout doesn't keep the token on disk.
+# - The merge jobs check out nothing and only call gh, so no PR code ever runs with the merge token.
 # Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-manga-reader-review,
-# set up by scripts/setup-review-runner.sh) so reviews and merges never queue behind the Xcode CI runner, and
-# merging never waits for CI. Keep the repo private; the jobs only read the PR and call gh, they never build or run its code.
+# set up by scripts/setup-review-runner.sh) so reviews never queue behind the Xcode CI runner.
+#
+# A merge needs two things on the PR's head commit: Claude's approval and a green "ReaderCore and iOS" check.
+# Whichever arrives last does the merge: `merge` right after the review, or `merge-after-ci` when CI finishes.
+# Keep the repo private; the jobs only read the PR and call gh, they never build or run its code.
 name: Claude review
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # CI finishing on a PR branch is the second half of the merge gate.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions: {}
 
+# A new push cancels the review of the old commit. A CI completion must not cancel a review in progress,
+# so it gets its own group and never cancels anything.
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'workflow_run' && format('claude-merge-{0}', github.event.workflow_run.pull_requests[0].number) || format('claude-review-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   review:
     if: >-
+      github.event_name == 'pull_request' &&
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
@@ -108,13 +120,14 @@ jobs:
             - otherwise: `gh pr review ${{ github.event.pull_request.number }} --request-changes --body-file - <<'REVIEW'`
             followed by the review lines and a final line `REVIEW`.
 
-  # Merges only when the reviewer approved the PR's current head commit; a new push re-runs the review first.
+  # Merges only when Claude approved the PR's current head commit and CI passed on it; a new push re-runs the review first.
   # Label a PR `hold` to keep it open after approval.
   merge:
     needs: review
     runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 5
     permissions:
+      checks: read
       contents: write
       pull-requests: write
     env:
@@ -131,18 +144,88 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Merge if Claude approved this commit
+      - name: Merge if Claude approved this commit and CI passed on it
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
+          # The job's own token reads the check run; the app installation holds only contents and pull requests.
+          CHECKS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json state --jq .state)
+          head=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
             --jq "[.reviews[] | select((.author.login | test(\"^(clover-reviewer|github-actions)\")) and .commit.oid == \"$SHA\")] | last | .state // \"NONE\"")
           held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
-          echo "Claude's verdict on $SHA: $verdict"
-          if [ "$held" = "true" ]; then
+          ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
+            --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')
+          echo "PR #$PR is $state at $head. Claude's verdict on $SHA: $verdict. CI: $ci. Hold: $held."
+          if [ "$state" != "OPEN" ]; then
+            echo "Not merging: the PR is $state."
+          elif [ "$head" != "$SHA" ]; then
+            echo "Not merging: $SHA is no longer the head commit."
+          elif [ "$held" = "true" ]; then
             echo "Not merging: labelled hold."
-          elif [ "$verdict" = "APPROVED" ]; then
-            gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
-          else
+          elif [ "$verdict" != "APPROVED" ]; then
             echo "Not merging: Claude has not approved $SHA."
+          elif [ "$ci" != "success" ]; then
+            echo "Not merging: CI is $ci on $SHA. Once this workflow is on main, merge-after-ci picks the PR up when CI completes."
+          else
+            gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
+          fi
+
+  # The same gate, run when CI finishes on a PR branch; this is the path that merges once the review already approved.
+  # workflow_run runs the workflow as it is on main and checks out nothing, so no PR code is involved.
+  merge-after-ci:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number > 0
+    runs-on: [self-hosted, manga-reader-review]
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: write
+      pull-requests: write
+    env:
+      HAS_BOT: ${{ secrets.CLOVER_BOT_APP_ID != '' }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - id: bot
+        if: env.HAS_BOT == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.CLOVER_BOT_APP_ID }}
+          private-key: ${{ secrets.CLOVER_BOT_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge if Claude approved this commit and CI passed on it
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
+          # The job's own token reads the check run; the app installation holds only contents and pull requests.
+          CHECKS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json state --jq .state)
+          head=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
+            --jq "[.reviews[] | select((.author.login | test(\"^(clover-reviewer|github-actions)\")) and .commit.oid == \"$SHA\")] | last | .state // \"NONE\"")
+          held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
+          ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
+            --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')
+          echo "PR #$PR is $state at $head. Claude's verdict on $SHA: $verdict. CI: $ci. Hold: $held."
+          if [ "$state" != "OPEN" ]; then
+            echo "Not merging: the PR is $state."
+          elif [ "$head" != "$SHA" ]; then
+            echo "Not merging: $SHA is no longer the head commit."
+          elif [ "$held" = "true" ]; then
+            echo "Not merging: labelled hold."
+          elif [ "$verdict" != "APPROVED" ]; then
+            echo "Not merging: Claude has not approved $SHA."
+          elif [ "$ci" != "success" ]; then
+            echo "Not merging: CI is $ci on $SHA."
+          else
+            gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
           fi

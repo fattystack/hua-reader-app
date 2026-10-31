@@ -621,6 +621,7 @@ struct OPDSBookView: View {
     /// The summary and titles parsed out of the entry's description, once when the page appears.
     @State private var parsed: SeriesDescription?
     @State private var openComic: UUID?
+    @State private var showingAbout = false
 
     private var acquisition: OPDSAcquisition? { book.entry.downloadAcquisition }
 
@@ -681,7 +682,7 @@ struct OPDSBookView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                SeriesAboutSection(info: about).padding(.horizontal, -Theme.margin)
+                SeriesAboutSection(info: about) { showingAbout = true }.padding(.horizontal, -Theme.margin)
                     .task { parsed = parse() }
                 if case .failed(let message) = queued?.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
@@ -736,6 +737,7 @@ struct OPDSBookView: View {
         }
         .navigationTitle(book.entry.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(

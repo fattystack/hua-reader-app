@@ -122,6 +122,7 @@ struct SeriesDetailView: View {
     @State private var downloadedOnly = false
     @State private var showingSortFilter = false
     @State private var migrating = false
+    @State private var showingAbout = false
     @State private var editingCategories: SeriesCategoriesTarget?
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
@@ -137,7 +138,7 @@ struct SeriesDetailView: View {
             Group {
                 header
                 if hasActions { actionRow }
-                SeriesAboutSection(info: about)
+                SeriesAboutSection(info: about) { showingAbout = true }
                 banner
                 if showsChapters { chapterHeader }
             }
@@ -190,6 +191,7 @@ struct SeriesDetailView: View {
         .navigationDestination(isPresented: $migrating) {
             if let name = more.migrateName { MigrateTargetView(seriesName: name) }
         }
+        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
     }
 
     // MARK: Header

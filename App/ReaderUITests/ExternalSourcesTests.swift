@@ -138,10 +138,14 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Fixture Popular Two"].tap()
         XCTAssertTrue(app.staticTexts["Fixture Author"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Fixture Popular Two"].waitForExistence(timeout: 5))
+        // The search is still active on the source page, and an active search shows Close in place of the back button.
+        let close = app.navigationBars.buttons["Close"]
+        if close.waitForExistence(timeout: 2) { close.tap() }
         app.navigationBars.buttons.firstMatch.tap()
 
         let all = app.textFields["Search all sources"]
-        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
         all.tap()
         all.typeText("Three\n")
         XCTAssertTrue(app.buttons["Fixture Popular Three"].waitForExistence(timeout: 10))
@@ -209,7 +213,9 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Sort and filter chapters"].tap()
         let downloaded = app.switches["Downloaded"]
         XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
-        downloaded.tap()
+        // A list row's switch flips only when the knob is hit, not the label.
+        downloaded.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(downloaded.value as? String, "1")
         app.buttons["Done"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 2,'")).firstMatch.exists)
