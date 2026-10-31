@@ -205,9 +205,9 @@ struct TitleLanguagesView: View {
                     .accessibilityAddTraits(selected.contains(code) ? .isSelected : [])
                 }
             } header: {
-                Text("Alternative titles are shown in these languages.").textCase(nil)
+                ListHeader("Languages")
             } footer: {
-                Text("Titles in other languages stay behind the series page’s “Show all” link. Search always matches every title.")
+                Text("A series page shows alternative titles in these languages. The rest are under “Show all titles” on its About page. Search always matches every title.")
             }
             Section {
                 Toggle("Hide original-language title", isOn: $hideOriginal)
