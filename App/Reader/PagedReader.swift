@@ -556,8 +556,9 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
 
     /// Zoomed past 1x: decode again at the full zoom size (never above the page's own pixels), so text stays crisp.
     private func loadSharp() {
-        guard !sharp else { return }
         let zoomBox = box.scaled(Double(maximumZoomScale))
+        // Original mode already shows the page's own pixels; a zoom decode would be the same image.
+        guard !sharp, zoomBox != box else { return }
         sharp = true
         let token = generation
         let crop = fit.crop
