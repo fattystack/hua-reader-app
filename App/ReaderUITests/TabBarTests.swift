@@ -1,0 +1,56 @@
+import XCTest
+
+@MainActor
+final class TabBarTests: ReaderUITestCase {
+    func testOnlyLibraryBrowseAndMoreAreTabs() {
+        launch(.seeded)
+        for name in ["Library", "Browse", "More"] {
+            XCTAssertTrue(tab(name).waitForExistence(timeout: 10), name)
+        }
+        for name in ["History", "Updates"] { XCTAssertFalse(tab(name).exists, name) }
+        snap("70-tab-bar-library")
+
+        // Both open from Library's header instead.
+        openHistory()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        closeUpdates()
+        openUpdates()
+        XCTAssertTrue(app.navigationBars["Updates"].waitForExistence(timeout: 5))
+    }
+
+    func testBarSitsOnTheEdgeGapAndClearsPushedPages() {
+        launch(.seededWithHistory, extraArguments: ["-UITestOPDSFixture", "-UITestFree"])
+        let floating = app.buttons["tab-Browse"]
+        tab("Browse").tap()
+        if floating.exists { // the 52pt item sits 6pt inside the bar, the bar 34pt above the screen edge
+            XCTAssertEqual(app.windows.firstMatch.frame.maxY - floating.frame.maxY, 40, accuracy: 1)
+        }
+        app.buttons["Fixture Komga, komga.test"].tap()
+        app.buttons["Fixture Manga"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()
+        let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(resume.frame.maxY, tab("Browse").frame.minY)
+        snap("73-tab-bar-series")
+    }
+
+    func testTopLevelScreensUseTwentyPointMargins() {
+        launch(.seeded)
+        let cover = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sample Manga")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 10))
+        XCTAssertEqual(cover.frame.minX, 20, accuracy: 0.5)
+        XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 20, accuracy: 0.5)
+
+        tab("Browse").tap()
+        let browseRow = app.cells.firstMatch
+        XCTAssertTrue(browseRow.waitForExistence(timeout: 5))
+        XCTAssertEqual(browseRow.frame.minX, 20, accuracy: 0.5)
+        snap("71-tab-bar-browse")
+
+        tab("More").tap()
+        let moreRow = app.cells.firstMatch
+        XCTAssertTrue(moreRow.waitForExistence(timeout: 5))
+        XCTAssertEqual(moreRow.frame.minX, 20, accuracy: 0.5)
+        snap("72-tab-bar-more")
+    }
+}

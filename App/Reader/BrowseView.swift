@@ -106,6 +106,7 @@ struct BrowseView: View {
             }
         }
         .environment(\.defaultMinListRowHeight, 58) // v3 source rows
+        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
         .overlay {
             if searching, results?.isEmpty ?? true, externalResults.isEmpty {
                 ProgressView()
@@ -241,7 +242,7 @@ struct BrowseView: View {
             Text("Add Server")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .tint(Theme.indigo)
+        .tint(Theme.accent)
     }
 
     private func searchSection(_ group: SearchGroup<BrowseHit>) -> some View {
@@ -343,7 +344,7 @@ private struct BrowsePinActions: ViewModifier {
         let pinnedRow = content
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin", action: toggle)
-                    .tint(Theme.indigo)
+                    .tint(Theme.secondary)
             }
         let row = applyMenu(pinnedRow)
         if let delete {

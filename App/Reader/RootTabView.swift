@@ -12,20 +12,41 @@ struct RootTabView: View {
     @State private var watched = WatchedFolderController()
     @State private var tracking = Trackers()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var tab = RootTab.library
+    @State private var safeBottom: CGFloat = 0
+    @State private var resets: [RootTab: Int] = [:]
+
+    /// Liquid Glass gets the floating bar from the system, and iPad keeps the sidebar.
+    private var floatingBar: Bool { !Theme.usesGlass && sizeClass == .compact }
+
+    private func page(_ tab: RootTab, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .id(resets[tab, default: 0])
+            .background(TabBarClearance(bottom: floatingBar ? FloatingTabBar.clearance(safeBottom: safeBottom) : 0))
+            .toolbar(floatingBar ? .hidden : .automatic, for: .tabBar)
+            .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+            .tag(tab)
+    }
 
     var body: some View {
-        TabView {
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "books.vertical") }
-            HistoryView()
-                .tabItem { Label("History", systemImage: "clock") }
-            BrowseView()
-                .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
-            MoreView()
-                .tabItem { Label("More", systemImage: "ellipsis.circle") }
+        TabView(selection: $tab) {
+            page(.library) { LibraryView() }
+            page(.browse) { BrowseView() }
+            page(.more) { MoreView() }
         }
-        .tint(Theme.indigo)
+        .tint(Theme.accent)
         .modifier(SidebarTabStyle())
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
+        .overlay {
+            if floatingBar {
+                FloatingTabBar(selection: $tab) { resets[$0, default: 0] += 1 }
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.bottom, FloatingTabBar.bottomGap)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
         .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
         .environment(importer)
         .environment(downloads)
@@ -49,7 +70,7 @@ struct RootTabView: View {
                 importAfterOnboarding = importNow
                 hasSeenOnboarding = true
             }
-            .tint(Theme.indigo)
+            .tint(Theme.accent)
         }
         .fileImporter(
             isPresented: Binding(
@@ -98,6 +119,84 @@ struct RootTabView: View {
             Button("OK") { importer.alertMessage = nil }
         } message: {
             Text(importer.alertMessage ?? "")
+        }
+    }
+}
+
+private enum RootTab: String, CaseIterable {
+    case library = "Library", browse = "Browse", more = "More"
+
+    var symbol: String {
+        switch self {
+        case .library: "books.vertical"
+        case .browse: "safari"
+        case .more: "ellipsis"
+        }
+    }
+}
+
+private struct FloatingTabBar: View {
+    @Binding var selection: RootTab
+    /// Tapping the selected tab returns it to its root, as the system bar does.
+    let reselect: (RootTab) -> Void
+
+    static let height: CGFloat = 64
+    /// Measured from the screen edge, not the safe area.
+    static let bottomGap: CGFloat = 34
+
+    /// Bottom safe area to add so scrolling content can end above the bar.
+    static func clearance(safeBottom: CGFloat) -> CGFloat {
+        height + 8 + max(bottomGap - safeBottom, 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(RootTab.allCases, id: \.self, content: item)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: Self.height)
+        .background(Theme.tabBarFill, in: Capsule())
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.tabBarBorder) }
+        .shadow(color: Theme.tabBarShadow, radius: 15, y: 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
+    }
+
+    private func item(_ tab: RootTab) -> some View {
+        let selected = tab == selection
+        return Button {
+            if selected { reselect(tab) } else { selection = tab }
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: tab.symbol).font(.system(size: 24)).frame(height: 24)
+                Text(tab.rawValue).font(.system(size: 10, weight: selected ? .semibold : .medium)).lineLimit(1)
+            }
+            .foregroundStyle(selected ? Theme.accent : Theme.tabBarItem)
+            .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
+            .background(selected ? Theme.tabBarPill : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tab-\(tab.rawValue)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        // Fixed-size labels like the system bar: long-press shows them large instead of scaling the pill.
+        .accessibilityShowsLargeContentViewer()
+    }
+}
+
+/// Reserves the floating bar's space on every page. SwiftUI insets stop at a NavigationStack, so pushed pages need the UIKit one.
+/// A view, not a child controller: one inside a tab stops the system bar popping to root on reselect.
+private struct TabBarClearance: UIViewRepresentable {
+    let bottom: CGFloat
+
+    func makeUIView(context: Context) -> UIView { UIView() }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        // Deferred: on the first update the view is not in the window yet.
+        DispatchQueue.main.async {
+            let controller = sequence(first: view as UIResponder, next: \.next).lazy.compactMap { $0 as? UITabBarController }.first
+            controller?.additionalSafeAreaInsets.bottom = bottom
         }
     }
 }

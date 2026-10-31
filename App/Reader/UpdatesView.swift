@@ -14,7 +14,7 @@ struct UpdatesView: View {
             if updates.isEmpty {
                 ScrollView {
                     ContentUnavailableView {
-                        Label { Text("No updates") } icon: { Image(systemName: "bell").foregroundStyle(Theme.indigo) }
+                        Label { Text("No updates") } icon: { Image(systemName: "bell").foregroundStyle(Theme.secondary) }
                     } description: {
                         Text("New chapters from your servers will appear here. Pull down to check now.")
                     }
@@ -75,7 +75,7 @@ struct UpdatesView: View {
                 Text(update.seriesTitle).font(.headline).lineLimit(2)
                 Text(update.chapterTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 if !update.serverName.isEmpty {
-                    Text(update.serverName).font(.caption).foregroundStyle(Theme.indigo)
+                    Text(update.serverName).font(.caption).foregroundStyle(Theme.tertiary)
                 }
             }
         }

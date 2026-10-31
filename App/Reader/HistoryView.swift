@@ -53,80 +53,76 @@ struct HistoryView: View {
 
     var body: some View {
         let recent = recent
-        NavigationStack {
-            Group {
-                if let latest = recent.first {
-                    // The card resumes a local comic; a streamed series has no pages here, so it stays a row.
-                    let card = latest.comic
-                    List {
-                        if let card {
-                            Section {
-                                ContinueCard(comic: card) { openID = card.id }
-                            }
+        Group {
+            if let latest = recent.first {
+                // The card resumes a local comic; a streamed series has no pages here, so it stays a row.
+                let card = latest.comic
+                List {
+                    if let card {
+                        Section {
+                            ContinueCard(comic: card) { openID = card.id }
                         }
-                        ForEach(groups(card == nil ? recent : Array(recent.dropFirst())), id: \.day) { group in
-                            Section(title(for: group.day)) {
-                                ForEach(group.entries) { entry in
-                                    if let comic = entry.comic {
-                                        Button {
-                                            openID = comic.id
-                                        } label: {
-                                            HistoryRow(comic: comic)
+                    }
+                    ForEach(groups(card == nil ? recent : Array(recent.dropFirst())), id: \.day) { group in
+                        Section(title(for: group.day)) {
+                            ForEach(group.entries) { entry in
+                                if let comic = entry.comic {
+                                    Button {
+                                        openID = comic.id
+                                    } label: {
+                                        HistoryRow(comic: comic)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
+                                    .accessibilityHint("Resumes reading")
+                                    .swipeActions {
+                                        Button("Remove", role: .destructive) {
+                                            comic.hiddenFromHistoryAt = .now
+                                            try? modelContext.save()
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
-                                        .accessibilityHint("Resumes reading")
+                                    }
+                                } else if let series = entry.series {
+                                    SavedSeriesRow(series: series, subtitle: series.historyText)
+                                        .accessibilityHint("Opens the series")
                                         .swipeActions {
                                             Button("Remove", role: .destructive) {
-                                                comic.hiddenFromHistoryAt = .now
+                                                series.hiddenFromHistoryAt = .now
                                                 try? modelContext.save()
                                             }
                                         }
-                                    } else if let series = entry.series {
-                                        SavedSeriesRow(series: series, subtitle: series.historyText)
-                                            .accessibilityHint("Opens the series")
-                                            .swipeActions {
-                                                Button("Remove", role: .destructive) {
-                                                    series.hiddenFromHistoryAt = .now
-                                                    try? modelContext.save()
-                                                }
-                                            }
-                                    }
                                 }
                             }
                         }
                     }
-                } else {
-                    ContentUnavailableView {
-                        Label("No reading history", systemImage: "clock")
-                    } description: {
-                        Text("Comics you open will show up here so you can resume.")
-                    }
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("No reading history", systemImage: "clock")
+                } description: {
+                    Text("Comics you open will show up here so you can resume.")
                 }
             }
-            .navigationTitle("History")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                if !recent.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { confirmClear = true } label: { Image(systemName: "trash") }
-                            .accessibilityLabel("Clear")
-                    }
-                }
-            }
-            .confirmationDialog("Clear reading history?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("Clear History", role: .destructive) {
-                    for comic in comics { comic.hiddenFromHistoryAt = .now }
-                    for series in savedSeries { series.hiddenFromHistoryAt = .now }
-                    try? modelContext.save()
-                }
-            } message: {
-                Text("Comics and saved series stay in your library.")
-            }
-            .modifier(ReaderCover(comicID: $openID))
-            .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
-            .komgaDestinations()
         }
+        .navigationTitle("History")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if !recent.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { confirmClear = true } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("Clear")
+                }
+            }
+        }
+        .confirmationDialog("Clear reading history?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear History", role: .destructive) {
+                for comic in comics { comic.hiddenFromHistoryAt = .now }
+                for series in savedSeries { series.hiddenFromHistoryAt = .now }
+                try? modelContext.save()
+            }
+        } message: {
+            Text("Comics and saved series stay in your library.")
+        }
+        .modifier(ReaderCover(comicID: $openID))
     }
 }
 
@@ -163,7 +159,7 @@ private struct ContinueCard: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if let fraction = comic.progress.fraction {
-                        ProgressView(value: fraction).tint(Theme.indigo)
+                        ProgressView(value: fraction).tint(Theme.accent)
                     }
                 }
             }
@@ -171,7 +167,7 @@ private struct ContinueCard: View {
                 Label("Resume", systemImage: "play.fill")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentButton()
             .controlSize(.large)
             .accessibilityLabel("Resume \(comic.title)")
         }
@@ -196,7 +192,7 @@ private struct HistoryRow: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if let fraction = comic.progress.fraction {
-                    ProgressView(value: fraction).tint(Theme.indigo)
+                    ProgressView(value: fraction).tint(Theme.accent)
                 }
             }
         }

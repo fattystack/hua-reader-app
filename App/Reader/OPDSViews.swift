@@ -461,7 +461,7 @@ private struct KavitaChapterLabel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(state.label)
                     .font(.footnote)
-                    .foregroundStyle(state == .inProgress ? Color.accentColor : .secondary)
+                    .foregroundStyle(state == .inProgress ? Theme.accent : .secondary)
             }
             Spacer(minLength: 0)
         }
@@ -601,10 +601,6 @@ struct OPDSBookView: View {
             .padding(.top, 8)
             .padding(.bottom, 140)
         }
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 360).ignoresSafeArea()
-        }
         .overlay(alignment: .bottom) {
             VStack(spacing: 10) {
                 if let api = book.source.kavita, let stream = book.entry.stream, let ids = KavitaIDs(streamURL: stream.url) {
@@ -612,7 +608,7 @@ struct OPDSBookView: View {
                         Task { await read(api, stream, ids) }
                     } label: {
                         HStack {
-                            if opening { ProgressView().tint(.white) } else { Image(systemName: "book.fill") }
+                            if opening { ProgressView() } else { Image(systemName: "book.fill") }
                             Text("Read")
                         }
                     }
@@ -624,11 +620,11 @@ struct OPDSBookView: View {
                         downloads.add([book.entry], series: book.series, source: book.source, importer: importer, context: modelContext)
                     } label: {
                         HStack {
-                            if queued?.state == .downloading { ProgressView().tint(.white) } else if !added { Image(systemName: "arrow.down.circle.fill") }
+                            if queued?.state == .downloading { ProgressView() } else if !added { Image(systemName: "arrow.down.circle.fill") }
                             Text(label)
                         }
                     }
-                    .buttonStyle(CapsuleButtonStyle())
+                    .buttonStyle(CapsuleButtonStyle(filled: book.source.kavita == nil || book.entry.stream == nil))
                     .disabled(added || queued?.state == .waiting || queued?.state == .downloading)
                 }
             }
@@ -818,6 +814,8 @@ struct DownloadRangeSheet: View {
 
 /// Accent capsule used for the prominent Read and Download buttons (same look as the Komga series screen).
 private struct CapsuleButtonStyle: ButtonStyle {
+    /// False when Read already holds the screen's one accent fill.
+    var filled = true
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -825,9 +823,10 @@ private struct CapsuleButtonStyle: ButtonStyle {
             .font(.headline)
             .padding(.horizontal, 22)
             .frame(minHeight: 50)
-            .foregroundStyle(.white)
-            .background(Color.accentColor, in: Capsule())
-            .shadow(color: Color.accentColor.opacity(enabled ? 0.4 : 0), radius: 12, y: 6)
+            .foregroundStyle(filled ? Theme.onAccent : Theme.label)
+            .tint(filled ? Theme.onAccent : Theme.label)
+            .background(filled ? Theme.accent : Theme.raised, in: Capsule())
+            .shadow(color: Theme.accent.opacity(filled && enabled ? 0.4 : 0), radius: 12, y: 6)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
     }
 }

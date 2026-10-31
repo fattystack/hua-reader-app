@@ -457,7 +457,7 @@ private struct ChapterRow: View {
                 Text(book.title).font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
                 Text(book.statusText)
                     .font(.footnote)
-                    .foregroundStyle(book.readProgress.map { !$0.completed } ?? false ? Color.accentColor : .secondary)
+                    .foregroundStyle(book.readProgress.map { !$0.completed } ?? false ? Theme.accent : .secondary)
             }
             Spacer(minLength: 0)
         }
@@ -619,7 +619,7 @@ struct RemoteReaderView: View {
                 if let downloadError {
                     VStack(spacing: 8) {
                         Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
-                        Button("Retry") { self.downloadError = nil; Task { await open() } }.buttonStyle(.borderedProminent)
+                        Button("Retry") { self.downloadError = nil; Task { await open() } }.accentButton()
                     }
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -805,7 +805,7 @@ struct RemoteReaderView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .environment(\.colorScheme, .dark)
-        .tint(.accentColor)
+        .tint(Theme.accent)
     }
 
     private func goTo(_ newPage: Int) {

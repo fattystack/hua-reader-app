@@ -136,7 +136,7 @@ private struct TrackingServiceList: View {
                 Text(entry.totalChapters.map { "\($0) chapters" } ?? "Ongoing").font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if linked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true) }
+            if linked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).accessibilityHidden(true) }
         }
         .contentShape(Rectangle())
     }

@@ -69,7 +69,7 @@ private struct LocalChapterLabel: View {
                 Text(title).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 Text(state.label)
                     .font(.footnote)
-                    .foregroundStyle(state == .inProgress ? Color.accentColor : .secondary)
+                    .foregroundStyle(state == .inProgress ? Theme.accent : .secondary)
             }
             Spacer(minLength: 0)
         }

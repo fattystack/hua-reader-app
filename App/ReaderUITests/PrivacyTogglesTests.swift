@@ -31,7 +31,7 @@ final class PrivacyTogglesTests: ReaderUITestCase {
         snap("51-reader-incognito")
         app.buttons["Back to library"].tap()
 
-        tab("History").tap()
+        openHistory()
         XCTAssertTrue(app.staticTexts["Page 4 of 8"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Page 5 of 8"].exists)
     }

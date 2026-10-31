@@ -79,7 +79,8 @@ struct MoreView: View {
                 if WebCheckFixture.enabled { WebCheckFixtureRow() }
                 #endif
             }
-            .environment(\.defaultMinListRowHeight, 46) // v3 rows
+            .environment(\.defaultMinListRowHeight, Theme.rowHeight)
+            .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
         }
@@ -114,7 +115,7 @@ struct MoreView: View {
 }
 
 private extension View {
-    /// v3 rows: 8pt above and below so the 46pt minimum sets the height; rows still grow with Dynamic Type.
+    /// v3 rows: 8pt above and below so `Theme.rowHeight` sets the height; rows still grow with Dynamic Type.
     @ViewBuilder func moreRowInsets() -> some View {
         if #available(iOS 26, *) {
             listRowInsets(.vertical, 8) // keeps the system side insets, which the glass group corner follows

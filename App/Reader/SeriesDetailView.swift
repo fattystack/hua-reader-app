@@ -80,10 +80,6 @@ struct SeriesDetailView: View {
             }
             .padding(.bottom, 24)
         }
-        .background(alignment: .top) {
-            LinearGradient(colors: [Color.accentColor.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 360).ignoresSafeArea()
-        }
         .overlay {
             if isLoading {
                 ProgressView()
@@ -177,7 +173,7 @@ struct SeriesDetailView: View {
             Image(systemName: symbol).font(.title3).frame(height: 28)
             Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(highlighted ? Color.accentColor : .secondary)
+        .foregroundStyle(highlighted ? Theme.label : .secondary)
         .frame(maxWidth: .infinity, minHeight: 56)
         .contentShape(Rectangle())
     }
@@ -213,7 +209,7 @@ struct SeriesDetailView: View {
         Button(action: resume.action) {
             HStack(spacing: 8) {
                 if resume.busy {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Theme.onAccent)
                 } else {
                     Image(systemName: "book.fill")
                 }
@@ -222,9 +218,9 @@ struct SeriesDetailView: View {
             .font(.headline)
             .padding(.horizontal, 22)
             .frame(minHeight: 50)
-            .foregroundStyle(.white)
-            .background(Color.accentColor, in: Capsule())
-            .shadow(color: Color.accentColor.opacity(resume.busy ? 0 : 0.4), radius: 12, y: 6)
+            .foregroundStyle(Theme.onAccent)
+            .background(Theme.accent, in: Capsule())
+            .shadow(color: Theme.accent.opacity(resume.busy ? 0 : 0.4), radius: 12, y: 6)
             .opacity(resume.busy ? 0.55 : 1)
         }
         .disabled(resume.busy)
@@ -255,7 +251,7 @@ private struct LibraryAddButton: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(control.inLibrary ? Color.accentColor : .secondary)
+            .foregroundStyle(control.inLibrary ? Theme.label : .secondary)
             .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(Rectangle())
         }
@@ -365,7 +361,7 @@ struct SeriesDownloadButton: View {
                 .accessibilityLabel("Downloading \(title)")
         case .done:
             Button(action: open) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).frame(width: 44, height: 44)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44)
             }
             .disabled(!canOpen)
             .accessibilityLabel("Downloaded \(title)")

@@ -43,8 +43,18 @@ class ReaderUITestCase: XCTestCase {
         button.tap()
     }
 
+    /// The system tab bar, or the floating one in Classic.
     func tab(_ name: String) -> XCUIElement {
-        app.tabBars.buttons[name]
+        let system = app.tabBars.buttons[name]
+        return system.exists ? system : app.buttons["tab-\(name)"]
+    }
+
+    /// History is pushed from the clock in Library's navigation bar.
+    func openHistory() {
+        tab("Library").tap()
+        let clock = app.buttons["History"].firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        clock.tap()
     }
 
     /// Updates is pushed from the bell in Library's navigation bar.

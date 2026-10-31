@@ -39,7 +39,7 @@ struct ExternalSourcesView: View {
                 } description: {
                     Text("Add a repository link to install external sources.")
                 } actions: {
-                    Button("Add Repository", action: add).buttonStyle(.borderedProminent)
+                    Button("Add Repository", action: add).accentButton()
                 }
                 .listRowBackground(Color.clear)
             } else {
@@ -73,7 +73,7 @@ struct ExternalSourcesView: View {
                                     Text(item.name)
                                     Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
                                         .font(.footnote)
-                                        .foregroundStyle(item.hasUpdate ? Theme.indigo : .secondary)
+                                        .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary)
                                 }
                             }
                             .swipeActions {
@@ -402,8 +402,8 @@ struct ExternalRepoDetailView: View {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .foregroundStyle(language == tag ? Color.white : Color.primary)
-            .background(language == tag ? Theme.indigo : Color(.secondarySystemFill), in: Capsule())
+            .foregroundStyle(language == tag ? Theme.label : Theme.secondary)
+            .background(language == tag ? Theme.raised : .clear, in: Capsule())
             .buttonStyle(.plain)
     }
 }

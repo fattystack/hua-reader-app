@@ -76,7 +76,7 @@ enum ChapterAlerts {
         return (Set(fetched.map(\.series)).count, new)
     }
 
-    /// Stores new chapters for the Updates tab, skipping ones already listed, and keeps only the newest `UpdateFeed.cap`.
+    /// Stores new chapters for the Updates page, skipping ones already listed, and keeps only the newest `UpdateFeed.cap`.
     @MainActor
     private static func record(_ new: [WatchedChapter], servers: [ServerRecord], in context: ModelContext) {
         let names = Dictionary(servers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })

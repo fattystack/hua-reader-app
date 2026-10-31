@@ -84,9 +84,9 @@ struct LibraryOptionsSheet: View {
                 Button(action: close) {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 44, height: 44)
-                        .background(Theme.brandIndigo, in: Circle())
+                        .background(Theme.accent, in: Circle())
                 }
                 .accessibilityLabel("Done")
             }
@@ -108,7 +108,7 @@ struct LibraryOptionsSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
             }
             .buttonStyle(.borderless)
-            .foregroundStyle(Theme.indigo)
+            .foregroundStyle(Theme.accent)
             .padding(.horizontal, 16)
             .padding(.vertical, 3)
         }
@@ -118,7 +118,7 @@ struct LibraryOptionsSheet: View {
         Button("Reset", action: reset)
             .font(.callout)
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.indigo)
+            .foregroundStyle(Theme.accent)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(groupFill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .padding(.top, 20)
@@ -188,7 +188,7 @@ struct LibraryOptionsSheet: View {
                             if state.ordering.sort == sort {
                                 Text(state.ordering.reversed ? "↑" : "↓")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Theme.indigo)
+                                    .foregroundStyle(Theme.accent)
                                     .accessibilityLabel(state.ordering.reversed ? "Reversed" : "Default order")
                             }
                         }
@@ -268,9 +268,8 @@ struct LibraryOptionsSheet: View {
                 .font(.system(size: chipFont, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 32)
-                .foregroundStyle(on ? Color.white : Color.primary)
-                // Fixed indigo behind white text: the adaptive accent is too light in dark mode.
-                .background(on ? Theme.brandIndigo : Color(.tertiarySystemFill), in: Capsule())
+                .foregroundStyle(on ? Theme.background : Theme.label)
+                .background(on ? Theme.label : Color(.tertiarySystemFill), in: Capsule())
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -350,7 +349,7 @@ private struct TriBox: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
                 case .include:
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Theme.background)
                 case .exclude:
                     Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
                 }
@@ -361,7 +360,7 @@ private struct TriBox: View {
     private var fill: Color {
         switch filter {
         case .any: .clear
-        case .include: Theme.brandIndigo
+        case .include: Theme.label
         case .exclude: .red
         }
     }
