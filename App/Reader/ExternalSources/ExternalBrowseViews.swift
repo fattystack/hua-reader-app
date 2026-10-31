@@ -82,6 +82,8 @@ struct ExternalCover: View {
     /// The series page supplies its own 112×168 clip. Grids clip to `radius`; rows pass `Theme.thumbRadius`.
     var fills = false
     var radius: CGFloat = Theme.coverRadius
+    /// True where the cover must work offline (Library, series page). Browse and search covers stay purgeable.
+    var keep = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -89,8 +91,8 @@ struct ExternalCover: View {
             .task(id: url) {
                 guard !url.isEmpty else { return }
                 // A cover saved once shows from disk, with or without a connection.
-                let pkg = pkg, url = url
-                let saved = await Task.detached(priority: .userInitiated) { ExternalOfflineCache.cover(pkg: pkg, url: url) }.value
+                let pkg = pkg, url = url, keep = keep
+                let saved = await Task.detached(priority: .userInitiated) { ExternalOfflineCache.cover(pkg: pkg, url: url, keep: keep) }.value
                 if let saved, let cached = UIImage(data: saved) {
                     image = cached
                     return
@@ -98,8 +100,8 @@ struct ExternalCover: View {
                 let adapter = await ExternalSources.adapter(pkg)
                 guard let data = try? await adapter.image(source: source, page: ExternalPage(index: 0, name: "", url: "", image_url: url)),
                       let fetched = UIImage(data: data) else { return }
-                ExternalOfflineCache.saveCover(data, pkg: pkg, url: url)
                 image = fetched
+                Task.detached(priority: .utility) { ExternalOfflineCache.saveCover(data, pkg: pkg, url: url, keep: keep) }
             }
             .accessibilityHidden(true)
     }
@@ -322,7 +324,7 @@ struct ExternalSeriesView: View {
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
             genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
             summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)))
+            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)))
     }
 
     private var sourceBase: String { route.baseURL.isEmpty ? resolvedBase : route.baseURL }
@@ -406,7 +408,7 @@ struct ExternalSeriesView: View {
             ),
             isLoading: false,
             isEmpty: false,
-            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true)),
+            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)),
             banner: AnyView(failureBanner),
             zoom: zoom
         )
