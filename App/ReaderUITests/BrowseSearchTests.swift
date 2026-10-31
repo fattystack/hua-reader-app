@@ -85,7 +85,8 @@ final class BrowseSearchTests: ReaderUITestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Fixture Komga"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["komga.test"].exists)
+        // A LabeledContent row reads as one element, "Address, komga.test".
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'komga.test'")).firstMatch.exists)
         snap("54-browse-source-settings")
         app.buttons["source-remove"].tap()
         let confirm = app.sheets.firstMatch.buttons["Delete server"]

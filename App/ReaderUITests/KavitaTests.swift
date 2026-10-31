@@ -61,7 +61,7 @@ final class KavitaTests: ReaderUITestCase {
         app.buttons["Add"].tap()
         XCTAssertTrue(app.buttons["Fixture Kavita, kavita.test"].waitForExistence(timeout: 5))
 
-        // Relaunch without a reset or the fixture (which reseeds servers), with the key gone: the row stays, says why, and can be deleted.
+        // Relaunch without a reset or the fixture (which reseeds servers), with the key gone: the row stays, says why, and Source settings deletes it.
         app.terminate()
         app.launchArguments = ["-UITestPro", "-UITestDropKavitaKey", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
@@ -72,8 +72,17 @@ final class KavitaTests: ReaderUITestCase {
         _ = row.waitForExistence(timeout: 5)
         for _ in 0..<4 where !row.exists || !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.isHittable)
-        row.swipeLeft()
-        app.buttons["Delete"].tap()
+        // Browse rows no longer swipe: Delete lives in Source settings, reached from the long-press menu.
+        row.press(forDuration: 1.2)
+        let settings = app.buttons["Source settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let remove = app.buttons["source-remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        let confirm = app.sheets.firstMatch.buttons["Delete server"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 }

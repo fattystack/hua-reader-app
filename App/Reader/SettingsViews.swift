@@ -207,7 +207,7 @@ struct TitleLanguagesView: View {
             } header: {
                 Text("Alternative titles are shown in these languages.").textCase(nil)
             } footer: {
-                Text("Titles in other languages stay behind “Show all titles”. Search always matches every title.")
+                Text("Titles in other languages stay behind the series page’s “Show all” link. Search always matches every title.")
             }
             Section {
                 Toggle("Hide original-language title", isOn: $hideOriginal)

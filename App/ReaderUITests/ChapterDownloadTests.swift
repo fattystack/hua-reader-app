@@ -26,7 +26,9 @@ final class ChapterDownloadTests: ReaderUITestCase {
         app.buttons["Sort and filter chapters"].tap()
         let downloaded = app.switches["Downloaded"]
         XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
-        downloaded.tap()
+        // A list row's switch flips only when the knob is hit, not the label.
+        downloaded.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(downloaded.value as? String, "1")
         app.buttons["Done"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the downloaded chapter passes the filter")
         XCTAssertFalse(app.buttons["Fixture Volume 2, Page 2 of 3"].exists, "the others are hidden")

@@ -45,8 +45,10 @@ final class HistoryTests: ReaderUITestCase {
 
         app.buttons["History actions"].tap()
         app.buttons["Clear history"].tap()
-        // The dialog's button; the menu item of the same name has closed by then. firstMatch also fits the iPad popover.
-        app.buttons["Clear history"].firstMatch.tap()
+        // The dialog's button, not the menu item of the same name.
+        let confirm = app.sheets.firstMatch.buttons["Clear history"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["No reading history"].waitForExistence(timeout: 5))
 
         // Clearing history must not reset Library progress.
