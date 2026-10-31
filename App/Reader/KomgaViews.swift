@@ -16,6 +16,8 @@ private struct KomgaSeriesRoute: Hashable {
 struct KomgaBooksRoute: Hashable {
     var server: KomgaServer
     var series: KomgaSeries
+    /// Pushed from History: open the Continue chapter as soon as the page has loaded.
+    var resumes = false
 }
 
 struct KomgaLatestRoute: Hashable {
@@ -292,7 +294,8 @@ struct KomgaBooksView: View {
             isEmpty: loaded && books.isEmpty && errorMessage == nil,
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
             footer: AnyView(moreLikeThis),
-            zoom: zoom
+            zoom: zoom,
+            autoResume: route.resumes
         )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)

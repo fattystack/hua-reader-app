@@ -16,6 +16,8 @@ struct ExternalSeriesRoute: Hashable {
     let series: ExternalSeries
     /// The source's site, so the series page can open it without asking the engine again.
     var baseURL: String = ""
+    /// Pushed from History: open the Continue chapter as soon as the page has loaded.
+    var resumes = false
 }
 
 extension ExternalSources {
@@ -470,7 +472,10 @@ struct ExternalSeriesView: View {
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)),
             banner: AnyView(failureBanner),
-            zoom: zoom
+            zoom: zoom,
+            // From History, only once the chapter read last is in the list by title: an offline or cached list
+            // without it would fall back to another chapter, and opening that would overwrite the saved place.
+            autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true
         )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {
