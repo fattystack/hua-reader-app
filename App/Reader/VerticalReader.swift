@@ -247,7 +247,8 @@ private struct VerticalPullIOS18: ViewModifier {
         content
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 guard geo.contentSize.height > 1 else { return 0 }
-                return geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom - geo.contentSize.height
+                // Clamped here, so ordinary scrolling reports a steady 0 and the action runs only past the end, not every frame.
+                return max(0, geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom - geo.contentSize.height)
             } action: { _, over in
                 onSample(over, viewport)
             }
