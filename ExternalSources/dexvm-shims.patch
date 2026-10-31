@@ -1571,7 +1571,7 @@ index 4c00fea..c7e3948 100644
      if let Some(s) = v.as_string() {
          let s = s
 diff --git a/src/vm/native/serialization.rs b/src/vm/native/serialization.rs
-index ad3616e..22ce784 100644
+index ad3616e..e84599a 100644
 --- a/src/vm/native/serialization.rs
 +++ b/src/vm/native/serialization.rs
 @@ -242,7 +242,7 @@ fn summary_of(v: &JsonVal) -> String {
@@ -1634,7 +1634,44 @@ index ad3616e..22ce784 100644
                  PrimitiveSerializerKind::Int => JsonVal::Int(i64::from(int_of(vm, value))),
                  PrimitiveSerializerKind::Long => JsonVal::Int(long_of(vm, value)),
                  PrimitiveSerializerKind::Float => JsonVal::Double(f64::from(float_of(vm, value))),
-@@ -859,6 +841,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
+@@ -758,6 +740,36 @@ fn run_serializer_encode(
+             }
+             return Ok(JsonVal::Array(encoded));
+         }
++        Some(Native::LinkedHashMapSerializer { key, value: value_ser }) => {
++            let (key_ser, value_ser) = (*key, *value_ser);
++            let entries = match payload(vm, value) {
++                Some(Native::Map(entries)) => entries.clone(),
++                _ => return Err(iae(vm, "Map serializer expects a Map")),
++            };
++            let mut members = Vec::with_capacity(entries.len());
++            for (k, v) in entries {
++                // Json writes map keys as strings, whatever their serializer.
++                let name = match run_serializer_encode(vm, key_ser, k)? {
++                    JsonVal::Str(s) => s,
++                    other => jsonval_to_string(&other),
++                };
++                let encoded = if v.is_null_ref() {
++                    JsonVal::Null
++                } else {
++                    run_serializer_encode(vm, value_ser, v)?
++                };
++                members.push((name, encoded));
++            }
++            return Ok(JsonVal::Object(members));
++        }
++        Some(Native::EnumSerializer { names, .. }) => {
++            let names = names.clone();
++            let (name, ordinal) = match payload(vm, value) {
++                Some(Native::Enum { name, ordinal }) => (name.clone(), *ordinal),
++                _ => return Err(iae(vm, "Enum serializer expects an enum constant")),
++            };
++            return Ok(JsonVal::Str(names.get(ordinal as usize).cloned().unwrap_or(name)));
++        }
+         _ => {}
+     }
+ 
+@@ -859,6 +871,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
  }
  
  /// Lazy materializer for the `JsonObject.Companion` static field.
@@ -1650,7 +1687,7 @@ index ad3616e..22ce784 100644
  pub(crate) fn lazy_json_object_companion(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -1006,17 +997,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
+@@ -1006,17 +1027,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
  
  /// `CompositeDecoder.decodeFloatElement(descriptor, index)`.
  pub(crate) fn dec_decode_float_element(vm: &mut Vm, args: &[JValue]) -> R {
@@ -1672,7 +1709,7 @@ index ad3616e..22ce784 100644
      Ok(JValue::Double(value))
  }
  
-@@ -1341,6 +1334,45 @@ pub(crate) fn lazy_double_serializer(vm: &mut Vm) -> JValue {
+@@ -1341,6 +1364,45 @@ pub(crate) fn lazy_double_serializer(vm: &mut Vm) -> JValue {
      )
  }
  
@@ -1718,7 +1755,47 @@ index ad3616e..22ce784 100644
  // ---------------------------------------------------------------------------
  // descriptors
  // ---------------------------------------------------------------------------
-@@ -2007,27 +2039,45 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1851,14 +1913,37 @@ fn list_serializer(vm: &mut Vm, args: &[JValue]) -> R {
+ }
+ 
+ /// `BuiltinSerializersKt.MapSerializer(k, v)`.
+-fn map_serializer(vm: &mut Vm, _args: &[JValue]) -> R {
++fn map_serializer(vm: &mut Vm, args: &[JValue]) -> R {
+     alloc(
+         vm,
+         "Lkotlinx/serialization/internal/LinkedHashMapSerializer;",
+-        Native::Opaque,
++        Native::LinkedHashMapSerializer {
++            key: args[0],
++            value: args[1],
++        },
+     )
+ }
+ 
++/// `serialize(encoder, value)` called straight on a host collection
++/// serializer (ArrayListSerializer, LinkedHashMapSerializer, EnumSerializer).
++fn host_serializer_serialize(vm: &mut Vm, args: &[JValue]) -> R {
++    // Without a payload run_serializer_encode would dispatch straight back here.
++    if !matches!(
++        payload(vm, args[0]),
++        Some(
++            Native::ArrayListSerializer { .. }
++                | Native::LinkedHashMapSerializer { .. }
++                | Native::EnumSerializer { .. }
++        )
++    ) {
++        return Err(nat_fatal(JvmError::Resolution(
++            "serialize: host serializer has no element serializers".into(),
++        )));
++    }
++    let value = run_serializer_encode(vm, args[0], args[2])?;
++    encoder_set_value(vm, args[1], value)
++}
++
+ /// `BuiltinSerializersKt.serializer(StringCompanionObject)`.
+ fn string_serializer_of(vm: &mut Vm, _args: &[JValue]) -> R {
+     Ok(lazy_primitive_serializer(
+@@ -2007,27 +2092,45 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
          },
          _ => JsonVal::Null,
      };
@@ -1783,7 +1860,7 @@ index ad3616e..22ce784 100644
  }
  
  /// `EnumSerializer.getDescriptor()` — the enum serial name.
-@@ -2830,6 +2880,7 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
+@@ -2830,10 +2933,14 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
      ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "<init>", "(Lkotlinx/serialization/KSerializer;Lkotlinx/serialization/KSerializer;)V", true, linked_hash_map_init),
      ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, linked_hash_map_deserialize),
      ne!("Lkotlinx/serialization/internal/StringSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
@@ -1791,7 +1868,14 @@ index ad3616e..22ce784 100644
      ne!("Lkotlinx/serialization/internal/IntSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
      ne!("Lkotlinx/serialization/internal/LongSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
      ne!("Lkotlinx/serialization/internal/FloatSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
-@@ -2957,6 +3008,70 @@ mod tests {
+     ne!("Lkotlinx/serialization/internal/DoubleSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
++    ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "serialize", "(Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V", true, host_serializer_serialize),
++    ne!("Lkotlinx/serialization/internal/ArrayListSerializer;", "serialize", "(Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V", true, host_serializer_serialize),
++    ne!("Lkotlinx/serialization/internal/EnumSerializer;", "serialize", "(Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V", true, host_serializer_serialize),
+     ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "getDescriptor", "()Lkotlinx/serialization/descriptors/SerialDescriptor;", true, linked_hash_map_descriptor),
+     ne!("Lkotlinx/serialization/json/JsonObject$Companion;", "serializer", "()Lkotlinx/serialization/KSerializer;", true, json_element_serializer_marker),
+     ne!("Lkotlinx/serialization/json/JsonArray$Companion;", "serializer", "()Lkotlinx/serialization/KSerializer;", true, json_element_serializer_marker),
+@@ -2957,6 +3064,70 @@ mod tests {
          assert_eq!(iter_has_next(vm, &[iterator]).unwrap(), JValue::Int(1));
      }
  
@@ -1862,10 +1946,61 @@ index ad3616e..22ce784 100644
      #[test]
      fn generated_dex_serializer_encodes_through_host_runtime() {
          let apk =
-@@ -2993,4 +3108,46 @@ mod tests {
+@@ -2993,4 +3164,97 @@ mod tests {
              ])
          );
      }
++
++    /// `Json.encodeToString(MapSerializer(String, List<String>), map)`: the map
++    /// serializer used to be an opaque marker with no `serialize`, so encoding
++    /// failed with "no method serialize ... on LinkedHashMapSerializer".
++    #[test]
++    fn map_serializer_encodes_entries() {
++        let data = std::fs::read("fixtures/classes.dex").unwrap();
++        let mut ctx = Context::new(&data).unwrap();
++        let vm = ctx.vm();
++
++        let string = string_serializer_of(vm, &[]).unwrap();
++        let list = list_serializer(vm, &[string]).unwrap();
++        let map_ser = map_serializer(vm, &[string, list]).unwrap();
++        let direct = alloc(
++            vm,
++            "Lkotlinx/serialization/internal/LinkedHashMapSerializer;",
++            Native::Opaque,
++        )
++        .unwrap();
++        linked_hash_map_init(vm, &[direct, string, string]).unwrap();
++
++        let (k1, k2) = (new_str(vm, "genres"), new_str(vm, "q"));
++        let (a, b) = (new_str(vm, "action"), new_str(vm, "drama"));
++        let genres = alloc(vm, "Ljava/util/ArrayList;", Native::List(vec![a, b])).unwrap();
++        let empty = alloc(vm, "Ljava/util/ArrayList;", Native::List(Vec::new())).unwrap();
++        let map = alloc(
++            vm,
++            "Ljava/util/LinkedHashMap;",
++            Native::Map(vec![(k1, genres), (k2, empty)]),
++        )
++        .unwrap();
++        assert_eq!(
++            run_serializer_encode(vm, map_ser, map).unwrap(),
++            JsonVal::Object(vec![
++                (
++                    "genres".into(),
++                    JsonVal::Array(vec![JsonVal::Str("action".into()), JsonVal::Str("drama".into())])
++                ),
++                ("q".into(), JsonVal::Array(Vec::new())),
++            ])
++        );
++
++        let flat = alloc(vm, "Ljava/util/LinkedHashMap;", Native::Map(vec![(k2, a)])).unwrap();
++        let encoder = json_encoder(vm).unwrap();
++        host_serializer_serialize(vm, &[direct, encoder, flat]).unwrap();
++        assert!(matches!(
++            payload(vm, encoder),
++            Some(Native::JsonEncoder { value: Some(JsonVal::Object(m)), .. })
++                if *m == vec![("q".to_string(), JsonVal::Str("action".into()))]
++        ));
++    }
 +
 +    /// AllManga's generated serializers `sget` these singletons. They are not in the APK.
 +    #[test]
