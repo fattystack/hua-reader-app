@@ -16,7 +16,7 @@ final class UpdatesTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["updates-segment-new"].isSelected)
         XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Yesterday"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Checked 5 minutes ago'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Checked 5 min ago'")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts["No updates"].exists)
         snap("30-updates-list")
 

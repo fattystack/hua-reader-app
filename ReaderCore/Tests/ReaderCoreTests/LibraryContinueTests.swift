@@ -47,8 +47,8 @@ import Testing
         #expect(UpdateFeed.caption(checkedAt: nil, now: now, unread: 3) == nil)
         #expect(UpdateFeed.caption(checkedAt: now.addingTimeInterval(-10), now: now, unread: 0) == "Checked just now")
         #expect(UpdateFeed.caption(checkedAt: now.addingTimeInterval(-10), now: now, unread: 6) == "Checked just now · 6 new")
-        let older = UpdateFeed.caption(checkedAt: now.addingTimeInterval(-300), now: now, unread: 0) ?? ""
-        #expect(older.hasPrefix("Checked "))
-        #expect(!older.contains("just now"))
+        let older = UpdateFeed.caption(checkedAt: now.addingTimeInterval(-720), now: now, unread: 6) ?? ""
+        #expect(older.hasPrefix("Checked 12 min ago"))
+        #expect(older.hasSuffix(" · 6 new"))
     }
 }

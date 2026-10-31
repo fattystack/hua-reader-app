@@ -69,7 +69,7 @@ final class NovelTests: ReaderUITestCase {
     func testLibraryFiltersNovels() {
         launchWithNovel()
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 10))
-        app.buttons["Filter"].tap()
+        openLibraryFilter()
         let novels = app.buttons["Novels"]
         XCTAssertTrue(novels.waitForExistence(timeout: 5))
         novels.tap()

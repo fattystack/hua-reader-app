@@ -27,7 +27,7 @@ final class SeriesExtrasTests: ReaderUITestCase {
         snap("60-series-extras")
 
         // Share moved into the ⋯ menu with Open in browser, Migrate and Edit categories.
-        app.buttons["More"].tap()
+        app.navigationBars.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Open in browser"].exists)
         XCTAssertTrue(app.buttons["Migrate"].exists)
