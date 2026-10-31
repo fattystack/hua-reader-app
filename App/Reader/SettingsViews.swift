@@ -142,9 +142,11 @@ struct ReaderDefaultsView: View {
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
+    @AppStorage(Labs.novelsKey) private var novels = false
 
     var body: some View {
         ReaderSettingsPage {
+            if novels { NovelDefaultsSection() }
             Section {
                 HStack {
                     Image(systemName: "sun.min").accessibilityHidden(true)
@@ -165,6 +167,38 @@ struct ReaderDefaultsView: View {
             }
         }
         .sheet(isPresented: $showPaywall) { PaywallView() }
+    }
+}
+
+/// More > Reader, with Labs > Light novels on: the novel reader's page turn, theme and type, the same settings
+/// its Aa sheet edits. They apply to every novel.
+private struct NovelDefaultsSection: View {
+    @State private var settings = NovelReaderSettings.load(from: .standard)
+
+    var body: some View {
+        Section {
+            Picker("Page turn", selection: $settings.paged) {
+                Text("Pages").tag(true)
+                Text("Scroll").tag(false)
+            }
+            ReaderMenuRow(title: "Theme", selection: $settings.theme, options: NovelTheme.allCases) { $0.label }
+            ReaderMenuRow(title: "Font", selection: $settings.font, options: NovelFont.allCases) { $0.label }
+            Stepper(value: $settings.size, in: NovelReaderSettings.sizeRange) {
+                HStack {
+                    Text("Text size")
+                    Spacer()
+                    Text("\(settings.size) pt").monospacedDigit().foregroundStyle(Color.secondary)
+                }
+            }
+            .accessibilityValue("\(settings.size) points")
+            ReaderMenuRow(title: "Spacing", selection: $settings.spacing, options: NovelSpacing.allCases) { $0.label }
+        } header: {
+            ListHeader("Light novels")
+        } footer: {
+            Text("Applies to all novels. Aa in the novel reader changes these same settings. Keep screen on applies to novels too.")
+        }
+        .onAppear { settings = NovelReaderSettings.load(from: .standard) }
+        .onChange(of: settings) { _, updated in updated.save(to: .standard) }
     }
 }
 
