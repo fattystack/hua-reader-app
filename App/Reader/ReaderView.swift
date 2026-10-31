@@ -272,6 +272,8 @@ struct ReaderView: View {
                         try? modelContext.save()
                     },
                     goTo: goTo,
+                    previousChapter: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
+                    nextChapter: nextChapter.map { link in { openChapter(link.id, motion: .forward) } },
                     onSettings: { showDisplay = true }
                 )
                 .padding(.horizontal, 20)
