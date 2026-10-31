@@ -120,7 +120,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var nightLightMultiplies = true
     private var transitionModel = ChapterTransitionModel.empty
     private var dragStartedOn: ChapterEdge?
-    private var singleTap: UITapGestureRecognizer?
+    private let tapFilter = CoastingTapFilter()
     private let leadingSlot = UIView()
     private let trailingSlot = UIView()
     private let leadingHost = UIHostingController(rootView: ChapterTransitionPage(edge: .previous, model: .empty))
@@ -153,17 +153,13 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         doubleTap.numberOfTapsRequired = 2
         let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
         singleTap.require(toFail: doubleTap)
+        tapFilter.isCoasting = { [weak self] in
+            guard let self else { return false }
+            return self.isDecelerating || self.slotViews.contains(where: \.isDecelerating)
+        }
+        singleTap.delegate = tapFilter
         addGestureRecognizer(doubleTap)
         addGestureRecognizer(singleTap)
-        self.singleTap = singleTap
-    }
-
-    /// A tap that lands while a flick is still coasting only stops it, as in any iOS scroll view; it does not also turn the page.
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === singleTap, isDecelerating || slotViews.contains(where: \.isDecelerating) {
-            return false
-        }
-        return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
     @available(*, unavailable)
@@ -420,6 +416,23 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
                 view.unload()
             }
         }
+    }
+}
+
+/// A tap that lands while a flick is still coasting only stops it, as in any iOS scroll view; it does not also turn the page.
+/// Checked at touch-down: by touch-up the scroll view has already stopped and no longer reports decelerating.
+@MainActor
+private final class CoastingTapFilter: NSObject, UIGestureRecognizerDelegate {
+    var isCoasting: () -> Bool = { false }
+    private var startedWhileCoasting = false
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        startedWhileCoasting = isCoasting()
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        !startedWhileCoasting
     }
 }
 
