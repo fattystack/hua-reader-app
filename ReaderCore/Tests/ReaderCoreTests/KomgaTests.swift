@@ -10,6 +10,8 @@ final class KomgaTests: XCTestCase {
                        "https://host.test/komga/api/v1/series?library_id=L1&page=2&size=50")
         XCTAssertEqual(api.page(book: "B", number: 3)?.path, "/komga/api/v1/books/B/pages/3")
         XCTAssertEqual(api.file(book: "B")?.path, "/komga/api/v1/books/B/file")
+        XCTAssertEqual(api.book(id: "B")?.path, "/komga/api/v1/books/B")
+        XCTAssertNil(api.book(id: "a/b"))
         XCTAssertTrue(api.books(series: "S", page: 0)?.absoluteString.hasSuffix("sort=metadata.numberSort,asc") ?? false)
     }
 

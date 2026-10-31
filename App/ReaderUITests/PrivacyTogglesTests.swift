@@ -31,8 +31,8 @@ final class PrivacyTogglesTests: ReaderUITestCase {
         app.buttons["Back to library"].tap()
 
         openHistory()
-        XCTAssertTrue(app.staticTexts["Page 4 of 8"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Page 5 of 8"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Page 4 of 8'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Page 5 of 8'")).firstMatch.exists)
     }
 
     func testDownloadedOnlyHidesServers() {

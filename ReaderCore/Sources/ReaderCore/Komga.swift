@@ -190,6 +190,8 @@ public struct KomgaAPI: Hashable, Sendable {
         guard Self.isValidID(id) else { return nil }
         return base.appendingPathComponent("series").appendingPathComponent(id)
     }
+    /// One book with its page count and read progress, for opening a chapter the Updates list found.
+    public func book(id: String) -> URL? { url("books/\(id)", ids: [id]) }
     public func bookThumbnail(_ id: String) -> URL? { url("books/\(id)/thumbnail", ids: [id]) }
     public func pages(book: String) -> URL? { url("books/\(book)/pages", ids: [book]) }
     /// `number` is 1-based, as the server counts.

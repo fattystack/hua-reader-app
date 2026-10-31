@@ -18,6 +18,42 @@ extension ServerRecord {
     }
 }
 
+/// Wraps a label in the link that opens a saved or streamed series on its server or source.
+/// A series whose server is gone, or whose source is not installed, keeps the label without a link.
+struct SavedSeriesLink<Label: View>: View {
+    let series: SavedSeries
+    @ViewBuilder let label: () -> Label
+    @Query private var servers: [ServerRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
+
+    var body: some View {
+        if let pkg = series.externalPkg {
+            let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
+            if installed, let route = series.externalRoute {
+                NavigationLink(value: route, label: label)
+            } else {
+                label().accessibilityHint("Install the source to open this series")
+            }
+        } else if let server = servers.first(where: { $0.id == series.serverID }), let url = URL(string: server.urlString) {
+            switch server.kind {
+            case .komga:
+                NavigationLink(value: KomgaBooksRoute(
+                    server: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name),
+                    series: KomgaSeries(id: series.seriesID, name: series.title, booksCount: series.chapterCount)
+                ), label: label)
+            case .opds, .kavita:
+                if let feed = server.resolved(series.seriesID) {
+                    NavigationLink(value: OPDSLocation(source: server.source, url: feed, title: series.title), label: label)
+                } else {
+                    label()
+                }
+            }
+        } else {
+            label()
+        }
+    }
+}
+
 /// A saved or streamed series that opens its page on the server it came from.
 struct SavedSeriesRow: View {
     let series: SavedSeries
@@ -26,7 +62,9 @@ struct SavedSeriesRow: View {
     @Query private var extensions: [InstalledExtensionRecord]
 
     var body: some View {
-        if let pkg = series.externalPkg { externalRow(pkg) } else { serverRow }
+        SavedSeriesLink(series: series) {
+            if let pkg = series.externalPkg { externalRow(pkg) } else { serverRow }
+        }
     }
 
     private func layout(_ thumbnail: some View, _ source: some View, label: String) -> some View {
@@ -48,10 +86,9 @@ struct SavedSeriesRow: View {
     }
 
     /// A series from an installed extension; without its package it is listed but cannot open.
-    @ViewBuilder
     private func externalRow(_ pkg: String) -> some View {
         let package = extensions.first { $0.pkg == pkg && $0.hasFile }
-        let content = layout(
+        return layout(
             Group {
                 if package != nil {
                     ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "")
@@ -68,37 +105,36 @@ struct SavedSeriesRow: View {
             },
             label: "\(series.title), \(subtitle), \(package?.name ?? "Source not installed")"
         )
-        if package != nil, let route = series.externalRoute {
-            NavigationLink(value: route) { content }
-        } else {
-            content.accessibilityHint("Install the source to open this series")
-        }
     }
 
-    @ViewBuilder
     private var serverRow: some View {
         let server = servers.first { $0.id == series.serverID }
-        let content = layout(
+        return layout(
             OPDSThumbnail(url: server?.resolved(series.thumbnailURL), source: server?.source ?? ServerSource(id: UUID(), username: "")),
             Group { if let server { Text(server.name).font(.caption).foregroundStyle(Theme.tertiary) } },
             label: "\(series.title), \(subtitle)"
         )
-        if let server, let url = URL(string: server.urlString) {
-            switch server.kind {
-            case .komga:
-                NavigationLink(value: KomgaBooksRoute(
-                    server: KomgaServer(source: server.source, api: KomgaAPI(base: url), title: server.name),
-                    series: KomgaSeries(id: series.seriesID, name: series.title, booksCount: series.chapterCount)
-                )) { content }
-            case .opds, .kavita:
-                if let feed = server.resolved(series.seriesID) {
-                    NavigationLink(value: OPDSLocation(source: server.source, url: feed, title: series.title)) { content }
-                } else {
-                    content
-                }
+    }
+}
+
+/// The cover of a saved series, for rows that draw their own layout.
+struct SavedSeriesCover: View {
+    let series: SavedSeries
+    @Query private var servers: [ServerRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
+
+    var body: some View {
+        if let pkg = series.externalPkg {
+            if extensions.contains(where: { $0.pkg == pkg && $0.hasFile }) {
+                ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", fills: true)
+            } else {
+                Rectangle().fill(.quaternary)
             }
         } else {
-            content
+            let server = servers.first { $0.id == series.serverID }
+            OPDSThumbnail(
+                url: server?.resolved(series.thumbnailURL), source: server?.source ?? ServerSource(id: UUID(), username: ""), fills: true
+            )
         }
     }
 }

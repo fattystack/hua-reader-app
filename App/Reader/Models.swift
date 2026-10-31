@@ -144,9 +144,17 @@ final class UpdateRecord {
     var thumbnailURL: String?
     /// The OPDS sub-catalog that lists the chapter; nil for Komga, which opens at its server.
     var linkURL: String?
+    /// The chapter's id on its server (a Komga book id or an OPDS entry id), so the row can open that chapter.
+    /// Nil on records written before this field existed; those open the feed or server instead.
+    var chapterID: String?
+    /// When the user opened or marked the chapter read from the Updates list. Nil shows the row as unread.
+    var readAt: Date?
+
+    var isRead: Bool { readAt != nil }
 
     init(_ chapter: WatchedChapter, serverName: String, foundAt: Date = .now) {
         self.key = chapter.key
+        self.chapterID = chapter.id
         self.serverID = chapter.serverID
         self.serverName = serverName
         self.seriesTitle = chapter.seriesTitle

@@ -3,7 +3,8 @@ import SwiftData
 import SwiftUI
 
 /// Pushed by value: a closure-pushed page would stay on top of any value route opened from it.
-private enum LibraryPage: Hashable { case history, updates }
+/// Both land on the same Updates page (UX 17); the case picks the segment.
+enum LibraryPage: Hashable { case history, updates }
 
 struct LocalSeriesRoute: Hashable {
     var name: String
@@ -14,6 +15,7 @@ struct LocalSeriesRoute: Hashable {
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(ImportController.self) private var importer
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
@@ -31,12 +33,13 @@ struct LibraryView: View {
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
 
-    @ScaledMetric(relativeTo: .subheadline) private var tabFont: CGFloat = 14
-
     @State private var query = ""
     @State private var searching = false
     @State private var showOptions = false
-    @State private var showCategories = false
+    /// The header pill is expanded. Closes on navigation and when the tab goes away (UX 16).
+    @State private var menuOpen = false
+    /// The local comic the Continue card opens.
+    @State private var resumeID: UUID?
     @State private var pendingDeleteID: String?
     @State private var path = NavigationPath()
 
@@ -49,15 +52,31 @@ struct LibraryView: View {
 
     private var filter: CategoryFilter { CategoryFilter.from(storageKey: filterRaw) }
 
+    /// The pills are All plus the user's categories; a stored Default or deleted-category choice falls back to All.
     private var resolvedFilter: CategoryFilter {
-        if case .category(let id) = filter, !categories.contains(where: { $0.id.uuidString == id }) {
+        switch filter {
+        case .uncategorized:
             return .all
+        case .category(let id) where !categories.contains(where: { $0.id.uuidString == id }):
+            return .all
+        default:
+            return filter
         }
-        return filter
     }
 
+    /// Three columns on iPhone; iPad keeps a flowing grid of about the same cover size.
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 104, maximum: 200), spacing: 10)]
+        if sizeClass == .compact {
+            return Array(repeating: GridItem(.flexible(), spacing: Theme.gridColumnGap), count: 3)
+        }
+        return [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: Theme.gridColumnGap)]
+    }
+
+    private var hasUnreadUpdates: Bool {
+        UpdateFeed.hasUnseen(
+            newestFoundAt: updates.first?.foundAt,
+            seenAt: updatesSeenAt > 0 ? Date(timeIntervalSince1970: updatesSeenAt) : nil
+        )
     }
 
     var body: some View {
@@ -78,10 +97,7 @@ struct LibraryView: View {
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
-                switch page {
-                case .history: HistoryView()
-                case .updates: UpdatesView()
-                }
+                UpdatesView(segment: page == .history ? .history : .newChapters)
             }
             .navigationDestination(for: UUID.self) { id in
                 if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
@@ -102,7 +118,7 @@ struct LibraryView: View {
             } message: {
                 Text(deleteMessage(pending, keepsSeries: pendingEntry?.saved != nil))
             }
-            .sheet(isPresented: $showCategories) { CategoryManagerView() }
+            .modifier(ReaderCover(comicID: $resumeID))
             .sheet(isPresented: $showOptions) {
                 LibraryOptionsSheet(state: state) { stateRaw = $0.json() }
                     .presentationDetents([.large])
@@ -116,6 +132,9 @@ struct LibraryView: View {
                 return true
             }
             .onAppear(perform: persistMigratedStateIfNeeded)
+            // Leaving the tab or pushing a page puts the header back to the single ☰ button.
+            .onDisappear { menuOpen = false }
+            .onChange(of: path.count) { _, _ in menuOpen = false }
         }
     }
 
@@ -155,12 +174,13 @@ struct LibraryView: View {
             LibraryCatalog.filtered(all, category: resolvedFilter, filters: state.filters, query: query),
             by: state.ordering
         )
+        // Default (uncategorised) is not a pill in v4; those series are under All.
         let tabs = LibraryCatalog.tabs(
             series: all,
             categories: categories.map { ($0.id.uuidString, $0.name) },
             filters: state.filters,
             query: query
-        )
+        ).filter { $0.filter != .uncategorized }
         let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
         let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
         let entries = shown.map { entry(for: $0, comicsByID: comicsByID, savedByID: savedByID) }
@@ -170,87 +190,157 @@ struct LibraryView: View {
     @ViewBuilder
     private func content(_ snapshot: LibrarySnapshot, state: LibraryScreenState) -> some View {
         let display = state.display
+        // The pills are the user's categories; with none there is nothing to pick, so the row goes.
+        let showPills = !categories.isEmpty
+        let resume = continueTarget(snapshot)
         ScrollView {
-            categoryTabs(snapshot.tabs, showCounts: display.showTabCounts)
-            if let line = state.filters.summaryLine {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(line)
-                        .font(.footnote)
-                        .foregroundStyle(.primary.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Clear", action: clearFilters)
-                        .font(.footnote.weight(.semibold))
-                        .accessibilityLabel("Clear filters")
-                        // 44pt tap target inside the 32pt row: the negative padding gives the height back.
-                        .frame(minHeight: 44)
-                        .padding(.vertical, -6)
+            VStack(alignment: .leading, spacing: 0) {
+                if showPills {
+                    // The 44pt tap targets add 6pt above the 32pt pills, so 14 here reads as 20 from the title.
+                    categoryPills(snapshot.tabs).padding(.top, 14)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, Theme.margin)
-                .padding(.bottom, 10)
-            }
-            if snapshot.entries.isEmpty {
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ContentUnavailableView {
-                        Label("No series match", systemImage: "line.3.horizontal.decrease")
-                    } description: {
-                        Text("Filters apply to every series: on this iPhone, Komga, Kavita, OPDS and external.")
-                    } actions: {
-                        Button("Clear filters", action: clearFilters)
+                if let resume {
+                    LibraryContinueCard(target: resume)
+                        .padding(.horizontal, Theme.margin)
+                        .padding(.top, showPills ? 24 : 20)
+                }
+                if let line = state.filters.summaryLine {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(.primary.opacity(0.85))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Clear", action: clearFilters)
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityLabel("Clear filters")
+                            // 44pt tap target inside the 32pt row: the negative padding gives the height back.
+                            .frame(minHeight: 44)
+                            .padding(.vertical, -6)
                     }
-                    .padding(.top, 32)
-                } else {
-                    ContentUnavailableView.search(text: query)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, 20)
+                }
+                if snapshot.entries.isEmpty {
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ContentUnavailableView {
+                            Label("No series match", systemImage: "line.3.horizontal.decrease")
+                        } description: {
+                            Text("Filters apply to every series: on this iPhone, Komga, Kavita, OPDS and external.")
+                        } actions: {
+                            Button("Clear filters", action: clearFilters)
+                        }
                         .padding(.top, 32)
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                            .padding(.top, 32)
+                    }
+                } else if display.grid {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.gridRowGap) {
+                        ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
+                    }
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, showPills || resume != nil ? 28 : 20)
+                    .padding(.bottom, 24)
+                    .accessibilityIdentifier("library-grid")
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(snapshot.entries) { entry in seriesLink(entry) { listRow(entry) } }
+                    }
+                    .padding(.top, showPills || resume != nil ? 20 : 8)
+                    .padding(.bottom, 24)
+                    .accessibilityIdentifier("library-list")
                 }
-            } else if display.grid {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
-                }
-                .padding(.horizontal, Theme.margin)
-                .padding(.bottom, 24)
-                .accessibilityIdentifier("library-grid")
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(snapshot.entries) { entry in seriesLink(entry) { listRow(entry) } }
-                }
-                .padding(.bottom, 24)
-                .accessibilityIdentifier("library-list")
             }
         }
     }
 
-    private func categoryTabs(_ tabs: [LibraryTab], showCounts: Bool) -> some View {
+    /// Quiet pills: the selected one on the raised surface, the rest plain grey. No counts; those live in the filter sheet.
+    private func categoryPills(_ tabs: [LibraryTab]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(tabs) { tab in
                     let selected = tab.filter == resolvedFilter
                     Button { filterRaw = tab.filter.storageKey } label: {
-                        HStack(spacing: 6) {
-                            Text(tab.title).font(.system(size: tabFont, weight: .semibold))
-                            if showCounts {
-                                Text("\(tab.count)")
-                                    .font(.system(size: tabFont, weight: .medium))
-                                    .opacity(selected ? 0.75 : 0.5)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .foregroundStyle(selected ? Theme.label : Theme.secondary)
-                        .background(selected ? Theme.raised : .clear, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        Text(tab.title)
+                            .font(.system(size: 15, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? Theme.label : Theme.secondary)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: Theme.pillHeight)
+                            .background(selected ? Theme.raised : .clear, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(showCounts ? "\(tab.title), \(tab.count)" : tab.title)
+                    .accessibilityLabel(tab.title)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Theme.margin)
         }
-        .padding(.bottom, 6)
+    }
+
+    /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
+    /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
+    private func continueTarget(_ snapshot: LibrarySnapshot) -> LibraryContinueTarget? {
+        let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+        let savedByID = Dictionary(savedSeries.map { ("saved:" + stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
+        var candidates = comics.map { comic in
+            ContinueCandidate(
+                id: comic.id.uuidString, lastReadAt: comic.lastReadAt, finished: comic.progress == .finished,
+                hiddenAt: comic.hiddenFromHistoryAt
+            )
+        }
+        candidates += savedSeries.map { series in
+            ContinueCandidate(
+                id: "saved:" + stableID(series), lastReadAt: series.lastReadAt,
+                // The series record only knows the last chapter opened; reaching the last one counts as finished.
+                finished: series.chapterCount > 0 && series.lastChapter >= series.chapterCount,
+                hiddenAt: series.hiddenFromHistoryAt
+            )
+        }
+        guard let pick = LibraryContinue.pick(candidates) else { return nil }
+        if let comic = comicsByID[pick.id] {
+            let left = LibraryContinue.pagesLeftText(comic.libraryItem().pagesLeft)
+                ?? SeriesDetailCopy.pageText(page: comic.lastPage + 1, of: comic.pageCount)
+            let chapter = comic.seriesName.flatMap { $0.isEmpty ? nil : comic.title }
+            return LibraryContinueTarget(
+                title: comic.seriesName.flatMap { $0.isEmpty ? nil : $0 } ?? comic.title,
+                detail: [chapter, left].compactMap { $0 }.joined(separator: " · "),
+                fraction: comic.progress.fraction,
+                cover: .file(comic.id, comic.coverFileName),
+                hint: "Opens the reader at the saved page",
+                open: { resumeID = comic.id }
+            )
+        }
+        guard let series = savedByID[pick.id],
+              let library = snapshot.all.first(where: { $0.origin == .saved(stableID(series)) }) else { return nil }
+        let files = library.chapterIDs.compactMap { comicsByID[$0] }
+        let target = destination(library, files: files, saved: series)
+        // A card that could not open anything would be a dead button.
+        if case .blocked = target { return nil }
+        return LibraryContinueTarget(
+            title: series.title,
+            detail: [series.lastChapterTitle, "Page \(series.lastPage + 1)"].compactMap { $0 }.joined(separator: " · "),
+            fraction: series.chapterCount > 0 ? Double(series.lastChapter) / Double(series.chapterCount) : nil,
+            cover: cover(saved: series, file: library.coverChapterID.flatMap { comicsByID[$0] } ?? files.first),
+            hint: "Opens the series",
+            open: { open(target) }
+        )
+    }
+
+    /// Pushes a series destination from somewhere other than a row.
+    private func open(_ destination: LibraryDestination) {
+        switch destination {
+        case .comic(let id): path.append(id)
+        case .local(let route): path.append(route)
+        case .komga(let route): path.append(route)
+        case .opds(let location): path.append(location)
+        case .external(let route): path.append(route)
+        case .blocked: break
+        }
     }
 
     @ViewBuilder
@@ -279,46 +369,62 @@ struct LibraryView: View {
         }
     }
 
+    /// v4 card: the cover with a quiet unread pill, then the title under it. The cover and title are the card.
     @ViewBuilder
     private func gridCard(_ entry: LibraryEntry, display: LibraryDisplay) -> some View {
         let series = entry.series
-        Color.clear
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .overlay { cover(entry, maxPixel: 720) }
-            .overlay(alignment: .bottom) { CoverTitleOverlay(title: series.title) }
-            .overlay(alignment: .topLeading) {
-                if display.showUnreadBadge, let badge = series.badge {
-                    CoverBadge(highlight: badge.unread, total: badge.total).padding(6)
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear
+                .aspectRatio(Theme.gridCoverRatio, contentMode: .fit)
+                .overlay { cover(entry, maxPixel: 720) }
+                .overlay(alignment: .topLeading) {
+                    if display.showUnreadBadge, series.unread > 0 {
+                        Text("\(series.unread)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 22)
+                            .background(Theme.coverBadgeFill, in: Capsule())
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                if display.showDownloadBadge, series.downloaded > 0 {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .padding(6)
-                        .accessibilityHidden(true)
+                .overlay(alignment: .topTrailing) {
+                    if display.showDownloadBadge, series.downloaded > 0 {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Theme.coverBadgeFill, in: Capsule())
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if display.showSourceBadge {
-                    Text(series.source.label)
-                        .font(.system(size: 9, weight: .bold))
-                        .textCase(.uppercase)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .padding(6)
-                        .accessibilityHidden(true)
+                .overlay(alignment: .bottomTrailing) {
+                    if display.showSourceBadge {
+                        Text(series.source.label)
+                            .font(.system(size: 9, weight: .bold))
+                            .textCase(.uppercase)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Theme.coverBadgeFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(gridLabel(series, blocked: entry.blocked))
-            .accessibilityHint(hint(entry))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            Text(series.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.label)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(gridLabel(series, blocked: entry.blocked))
+        .accessibilityHint(hint(entry))
     }
 
     @ViewBuilder
@@ -380,18 +486,8 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder
     private func cover(_ entry: LibraryEntry, maxPixel: CGFloat) -> some View {
-        switch entry.cover {
-        case .file(let id, let file):
-            FileImage(url: LibraryFiles.pageURL(id: id, file: file), maxPixel: maxPixel)
-        case .remote(let url, let source):
-            OPDSThumbnail(url: url, source: source)
-        case .external(let pkg, let source, let url):
-            ExternalCover(pkg: pkg, source: source, url: url)
-        case .empty:
-            Rectangle().fill(.quaternary)
-        }
+        LibraryCoverView(cover: entry.cover, maxPixel: maxPixel)
     }
 
     private var emptyLibrary: some View {
@@ -407,65 +503,43 @@ struct LibraryView: View {
         }
     }
 
+    /// One ☰ button (UX 16). Open, it holds History, Updates, Search and Filter; the badge dot means unread new chapters.
     @ToolbarContentBuilder
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
-        let hasUnreadUpdates = (updates.first?.foundAt.timeIntervalSince1970 ?? 0) > updatesSeenAt
-        ToolbarItem(placement: .topBarLeading) {
-            HStack(spacing: 0) {
-                NavigationLink(value: LibraryPage.history) {
-                    Image(systemName: "clock").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("History")
-                NavigationLink(value: LibraryPage.updates) {
-                    Image(systemName: "bell")
-                        .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) {
-                            Circle()
-                                .fill(Theme.accent)
-                                .frame(width: 7, height: 7)
-                                .overlay { Circle().strokeBorder(Theme.background, lineWidth: 1.5) }
-                                .opacity(hasUnreadUpdates ? 1 : 0)
-                                .offset(x: -8, y: 10)
-                                .accessibilityHidden(true)
-                        }
-                }
-                .accessibilityLabel("Updates")
-                .accessibilityValue(hasUnreadUpdates ? "New chapters" : "")
-            }
-            .buttonStyle(.borderless)
-            .modifier(LibraryToolGlass())
+        // The pill draws its own glass; on iOS 26 the item's shared background would add a second, 206pt-wide one.
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: 0) {
-                Button { searching.toggle() } label: {
-                    Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Search")
-                Button(action: presentOptions) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) {
-                        Circle()
-                            .fill(Theme.accent)
-                            .frame(width: 8, height: 8)
-                            .overlay { Circle().strokeBorder(Theme.background, lineWidth: 1.5) }
-                            .opacity(state.filters.activeCount > 0 ? 1 : 0)
-                            .offset(x: -8, y: 10)
-                            .accessibilityHidden(true)
-                        }
-                }
-                .accessibilityLabel("Filter")
-                .accessibilityValue(state.filters.activeCount > 0 ? "\(state.filters.activeCount) filters" : "No filters")
-                Menu {
-                    Button("Edit Categories", systemImage: "folder") { showCategories = true }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("More")
+    }
+
+    private func headerMenu(_ state: LibraryScreenState) -> some View {
+        LibraryHeaderMenu(
+            isOpen: $menuOpen,
+            hasNewChapters: hasUnreadUpdates,
+            filterCount: state.filters.activeCount,
+            history: { openPage(.history) },
+            updates: { openPage(.updates) },
+            search: {
+                closeMenu()
+                searching = true
+            },
+            filter: {
+                closeMenu()
+                presentOptions()
             }
-            .buttonStyle(.borderless)
-            .modifier(LibraryToolGlass())
-        }
+        )
+    }
+
+    /// Collapses the pill with the same spring it opened with.
+    private func closeMenu() {
+        withAnimation(reduceMotion ? nil : LibraryHeaderMenu.grow) { menuOpen = false }
+    }
+
+    private func openPage(_ page: LibraryPage) {
+        menuOpen = false
+        path.append(page)
     }
 
     @ViewBuilder
@@ -689,7 +763,7 @@ struct LibraryView: View {
         } else if let unread = series.badge?.unread {
             progress = "\(unread) unread of \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         } else {
-            // No unread chapters left: say so, since the cover badge only shows the total.
+            // No unread chapters left: say so, since the cover then carries no badge.
             progress = "Finished, \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         }
         return joined(series.title, progress, series.onHold ? "On Hold" : nil, blocked)
@@ -744,23 +818,6 @@ private enum LibraryDestination {
     case opds(OPDSLocation)
     case external(ExternalSeriesRoute)
     case blocked(String)
-}
-
-private enum LibraryCover {
-    case file(UUID, String)
-    case remote(URL?, ServerSource)
-    case external(String, Int, String)
-    case empty
-}
-
-private struct LibraryToolGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *), Theme.usesGlass {
-            content.foregroundStyle(Theme.label).glassEffect(.regular, in: Capsule())
-        } else {
-            content.foregroundStyle(Theme.label)
-        }
-    }
 }
 
 struct ReaderCover: ViewModifier {

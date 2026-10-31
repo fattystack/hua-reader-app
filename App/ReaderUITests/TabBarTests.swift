@@ -10,12 +10,14 @@ final class TabBarTests: ReaderUITestCase {
         for name in ["History", "Updates"] { XCTAssertFalse(tab(name).exists, name) }
         snap("70-tab-bar-library")
 
-        // Both open from Library's header instead.
+        // Both open from Library's header menu instead: one Updates page, the clock on its History segment.
         openHistory()
-        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Updates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["updates-segment-history"].isSelected)
         closeUpdates()
         openUpdates()
         XCTAssertTrue(app.navigationBars["Updates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["updates-segment-new"].isSelected)
     }
 
     func testBarSitsOnTheEdgeGapAndClearsPushedPages() {

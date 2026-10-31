@@ -49,20 +49,35 @@ class ReaderUITestCase: XCTestCase {
         return system.exists ? system : app.buttons["tab-\(name)"]
     }
 
-    /// History is pushed from the clock in Library's navigation bar.
-    func openHistory() {
+    /// The one ☰ button in Library's header (UX 16). Closed it reads "History, updates, search and filter"; open, "Close menu".
+    var libraryMenuButton: XCUIElement { app.buttons["library-menu"].firstMatch }
+
+    /// Expands the header pill so History, Updates, Search and Filter are on screen.
+    func openLibraryMenu() {
         tab("Library").tap()
-        let clock = app.buttons["History"].firstMatch
-        XCTAssertTrue(clock.waitForExistence(timeout: 5))
-        clock.tap()
+        XCTAssertTrue(libraryMenuButton.waitForExistence(timeout: 5))
+        if libraryMenuButton.label != "Close menu" { libraryMenuButton.tap() }
+        XCTAssertTrue(app.buttons["Filter"].waitForExistence(timeout: 5))
     }
 
-    /// Updates is pushed from the bell in Library's navigation bar.
+    /// History is the clock in Library's header menu; it lands on the Updates page's History segment.
+    func openHistory() {
+        openLibraryMenu()
+        app.buttons["History"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["updates-segment-history"].waitForExistence(timeout: 5))
+    }
+
+    /// Updates is the bell in Library's header menu; it lands on the New chapters segment.
     func openUpdates() {
-        tab("Library").tap()
-        let bell = app.buttons["Updates"].firstMatch
-        XCTAssertTrue(bell.waitForExistence(timeout: 5))
-        bell.tap()
+        openLibraryMenu()
+        app.buttons["Updates"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["updates-segment-new"].waitForExistence(timeout: 5))
+    }
+
+    /// The Library filter sheet, from the header menu.
+    func openLibraryFilter() {
+        openLibraryMenu()
+        app.buttons["Filter"].firstMatch.tap()
     }
 
     func closeUpdates() {
@@ -119,11 +134,10 @@ class ReaderUITestCase: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
-    /// The library search field. The toolbar Search button presents it.
+    /// The library search field. Search in the header menu presents it.
     func revealLibrarySearch() -> XCUIElement {
-        let button = app.buttons["Search"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        button.tap()
+        openLibraryMenu()
+        app.buttons["Search"].firstMatch.tap()
         return app.searchFields.firstMatch
     }
 }
