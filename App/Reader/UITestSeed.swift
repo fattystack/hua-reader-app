@@ -50,6 +50,8 @@ enum UITestSeed {
         try? FileManager.default.removeItem(at: LibraryFiles.root())
         // Streamed chapters cache their pages; a run must start without the last run's.
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("external"))
+        try? FileManager.default.removeItem(at: ExternalOfflineCache.root)
+        try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SourceCovers"))
         for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey, Labs.novelsKey, NovelReaderSettings.key] {
             UserDefaults.standard.removeObject(forKey: key)
         }

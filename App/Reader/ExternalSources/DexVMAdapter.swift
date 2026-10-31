@@ -98,6 +98,16 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         }
     }
 
+    /// The engine's error text from a failed answer, for the Details button.
+    private static func errorText(_ answer: Result<String, ExternalSourceError>) -> String? {
+        switch answer {
+        case .failure(let error): return error.detail ?? error.message
+        case .success(let raw):
+            let obj = raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            return obj?["error"] as? String
+        }
+    }
+
     private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let job = Once<String>()
         let raw = try await withTaskCancellationHandler {
@@ -117,8 +127,12 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                     if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
                     // Read the trace here, before the caller resumes. A recovered success is left alone.
                     let challenge = self.bridge.trace.take()
+                    let offline = self.bridge.trace.takeOffline()
                     if let blocked = EngineCallResult.botCheckURL(callFailed: Self.callFailed(answer), challenge: challenge) {
                         answer = .failure(.botCheck(url: blocked, packageID: self.bridge.packageID))
+                    } else if offline, Self.callFailed(answer) {
+                        // Only the bridge saw the URLError, so only it can tell "no connection" from "site down".
+                        answer = .failure(.offline(detail: Self.errorText(answer)))
                     }
                     // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
                     let abandoned = job.isFinished
@@ -231,6 +245,9 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
                 ]
             } else {
                 out["message"] = error?.localizedDescription ?? "no response"
+                if let ns = error as NSError?, EngineOffline.isPhoneOffline(domain: ns.domain, code: ns.code) {
+                    bridge?.trace.noteOffline()
+                }
             }
             sem.signal()
         }.resume()

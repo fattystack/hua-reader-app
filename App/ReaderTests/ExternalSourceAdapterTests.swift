@@ -76,6 +76,20 @@ final class ExternalSourceAdapterTests: XCTestCase {
         XCTAssertEqual(engine.detail, "resolution error: class not found: Lkotlinx/serialization/json/JsonElementSerializer;\nmore")
     }
 
+    func testNoResponseReadsAsOfflineNotAnEngineCrash() {
+        // The engine's "HTTP 0" also means a site that is down; only the bridge's URLError decides offline.
+        XCTAssertFalse(ExternalSourceError.failed("uncaught java.io.IOException: HTTP 0").isOffline)
+        let offline = ExternalSourceError.offline(detail: "uncaught java.io.IOException: HTTP 0")
+        XCTAssertTrue(offline.isOffline)
+        XCTAssertEqual(offline.message, ExternalSourceError.offlineMessage)
+        XCTAssertEqual(offline.detail, "uncaught java.io.IOException: HTTP 0")
+
+        let urlError = ExternalSourceError.of(URLError(.notConnectedToInternet))
+        XCTAssertTrue(urlError.isOffline)
+        XCTAssertFalse(ExternalSourceError.of(URLError(.badServerResponse)).isOffline)
+        XCTAssertFalse(ExternalSourceError.of(URLError(.cannotConnectToHost)).isOffline)
+    }
+
     func testEngineReportsAMissingOrBrokenAPKInsteadOfCrashing() async throws {
         let missing = DexVMAdapter(apkPath: "/nonexistent/x.apk")
         do { _ = try await missing.sources(); XCTFail("should fail") } catch { XCTAssertTrue(error is ExternalSourceError) }

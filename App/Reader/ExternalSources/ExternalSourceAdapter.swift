@@ -100,7 +100,11 @@ struct ExternalSourceError: LocalizedError, Sendable {
     var checkURL: URL?
     /// The package whose jar should receive the clearance. Nil for every other failure.
     var packageID: String?
+    /// True when the request never reached the site: no Wi-Fi or cellular, or the connection dropped.
+    var isOffline = false
     var errorDescription: String? { message }
+
+    static let offlineMessage = "No internet connection. Downloaded chapters still open."
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
 
@@ -135,6 +139,12 @@ struct ExternalSourceError: LocalizedError, Sendable {
         return nil
     }
 
+    /// A call whose request failed because the phone has no connection. The bridge decides, from the URLError;
+    /// "HTTP 0" alone also means a site that is down, so the engine's text is never used to decide.
+    static func offline(detail: String?) -> ExternalSourceError {
+        ExternalSourceError(message: offlineMessage, detail: detail, isOffline: true)
+    }
+
     /// The extension parsed a response it no longer understands. Engine gaps stay on the generic line.
     private static func upstreamBroken(_ text: String) -> Bool {
         let lower = text.lowercased()
@@ -150,7 +160,11 @@ struct ExternalSourceError: LocalizedError, Sendable {
         )
     }
     static func of(_ error: Error) -> ExternalSourceError {
-        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
+        if let known = error as? ExternalSourceError { return known }
+        let ns = error as NSError
+        // Only the phone's own connection: a site that is down or unreachable is not "No internet".
+        if EngineOffline.isPhoneOffline(domain: ns.domain, code: ns.code) { return .offline(detail: error.localizedDescription) }
+        return ExternalSourceError(message: error.localizedDescription)
     }
 }
 

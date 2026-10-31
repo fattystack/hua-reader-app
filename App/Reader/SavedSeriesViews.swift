@@ -91,7 +91,7 @@ struct SavedSeriesRow: View {
         return layout(
             Group {
                 if package != nil {
-                    ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", radius: Theme.thumbRadius)
+                    ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", radius: Theme.thumbRadius, keep: true)
                 } else {
                     Rectangle().fill(.quaternary).aspectRatio(2.0 / 3.0, contentMode: .fit)
                 }
@@ -126,7 +126,7 @@ struct SavedSeriesCover: View {
     var body: some View {
         if let pkg = series.externalPkg {
             if extensions.contains(where: { $0.pkg == pkg && $0.hasFile }) {
-                ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", fills: true)
+                ExternalCover(pkg: pkg, source: series.externalSource, url: series.thumbnailURL ?? "", fills: true, keep: true)
             } else {
                 Rectangle().fill(.quaternary)
             }

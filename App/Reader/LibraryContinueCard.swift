@@ -21,7 +21,7 @@ struct LibraryCoverView: View {
         case .remote(let url, let source):
             OPDSThumbnail(url: url, source: source, fills: true)
         case .external(let pkg, let source, let url):
-            ExternalCover(pkg: pkg, source: source, url: url, fills: true)
+            ExternalCover(pkg: pkg, source: source, url: url, fills: true, keep: true)
         case .empty:
             Rectangle().fill(.quaternary)
         }

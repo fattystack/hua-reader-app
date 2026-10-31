@@ -12,9 +12,22 @@ enum ExternalChapterDownload {
         "external/" + SHA256.hash(data: Data("\(pkg)\n\(source)\n\(chapter.url)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The source's page list, saved for later. Offline, the list saved last time stands in, so a chapter
+    /// streamed before reopens from the pages the reader kept in Caches.
     static func pages(pkg: String, source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] {
-        let pages = try await ExternalSources.adapter(pkg).pages(source: source, chapter: chapter)
+        let pages: [ExternalPage]
+        do {
+            pages = try await ExternalSources.adapter(pkg).pages(source: source, chapter: chapter)
+        } catch {
+            let failure = ExternalSourceError.of(error)
+            if failure.isOffline, let saved = ExternalOfflineCache.pages(pkg: pkg, source: source, chapter: chapter), !saved.isEmpty {
+                return saved
+            }
+            if failure.isOffline { throw failure }
+            throw error
+        }
         guard !pages.isEmpty else { throw ExternalSourceError(message: "This chapter has no pages.") }
+        ExternalOfflineCache.savePages(pages, pkg: pkg, source: source, chapter: chapter)
         return pages
     }
 
