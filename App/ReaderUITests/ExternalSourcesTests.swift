@@ -201,7 +201,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         dismissReaderSheet()
         app.buttons["Close"].tap()
 
-        // No icon on the row: Download is on the swipe, and the downloaded copy opens from the long-press.
+        // Download is also on the swipe, and the downloaded copy opens from the long-press.
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeLeft()
@@ -209,7 +209,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(download.waitForExistence(timeout: 5))
         download.tap()
 
-        // Downloaded is a filter, not a glyph: the sheet narrows the list to the chapter once its file is in.
+        // The Downloaded filter narrows the list to the chapter once its file is in.
         app.buttons["Sort and filter chapters"].tap()
         let downloaded = app.switches["Downloaded"]
         XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
