@@ -86,12 +86,20 @@ struct ExternalCover: View {
 
     var body: some View {
         coverShape
-            .task {
+            .task(id: url) {
                 guard !url.isEmpty else { return }
+                // A cover saved once shows from disk, with or without a connection.
+                let pkg = pkg, url = url
+                let saved = await Task.detached(priority: .userInitiated) { ExternalOfflineCache.cover(pkg: pkg, url: url) }.value
+                if let saved, let cached = UIImage(data: saved) {
+                    image = cached
+                    return
+                }
                 let adapter = await ExternalSources.adapter(pkg)
-                // shortcut: the cover goes through the page-image call with no page URL and is not cached; add a cache when grids get long.
-                guard let data = try? await adapter.image(source: source, page: ExternalPage(index: 0, name: "", url: "", image_url: url)) else { return }
-                image = UIImage(data: data)
+                guard let data = try? await adapter.image(source: source, page: ExternalPage(index: 0, name: "", url: "", image_url: url)),
+                      let fetched = UIImage(data: data) else { return }
+                ExternalOfflineCache.saveCover(data, pkg: pkg, url: url)
+                image = fetched
             }
             .accessibilityHidden(true)
     }
@@ -262,6 +270,9 @@ struct ExternalSourceView: View {
 private struct ExternalReading: Identifiable {
     let chapter: ExternalChapter
     let pages: [ExternalPage]
+    /// The downloaded copy's page files, read instead of the source when the chapter is on this device.
+    var files: [URL]? = nil
+    var count: Int { files?.count ?? pages.count }
     var id: String { chapter.url }
 }
 
@@ -414,9 +425,10 @@ struct ExternalSeriesView: View {
             let item = shownReading ?? original
             RemoteReaderView(
                 cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
-                count: item.pages.count, start: 0,
-                fetch: { [pkg = route.pkg, source = route.source, pages = item.pages] index in
-                    try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
+                count: item.count, start: 0,
+                fetch: { [pkg = route.pkg, source = route.source, pages = item.pages, files = item.files] index in
+                    if let files { return try Data(contentsOf: files[index]) }
+                    return try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
                 },
                 save: { _ in }, errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
@@ -447,7 +459,11 @@ struct ExternalSeriesView: View {
     @ViewBuilder private var failureBanner: some View {
         if let failure {
             Group {
-                if failure.checkURL != nil {
+                if failure.isOffline {
+                    Label(failure.message, systemImage: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if failure.checkURL != nil {
                     SourceLoadFailure(error: failure, prominent: false) {
                         if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
                     } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
@@ -484,15 +500,38 @@ struct ExternalSeriesView: View {
         guard let chapter = chapters.first(where: { $0.url == id }) else {
             throw ExternalSourceError(message: "That chapter isn't available.")
         }
+        if let files = downloadedFiles(chapter) {
+            chapterShift = motion
+            shownReading = ExternalReading(chapter: chapter, pages: [], files: files)
+            return
+        }
         let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
         failure = nil
         chapterShift = motion
         shownReading = ExternalReading(chapter: chapter, pages: pages)
     }
 
+    /// The downloaded copy of `chapter`, when it is in the Library.
+    private func downloadedComic(_ chapter: ExternalChapter) -> ComicRecord? {
+        guard let comic = seriesComics[DownloadItem.stem(of: chapter.name)], LibraryFiles.hasFiles(id: comic.id) else { return nil }
+        return comic
+    }
+
+    /// The page files of the downloaded copy, in order; nil when it is not on this device or is not a comic.
+    private func downloadedFiles(_ chapter: ExternalChapter) -> [URL]? {
+        guard let comic = downloadedComic(chapter), let manifest = try? LibraryFiles.readManifest(id: comic.id) else { return nil }
+        let files = manifest.pages.compactMap { LibraryFiles.pageURL(id: comic.id, file: $0.file) }
+        return files.isEmpty || files.count != manifest.pages.count ? nil : files
+    }
+
     /// Asks the source for the chapter's pages, then shows the reader; the row spins meanwhile.
     private func open(_ chapter: ExternalChapter) {
         guard opening == nil else { return }
+        // A downloaded chapter opens from the device: no request, so it works without a connection.
+        if let comic = downloadedComic(chapter) {
+            openComic = comic.id
+            return
+        }
         opening = chapter
         Task {
             do {
@@ -548,6 +587,14 @@ struct ExternalSeriesView: View {
         }
     }
 
+    /// This series' downloaded chapters as source chapters, oldest import last, for when the source can't be reached.
+    private var downloadedChapters: [ExternalChapter] {
+        seriesComics.values
+            .filter { $0.contentTypeRaw.isEmpty }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedDescending }
+            .map { ExternalChapter(name: $0.title, url: "local:\($0.id.uuidString)", date_upload: 0, scanlator: "") }
+    }
+
     /// Scanlator and upload date, whichever the source gave; nil with neither.
     private static func detail(of chapter: ExternalChapter) -> String? {
         let date = chapter.date_upload > 0
@@ -557,19 +604,29 @@ struct ExternalSeriesView: View {
     }
 
     private func load() async {
+        // What the source said last time shows straight away, and is all there is offline.
+        if chapters.isEmpty, let cached = ExternalOfflineCache.update(pkg: route.pkg, source: route.source, seriesURL: route.series.url) {
+            series = cached.manga
+            chapters = cached.chapters
+        }
         let adapter = await ExternalSources.adapter(route.pkg)
         do {
             // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
-            let result = try await adapter.update(source: route.source, series: route.series, chapters: chapters)
+            // Stand-ins for downloaded chapters are not the source's, so they stay behind.
+            let known = chapters.filter { !$0.url.hasPrefix("local:") }
+            let result = try await adapter.update(source: route.source, series: route.series, chapters: known)
             series = result.manga
             chapters = result.chapters
             saved?.refreshExternal(result.manga, chapterCount: result.chapters.count)
+            ExternalOfflineCache.saveUpdate(result, pkg: route.pkg, source: route.source, seriesURL: route.series.url)
             failure = nil
             failedChapter = nil
         } catch {
             if LoadFailure.reason(error) != nil {
                 failure = .of(error)
                 failedChapter = nil
+                // Nothing saved yet (a series opened before this cache existed): the downloaded chapters are the list.
+                if chapters.isEmpty { chapters = downloadedChapters }
             }
         }
     }

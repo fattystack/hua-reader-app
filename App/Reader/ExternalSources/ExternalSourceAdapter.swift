@@ -100,7 +100,11 @@ struct ExternalSourceError: LocalizedError, Sendable {
     var checkURL: URL?
     /// The package whose jar should receive the clearance. Nil for every other failure.
     var packageID: String?
+    /// True when the request never reached the site: no Wi-Fi or cellular, or the connection dropped.
+    var isOffline = false
     var errorDescription: String? { message }
+
+    static let offlineMessage = "No internet connection. Downloaded chapters still open."
 
     static let timeout = ExternalSourceError(message: "This source isn't responding.")
 
@@ -111,6 +115,9 @@ struct ExternalSourceError: LocalizedError, Sendable {
         let full = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = full.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
         let reason = first.count > 180 ? String(first.prefix(180)) + "…" : first
+        if isOfflineText(full) {
+            return ExternalSourceError(message: offlineMessage, detail: full.isEmpty ? nil : full, isOffline: true)
+        }
         let message: String
         if let code = blockingCode(full) {
             message = "This site is blocking the app (HTTP \(code))"
@@ -135,6 +142,22 @@ struct ExternalSourceError: LocalizedError, Sendable {
         return nil
     }
 
+    /// The app's HTTP bridge answers with status 0 when no response arrived, which the engine reports as "HTTP 0".
+    static func isOfflineText(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let markers = [
+            "not connected to the internet", "internet connection appears to be offline", "network connection was lost",
+            "a data connection is not currently allowed", "could not connect to the server",
+        ]
+        if markers.contains(where: lower.contains) { return true }
+        var rest = lower[...]
+        while let range = rest.range(of: "http 0") {
+            if !(rest[range.upperBound...].first?.isNumber ?? false) { return true }
+            rest = rest[range.upperBound...]
+        }
+        return false
+    }
+
     /// The extension parsed a response it no longer understands. Engine gaps stay on the generic line.
     private static func upstreamBroken(_ text: String) -> Bool {
         let lower = text.lowercased()
@@ -150,7 +173,13 @@ struct ExternalSourceError: LocalizedError, Sendable {
         )
     }
     static func of(_ error: Error) -> ExternalSourceError {
-        error as? ExternalSourceError ?? ExternalSourceError(message: error.localizedDescription)
+        if let known = error as? ExternalSourceError { return known }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain, [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+            NSURLErrorDataNotAllowed, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost].contains(ns.code) {
+            return ExternalSourceError(message: offlineMessage, detail: error.localizedDescription, isOffline: true)
+        }
+        return ExternalSourceError(message: error.localizedDescription)
     }
 }
 
