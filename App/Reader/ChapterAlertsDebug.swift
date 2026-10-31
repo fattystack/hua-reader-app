@@ -15,13 +15,15 @@ enum ChapterAlertsDebug {
         return "tracked=\(first.tracked) new1=\(first.new.count) new2=\(second.new.count)"
     }
 
-    /// `-UITestSeedUpdates`: five listed chapters over three days, on the fixture OPDS server, checked 5 minutes ago.
+    /// `-UITestSeedUpdates`: six chapters over three days on the fixture servers, the first streamable, checked 5 minutes ago.
     @MainActor
     static func seedUpdatesIfRequested(container: ModelContainer) {
         guard ProcessInfo.processInfo.arguments.contains("-UITestSeedUpdates") else { return }
         let context = container.mainContext
         try? context.delete(model: UpdateRecord.self)
-        let server = (try? context.fetch(FetchDescriptor<ServerRecord>()))?.first { $0.kind == .opds }
+        let servers = (try? context.fetch(FetchDescriptor<ServerRecord>())) ?? []
+        let server = servers.first { $0.kind == .opds }
+        let komga = servers.first { $0.kind == .komga }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let rows: [(String, String, String, Int)] = [
@@ -31,12 +33,17 @@ enum ChapterAlertsDebug {
         ]
         for (index, row) in rows.enumerated() {
             let chapter = WatchedChapter(
-                id: "seed\(index)", series: "seed/\(row.0)", seriesTitle: row.0, title: row.1, serverID: server?.id,
+                id: row.2, series: "seed/\(row.0)", seriesTitle: row.0, title: row.1, serverID: server?.id,
                 thumbnail: URL(string: "https://opds.test/t/\(row.2).jpg"), link: URL(string: "https://opds.test/all.xml")
             )
             let day = calendar.date(byAdding: .day, value: row.3, to: today)!
             context.insert(UpdateRecord(chapter, serverName: server?.name ?? "", foundAt: day.addingTimeInterval(Double(60 - index))))
         }
+        let book = WatchedChapter(
+            id: "v1", series: "seed/komga", seriesTitle: "Fixture Series", title: "Fixture Volume 1", serverID: komga?.id,
+            thumbnail: URL(string: "https://komga.test/api/v1/books/v1/thumbnail"), link: nil
+        )
+        context.insert(UpdateRecord(book, serverName: komga?.name ?? "", foundAt: today.addingTimeInterval(120)))
         try? context.save()
         UserDefaults.standard.set(Date.now.timeIntervalSince1970 - 300, forKey: ChapterAlerts.checkedAtKey)
         UserDefaults.standard.removeObject(forKey: ChapterAlerts.seenAtKey)

@@ -111,6 +111,10 @@ final class OPDSFixtureProtocol: URLProtocol, @unchecked Sendable {
                 let progress = komgaProgress[book.id].map { #","readProgress":{"page":\#($0.page),"completed":\#($0.completed)}"# } ?? ""
                 return #"{"id":"\#(book.id)","name":"\#(book.title)","media":{"pagesCount":3}\#(progress)}"#
             }))
+        } else if kind == "books", parts.count == 2, let (series, book) = komgaBooks.lazy.compactMap({ entry in
+            entry.value.first { $0.id == id }.map { (entry.key, $0) }
+        }).first {
+            return (json, Data(#"{"id":"\#(book.id)","name":"\#(book.title)","seriesId":"\#(series)","media":{"pagesCount":3}}"#.utf8))
         } else if kind == "books", last == "file" {
             return ("application/vnd.comicbook+zip", cbz())
         } else if last == "thumbnail" {

@@ -12,10 +12,14 @@ final class TabBarTests: ReaderUITestCase {
 
         // Both open from Library's header instead.
         openHistory()
-        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Updates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["History"].isSelected)
+        XCTAssertTrue(tab("Library").isSelected)
         closeUpdates()
         openUpdates()
         XCTAssertTrue(app.navigationBars["Updates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New chapters"].isSelected)
+        XCTAssertTrue(tab("Library").isSelected)
     }
 
     func testBarSitsOnTheEdgeGapAndClearsPushedPages() {

@@ -25,4 +25,32 @@ final class UpdateFeedTests: XCTestCase {
         let groups = UpdateFeed.groupByDay(items, date: \.date, calendar: calendar)
         XCTAssertEqual(groups.map { $0.items.map(\.name) }, [["evening", "morning"], ["old"]])
     }
+
+    func testCaptionGivesTheAgeOfTheLastCheck() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func caption(_ seconds: TimeInterval) -> String? {
+            UpdateFeed.caption(checkedAt: now.addingTimeInterval(-seconds), new: 0, now: now)
+        }
+        XCTAssertEqual(caption(30), "Checked just now")
+        XCTAssertEqual(caption(12 * 60), "Checked 12 min ago")
+        XCTAssertEqual(caption(3 * 3600), "Checked 3 hr ago")
+        XCTAssertEqual(caption(26 * 3600), "Checked 1 day ago")
+        XCTAssertEqual(caption(72 * 3600), "Checked 3 days ago")
+    }
+
+    func testCaptionAddsTheNewCount() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(UpdateFeed.caption(checkedAt: now.addingTimeInterval(-300), new: 6, now: now), "Checked 5 min ago · 6 new")
+        XCTAssertEqual(UpdateFeed.caption(checkedAt: nil, new: 6, now: now), "6 new")
+        XCTAssertNil(UpdateFeed.caption(checkedAt: nil, new: 0, now: now))
+    }
+
+    func testHistoryLineShortensTheChapter() {
+        XCTAssertEqual(
+            UpdateFeed.historyLine(chapter: "Chapter 112", page: "Page 14 of 22", time: "9:41 PM"),
+            "Ch. 112 · Page 14 of 22 · 9:41 PM"
+        )
+        XCTAssertEqual(UpdateFeed.historyLine(chapter: "Volume 3", page: "Finished", time: nil), "Volume 3 · Finished")
+        XCTAssertEqual(UpdateFeed.historyLine(chapter: nil, page: "Page 2", time: "9:41 PM"), "Page 2 · 9:41 PM")
+    }
 }

@@ -1002,7 +1002,7 @@ struct RemoteReaderView: View {
     }
 }
 
-private extension View {
+extension View {
     func komgaAlert(_ message: Binding<String?>, title: String = "Couldn't load from server", onDismiss: @escaping () -> Void = {}) -> some View {
         alert(
             title,

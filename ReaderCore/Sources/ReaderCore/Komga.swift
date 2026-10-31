@@ -179,6 +179,8 @@ public struct KomgaAPI: Hashable, Sendable {
     public func searchSeries(_ term: String) -> URL? { url("series", ["search": term, "page": "0", "size": "20"]) }
     public func latestSeries(page: Int) -> URL? { url("series/latest", ["page": "\(page)", "size": "50"]) }
     public var latestBooks: URL? { url("books/latest", ["page": "0", "size": "50"]) }
+    /// One book with its media and read progress, for opening a chapter without its series page.
+    public func book(_ id: String) -> URL? { url("books/\(id)", ids: [id]) }
     public func seriesThumbnail(_ id: String) -> URL? { url("series/\(id)/thumbnail", ids: [id]) }
     /// The series page of the Komga web app, for sharing.
     public func seriesPage(_ id: String) -> URL? {

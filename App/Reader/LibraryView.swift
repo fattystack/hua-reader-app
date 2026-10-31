@@ -79,8 +79,8 @@ struct LibraryView: View {
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
                 switch page {
-                case .history: HistoryView()
-                case .updates: UpdatesView()
+                case .history: UpdatesView(segment: .history, path: $path)
+                case .updates: UpdatesView(segment: .newChapters, path: $path)
                 }
             }
             .navigationDestination(for: UUID.self) { id in
