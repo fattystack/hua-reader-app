@@ -416,6 +416,15 @@ struct NovelPluginNovelView: View {
 
     private var resumeLocation: NovelLocation? { entry?.novelPluginLocation(in: chapters) }
 
+    /// Opened from History, Continue is pressed only when the chapter read last is in the list by title (by its saved
+    /// position only for entries that never kept a title). Otherwise Continue is Start, and pressing it for the reader
+    /// would overwrite the saved place.
+    private var lastReadIsLoaded: Bool {
+        guard resumeLocation != nil else { return false }
+        guard let title = entry?.lastChapterTitle else { return true }
+        return chapters.contains { $0.name == title }
+    }
+
     var body: some View {
         let shown = newestFirst ? Array(chapters.enumerated().reversed()) : Array(chapters.enumerated())
         let current = resumeLocation?.chapter
@@ -456,7 +465,7 @@ struct NovelPluginNovelView: View {
             cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true)),
             banner: AnyView(failureBanner),
             zoom: zoom,
-            autoResume: route.resumes && !loadingPages
+            autoResume: route.resumes && !loadingPages && lastReadIsLoaded
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)

@@ -14,7 +14,7 @@ struct UpdatesView: View {
     /// Pushes a series page onto the Library stack, so pages opened from it stack the way they do from a Library card.
     private let open: (LibraryDestination) -> Void
 
-    init(segment: Segment = .newChapters, open: @escaping (LibraryDestination) -> Void = { _ in }) {
+    init(segment: Segment = .newChapters, open: @escaping (LibraryDestination) -> Void) {
         _segment = State(initialValue: segment)
         self.open = open
     }
