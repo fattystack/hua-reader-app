@@ -562,8 +562,8 @@ struct NovelTextSheet: View {
             Text("Page turn").font(.callout)
             Spacer(minLength: 8)
             Picker("Page turn", selection: $settings.paged) {
-                Text("Scroll").tag(false)
                 Text("Pages").tag(true)
+                Text("Scroll").tag(false)
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 220)

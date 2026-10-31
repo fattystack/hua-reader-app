@@ -266,6 +266,10 @@ enum NovelPageScript {
       var ticking = false;
       var pendingTarget = null;
       var endBox = null;
+      // The page a slide is heading for, so a second tap mid-slide turns from there rather than from halfway.
+      var turnTarget = null;
+      var touchStart = null;
+      var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
       function layout() {
         root.style.setProperty('--novel-vw', window.innerWidth + 'px');
         root.style.setProperty('--novel-vh', window.innerHeight + 'px');
@@ -280,19 +284,53 @@ enum NovelPageScript {
       function scrollTo(target) {
         var max = length();
         var clamped = Math.max(0, Math.min(max, target));
+        turnTarget = null;
         if (paged) { window.scrollTo(snap(clamped), 0); } else { window.scrollTo(0, clamped); }
       }
+      // A tap turn slides to the next page the way a swipe does. Reduce Motion jumps.
+      function slideTo(target) {
+        var max = length();
+        var x = snap(Math.max(0, Math.min(max, target)));
+        if (reduceMotion && reduceMotion.matches) { scrollTo(x); return; }
+        turnTarget = x;
+        window.scrollTo({ left: x, top: 0, behavior: 'smooth' });
+      }
       window.addEventListener('scroll', function () {
+        if (turnTarget !== null && Math.abs(offset() - turnTarget) < 2) { turnTarget = null; }
         if (ticking) { return; }
         ticking = true;
         window.requestAnimationFrame(function () { ticking = false; report(); });
       }, { passive: true });
-      window.addEventListener('resize', function () { layout(); report(); });
+      window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
         layout();
         if (pendingTarget !== null) { scrollTo(pendingTarget * length()); pendingTarget = null; }
         report();
       });
+      // In pages, a swipe past the first or last page turns to the previous or next chapter, as the manga pager does.
+      document.addEventListener('touchstart', function (e) {
+        if (!paged || e.touches.length !== 1) { touchStart = null; return; }
+        touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, offset: offset() };
+      }, { passive: true });
+      // A drag takes over from a slide in progress, so the next tap turns from wherever it leaves the page.
+      // A tap does not move, and keeps the target: two quick taps still turn two pages.
+      document.addEventListener('touchmove', function (e) {
+        if (turnTarget === null || !touchStart || e.touches.length !== 1) { return; }
+        if (Math.abs(e.touches[0].clientX - touchStart.x) > 10 || Math.abs(e.touches[0].clientY - touchStart.y) > 10) { turnTarget = null; }
+      }, { passive: true });
+      document.addEventListener('touchend', function (e) {
+        var start = touchStart;
+        touchStart = null;
+        if (!paged || !start || e.changedTouches.length !== 1) { return; }
+        var dx = e.changedTouches[0].clientX - start.x;
+        var dy = e.changedTouches[0].clientY - start.y;
+        var threshold = Math.max(48, window.innerWidth * 0.12);
+        if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * 1.5) { return; }
+        var max = length();
+        if (dx < 0 && start.offset >= max - 2) { post({ type: 'edge', direction: 'next' }); }
+        else if (dx > 0 && start.offset <= 2) { post({ type: 'edge', direction: 'previous' }); }
+      }, { passive: true });
+      document.addEventListener('touchcancel', function () { touchStart = null; }, { passive: true });
       document.addEventListener('click', function (e) {
         var t = e.target;
         var link = t && t.closest && t.closest('a[href]');
@@ -318,10 +356,11 @@ enum NovelPageScript {
         },
         page: function (direction) {
           var step = paged ? window.innerWidth : Math.floor(window.innerHeight * 0.85);
-          var current = offset();
+          var current = paged && turnTarget !== null ? turnTarget : offset();
           var max = length();
           if (direction > 0 && current >= max - 2) { post({ type: 'edge', direction: 'next' }); return; }
           if (direction < 0 && current <= 2) { post({ type: 'edge', direction: 'previous' }); return; }
+          if (paged) { slideTo(current + direction * step); return; }
           scrollTo(current + direction * step);
           report();
         },

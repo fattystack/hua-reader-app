@@ -54,6 +54,7 @@ import Testing
         let defaults = UserDefaults(suiteName: "NovelTests-\(UUID().uuidString)")!
         #expect(NovelReaderSettings.load(from: defaults) == .standard)
         #expect(NovelReaderSettings.standard.size == 18)
+        #expect(NovelReaderSettings.standard.paged)
         var settings = NovelReaderSettings(theme: .night, font: .charter, size: 99, spacing: .loose, paged: true)
         #expect(settings.size == 28)
         settings.size = 3
