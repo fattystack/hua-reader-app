@@ -6,6 +6,8 @@ enum LibraryCover {
     case file(UUID, String)
     case remote(URL?, ServerSource)
     case external(String, Int, String)
+    /// A novel plugin's id and the cover link it gave.
+    case novelPlugin(String, String?)
     case empty
 
     /// The cover for a saved series and/or a file on the device, by the Library grid's rules.
@@ -15,11 +17,16 @@ enum LibraryCover {
         file: ComicRecord?,
         downloadedOnly: Bool,
         servers: [ServerRecord],
-        extensions: [InstalledExtensionRecord]
+        extensions: [InstalledExtensionRecord],
+        novelPlugins: [InstalledNovelPluginRecord] = []
     ) -> LibraryCover {
         if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
         if let saved {
-            if let pkg = saved.externalPkg {
+            if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
+                if novelPlugins.contains(where: { $0.pluginID == pluginID && $0.hasFile }) {
+                    return .novelPlugin(pluginID, saved.thumbnailURL)
+                }
+            } else if let pkg = saved.externalPkg {
                 let installed = extensions.contains { $0.pkg == pkg && $0.hasFile }
                 if installed { return .external(pkg, saved.externalSource, saved.thumbnailURL ?? "") }
             } else if let server = servers.first(where: { $0.id == saved.serverID }) {
@@ -44,6 +51,8 @@ struct LibraryCoverView: View {
             OPDSThumbnail(url: url, source: source, fills: true)
         case .external(let pkg, let source, let url):
             ExternalCover(pkg: pkg, source: source, url: url, fills: true, keep: true)
+        case .novelPlugin(let pluginID, let url):
+            NovelPluginCover(pluginID: pluginID, url: url, fills: true)
         case .empty:
             Rectangle().fill(.quaternary)
         }

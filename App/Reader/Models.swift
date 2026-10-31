@@ -196,6 +196,8 @@ final class SavedSeries {
     var statusRaw: String = ""
     /// "novel" when the server lists this series as text books. Empty means manga.
     var contentTypeRaw: String = ""
+    /// For a novel read from a plugin: how far into `lastChapter` the reader got, 0...1. Unused otherwise.
+    var lastProgression: Double = 0
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID
@@ -251,10 +253,25 @@ final class ExternalRepoRecord {
     var lastRefreshedAt: Date?
     var sourceCount: Int = 0
     var adultSourceCount: Int = 0
+    /// "lnreader" for a list of novel plugins (plugins.min.json). Empty, as every record from before novels has,
+    /// for an extension repository. Defaulted so stores migrate.
+    var kindRaw: String = ""
+
+    static let novelPluginsKind = "lnreader"
+
+    var isNovelPlugins: Bool { kindRaw == Self.novelPluginsKind }
 
     init(repo: ExternalRepo) {
         url = repo.url.absoluteString
         apply(repo)
+    }
+
+    /// A novel plugin repository. It has no signing key: plugins are scripts that run in the app's sandboxed runtime.
+    init(novelPlugins url: URL, items: [NovelPluginItem]) {
+        self.url = url.absoluteString
+        kindRaw = Self.novelPluginsKind
+        name = NovelPluginRepo.name(for: url)
+        apply(novelPlugins: items)
     }
 
     init(backup: BackupExternalRepo) {
@@ -263,6 +280,13 @@ final class ExternalRepoRecord {
         website = backup.website
         fingerprint = backup.fingerprint
         addedAt = backup.addedAt
+        kindRaw = backup.kind ?? ""
+    }
+
+    func apply(novelPlugins items: [NovelPluginItem]) {
+        sourceCount = items.count
+        adultSourceCount = 0
+        lastRefreshedAt = .now
     }
 
     func apply(_ repo: ExternalRepo) {
@@ -276,6 +300,40 @@ final class ExternalRepoRecord {
     }
 
     func sourceCount(showAdult: Bool) -> Int { showAdult ? sourceCount : sourceCount - adultSourceCount }
+}
+
+/// A novel plugin (LNReader format) installed from a repository. Its script lives in
+/// Application Support/NovelPlugins/<id>/index.js. Kept in the local-only store, like installed extensions.
+@Model
+final class InstalledNovelPluginRecord {
+    var pluginID: String = ""
+    var name: String = ""
+    var site: String = ""
+    var lang: String = ""
+    var version: String = ""
+    var repoURL: String = ""
+    var iconURL: String = ""
+    var installedAt: Date = Date.now
+    /// Newer version the repository listed at the last check; "" when up to date.
+    var updateVersion: String = ""
+
+    init(pluginID: String) { self.pluginID = pluginID }
+
+    var hasUpdate: Bool { !updateVersion.isEmpty && NovelPluginRepo.isNewer(updateVersion, than: version) }
+
+    /// False after a device restore: the store comes back but the script is excluded from backups.
+    var hasFile: Bool { FileManager.default.fileExists(atPath: NovelPlugins.codeURL(pluginID).path) }
+
+    func apply(_ item: NovelPluginItem, repoURL: String) {
+        name = item.name
+        site = item.site
+        lang = item.language
+        version = item.version
+        self.repoURL = repoURL
+        iconURL = item.iconUrl
+        installedAt = .now
+        updateVersion = ""
+    }
 }
 
 /// A source package whose APK was downloaded and verified. Its files live in Application Support/ExternalSources/<pkg>.

@@ -24,6 +24,8 @@ struct ExternalSourcesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \ExternalRepoRecord.addedAt) private var repos: [ExternalRepoRecord]
     @Query(sort: \InstalledExtensionRecord.name) private var installed: [InstalledExtensionRecord]
+    @Query(sort: \InstalledNovelPluginRecord.name) private var installedNovels: [InstalledNovelPluginRecord]
+    @AppStorage(Labs.novelsKey) private var novelsOn = false
     @State private var removing: [ExternalRepoRecord] = []
     @AppStorage(ExternalSources.noticeKey) private var accepted = false
     @AppStorage(ExternalSources.adultKey) private var showAdult = false
@@ -33,7 +35,7 @@ struct ExternalSourcesView: View {
 
     var body: some View {
         List {
-            if repos.isEmpty {
+            if shownRepos.isEmpty {
                 ContentUnavailableView {
                     Label("No repositories added", systemImage: "books.vertical")
                 } description: {
@@ -44,20 +46,27 @@ struct ExternalSourcesView: View {
                 .listRowBackground(Color.clear)
             } else {
                 Section {
-                    ForEach(repos) { repo in
+                    ForEach(shownRepos) { repo in
                         NavigationLink {
-                            ExternalRepoDetailView(repo: repo)
+                            if repo.isNovelPlugins {
+                                NovelPluginRepoView(repo: repo)
+                            } else {
+                                ExternalRepoDetailView(repo: repo)
+                            }
                         } label: {
                             HStack {
                                 Text(repo.name)
                                 Spacer()
-                                Text(ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source")).foregroundStyle(.secondary)
+                                Text(repo.isNovelPlugins
+                                     ? ExternalSources.count(repo.sourceCount, "novel source")
+                                     : ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source"))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
                     .onDelete { offsets in
-                        let doomed = offsets.map { repos[$0] }
-                        if doomed.contains(where: { repo in installed.contains { $0.repoURL == repo.url } }) { removing = doomed } else { remove(doomed, uninstall: false) }
+                        let doomed = offsets.map { shownRepos[$0] }
+                        if doomed.contains(where: hasInstalled) { removing = doomed } else { remove(doomed, uninstall: false) }
                     }
                 } header: {
                     Text("Repositories")
@@ -85,10 +94,31 @@ struct ExternalSourcesView: View {
                         }
                     }
                 }
+                if novelsOn && !installedNovels.isEmpty {
+                    Section("Installed novel sources") {
+                        ForEach(installedNovels) { item in
+                            HStack(spacing: 12) {
+                                SourceIcon(url: NovelPluginRepo.webURL(item.iconURL), name: item.name)
+                                VStack(alignment: .leading) {
+                                    Text(item.name)
+                                    Text(item.hasUpdate ? "Update available · \(item.updateVersion)" : [item.lang, "Installed · \(item.version)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(.footnote)
+                                        .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary)
+                                }
+                            }
+                            .swipeActions {
+                                Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                            }
+                            .contextMenu {
+                                Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                            }
+                        }
+                    }
+                }
                 Section {
                     Toggle("Show 18+ sources", isOn: $showAdult)
                 } footer: {
-                    if let checked = repos.compactMap(\.lastRefreshedAt).max() {
+                    if let checked = shownRepos.compactMap(\.lastRefreshedAt).max() {
                         Text("Checked for updates \(Self.when(checked)).")
                     }
                 }
@@ -98,7 +128,10 @@ struct ExternalSourcesView: View {
             }
         }
         .navigationTitle("Extensions")
-        .task { ExternalSources.pruneMissing(installed, in: context) }
+        .task {
+            ExternalSources.pruneMissing(installed, in: context)
+            NovelPlugins.pruneMissing(installedNovels, in: context)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: add) { Image(systemName: "plus") }
@@ -131,9 +164,22 @@ struct ExternalSourcesView: View {
         .sheet(isPresented: $adding) { AddRepositoryView(existing: Set(repos.map(\.url))) }
     }
 
+    /// Novel plugin repositories are listed only while More > Labs > Light novels is on. They stay stored either way.
+    private var shownRepos: [ExternalRepoRecord] { novelsOn ? repos : repos.filter { !$0.isNovelPlugins } }
+
+    private func hasInstalled(_ repo: ExternalRepoRecord) -> Bool {
+        repo.isNovelPlugins ? installedNovels.contains { $0.repoURL == repo.url } : installed.contains { $0.repoURL == repo.url }
+    }
+
     private func remove(_ doomed: [ExternalRepoRecord], uninstall: Bool) {
         for repo in doomed {
-            if uninstall { installed.filter { $0.repoURL == repo.url }.forEach { ExternalSources.uninstall($0, in: context) } }
+            if uninstall {
+                if repo.isNovelPlugins {
+                    installedNovels.filter { $0.repoURL == repo.url }.forEach { NovelPlugins.uninstall($0, in: context) }
+                } else {
+                    installed.filter { $0.repoURL == repo.url }.forEach { ExternalSources.uninstall($0, in: context) }
+                }
+            }
             context.delete(repo)
         }
         try? context.save()
@@ -146,9 +192,17 @@ struct ExternalSourcesView: View {
 
     private func refresh() async {
         var failure: Error?
-        for repo in repos {
+        for repo in shownRepos {
             guard let url = URL(string: repo.url) else { continue }
-            do { repo.apply(try await ExternalSources.load(url)) } catch { failure = error }
+            do {
+                if repo.isNovelPlugins {
+                    let items = try await NovelPlugins.loadRepo(url)
+                    repo.apply(novelPlugins: items)
+                    NovelPlugins.noteUpdates(from: items, repoURL: repo.url, in: context)
+                } else {
+                    repo.apply(try await ExternalSources.load(url))
+                }
+            } catch { failure = error }
         }
         try? context.save()
         if let failure { errorMessage = failure.localizedDescription }
@@ -167,6 +221,8 @@ struct AddRepositoryView: View {
     @Environment(\.modelContext) private var context
     @State private var link = ""
     @State private var found: ExternalRepo?
+    /// A novel plugin list (LNReader's plugins.min.json), accepted only while Labs > Light novels is on.
+    @State private var foundNovels: (url: URL, items: [NovelPluginItem])?
     @State private var error: String?
     @State private var loading = false
     @FocusState private var focused: Bool
@@ -198,7 +254,21 @@ struct AddRepositoryView: View {
                     if loading { ProgressView() }
                     if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("repoError") }
                 } footer: {
-                    Text("Paste the link to a repo.json or index file.")
+                    Text(Labs.novelsEnabled()
+                         ? "Paste the link to a repo.json or index file, or a novel plugin list."
+                         : "Paste the link to a repo.json or index file.")
+                }
+                if let foundNovels {
+                    Section {
+                        LabeledContent("Name", value: NovelPluginRepo.name(for: foundNovels.url))
+                        LabeledContent("Contents") {
+                            Text("\(ExternalSources.count(foundNovels.items.count, "novel source")) · \(ExternalSources.count(NovelPluginRepo.languages(foundNovels.items).count, "language"))")
+                        }
+                    } header: {
+                        Text("Found")
+                    } footer: {
+                        Text("Novel sources are scripts. Each runs in a sandbox and can reach the web only through Reader.")
+                    }
                 }
                 if let found {
                     Section {
@@ -230,10 +300,13 @@ struct AddRepositoryView: View {
                         if let found {
                             context.insert(ExternalRepoRecord(repo: found))
                             try? context.save()
+                        } else if let foundNovels {
+                            context.insert(ExternalRepoRecord(novelPlugins: foundNovels.url, items: foundNovels.items))
+                            try? context.save()
                         }
                         dismiss()
                     } label: { Image(systemName: "checkmark") }
-                        .disabled(found == nil)
+                        .disabled(found == nil && foundNovels == nil)
                         .accessibilityLabel("Add")
                         .accessibilityIdentifier("confirmRepo")
                 }
@@ -244,6 +317,7 @@ struct AddRepositoryView: View {
 
     private func fetch() async {
         found = nil
+        foundNovels = nil
         error = nil
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()), url.host != nil else {
@@ -256,7 +330,22 @@ struct AddRepositoryView: View {
         }
         loading = true
         defer { loading = false }
-        do { found = try await ExternalSources.load(url) } catch { self.error = error.localizedDescription }
+        do {
+            found = try await ExternalSources.load(url)
+        } catch ExternalRepoError.notARepo {
+            // Not an extension repository. It may be a novel plugin list, which only Labs > Light novels can use.
+            guard let items = try? await NovelPlugins.loadRepo(url) else {
+                self.error = ExternalRepoError.notARepo.errorDescription
+                return
+            }
+            if Labs.novelsEnabled() {
+                foundNovels = (url, items)
+            } else {
+                self.error = "That’s a list of novel sources. Turn on Light novels in More › Labs to add it."
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 

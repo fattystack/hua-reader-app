@@ -130,7 +130,7 @@ public struct Backup: Codable, Equatable, Sendable {
             + comics.flatMap { [$0.id, $0.title, $0.coverFileName, $0.sourceRaw, $0.modeRaw, $0.categoryID ?? "", $0.seriesStatusRaw ?? "", $0.contentTypeRaw ?? ""] }
         guard text.allSatisfy({ $0.count <= Self.maxTextLength }) else { throw BackupError.invalid }
         guard (externalRepos ?? []).count <= Self.maxCategories,
-              (externalRepos ?? []).allSatisfy({ [$0.url, $0.name, $0.website, $0.fingerprint].allSatisfy { $0.count <= Self.maxTextLength } })
+              (externalRepos ?? []).allSatisfy({ [$0.url, $0.name, $0.website, $0.fingerprint, $0.kind ?? ""].allSatisfy { $0.count <= Self.maxTextLength } })
         else { throw BackupError.invalid }
         for i in (savedSeries ?? []).indices {
             let item = savedSeries![i]

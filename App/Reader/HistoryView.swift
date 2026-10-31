@@ -11,6 +11,7 @@ struct HistorySegment: View {
     @Query private var savedSeries: [SavedSeries]
     @Query private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
@@ -160,7 +161,8 @@ struct HistorySegment: View {
     /// The Library grid's cover rules: Downloaded only and a missing server or extension keep the page on the device.
     private func cover(for comic: ComicRecord) -> LibraryCover {
         LibraryCover.of(
-            saved: owningSeries(comic), file: comic, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions
+            saved: owningSeries(comic), file: comic, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions,
+            novelPlugins: novelPlugins
         )
     }
 

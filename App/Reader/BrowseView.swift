@@ -21,6 +21,13 @@ struct BrowseView: View {
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query(sort: \InstalledExtensionRecord.name) private var allInstalled: [InstalledExtensionRecord]
     private var installed: [InstalledExtensionRecord] { allInstalled.filter(\.hasFile) }
+    @Query(sort: \InstalledNovelPluginRecord.name) private var allNovelPlugins: [InstalledNovelPluginRecord]
+    @AppStorage(Labs.novelsKey) private var novelsOn = false
+    /// Installed novel plugins, shown only while More > Labs > Light novels is on.
+    private var novelPlugins: [InstalledNovelPluginRecord] {
+        guard novelsOn, !downloadedOnly else { return [] }
+        return allNovelPlugins.filter(\.hasFile).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
     @Environment(ProStore.self) private var pro
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var showAddServer = false
@@ -61,6 +68,8 @@ struct BrowseView: View {
             .komgaDestinations()
             .navigationDestination(for: ExternalSourceRoute.self) { ExternalSourceView(route: $0) }
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
+            .navigationDestination(for: NovelPluginSourceRoute.self) { NovelPluginSourceView(route: $0) }
+            .navigationDestination(for: NovelPluginNovelRoute.self) { NovelPluginNovelView(route: $0) }
             #if DEBUG
             .onChange(of: servers.count, initial: true) { // `-UITestDropKavitaKey`: simulate a Keychain that lost the key.
                 guard ProcessInfo.processInfo.arguments.contains("-UITestDropKavitaKey") else { return }
@@ -188,6 +197,31 @@ struct BrowseView: View {
                 }
             }
         }
+        let novels = novelPlugins.filter { !filtering || $0.name.localizedStandardContains(searchTerm) }
+        if !novels.isEmpty {
+            sectionHeader("Novel sources")
+            BrowseCard {
+                ForEach(Array(novels.enumerated()), id: \.element.pluginID) { index, plugin in
+                    novelPluginRow(plugin, hairline: index > 0)
+                }
+            }
+        }
+    }
+
+    private func novelPluginRow(_ plugin: InstalledNovelPluginRecord, hairline: Bool) -> some View {
+        let icon = NovelPluginRepo.webURL(plugin.iconURL)
+        let detail = plugin.lang.isEmpty ? "Novels" : plugin.lang
+        return Button {
+            path.append(NovelPluginSourceRoute(pluginID: plugin.pluginID, name: plugin.name, icon: icon))
+        } label: {
+            SourceLine(name: plugin.name, detail: detail) {
+                SourceIcon(url: icon, name: plugin.name, size: BrowseRow.tile)
+            }
+            .browseRow(hairline: hairline)
+        }
+        .buttonStyle(.browseRow)
+        .accessibilityLabel("\(plugin.name), \(detail)")
+        .accessibilityIdentifier("novel-source-\(plugin.pluginID)")
     }
 
     /// Pinned, then All sources. When every source is pinned, All sources still holds the Add Server row.
@@ -211,7 +245,7 @@ struct BrowseView: View {
 
     /// One row that opens the Extensions manager, with the number of installed sources that have an update waiting.
     private var extensionsRow: some View {
-        let updates = installed.filter(\.hasUpdate).count
+        let updates = installed.filter(\.hasUpdate).count + novelPlugins.filter(\.hasUpdate).count
         let shape = RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous)
         return Button {
             path.append(BrowseTool.extensions)

@@ -22,6 +22,7 @@ struct LibraryView: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
     @Query(sort: \UpdateRecord.foundAt, order: .reverse) private var updates: [UpdateRecord]
     @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
@@ -106,6 +107,7 @@ struct LibraryView: View {
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .komgaDestinations()
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
+            .navigationDestination(for: NovelPluginNovelRoute.self) { NovelPluginNovelView(route: $0) }
             .confirmationDialog(
                 deleteTitle(pending),
                 isPresented: Binding(
@@ -355,6 +357,7 @@ struct LibraryView: View {
         case .komga(let route): path.append(route)
         case .opds(let location): path.append(location)
         case .external(let route): path.append(route)
+        case .novelPlugin(let route): path.append(route)
         case .blocked: break
         }
     }
@@ -379,6 +382,8 @@ struct LibraryView: View {
         case .opds(let location):
             NavigationLink(value: location, label: label)
         case .external(let route):
+            NavigationLink(value: route, label: label)
+        case .novelPlugin(let route):
             NavigationLink(value: route, label: label)
         case .blocked:
             Button(action: {}, label: label)
@@ -722,6 +727,11 @@ struct LibraryView: View {
     }
 
     private func destination(_ saved: SavedSeries) -> LibraryDestination {
+        if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
+            let installed = novelPlugins.contains { $0.pluginID == pluginID && $0.hasFile }
+            guard installed, let route = saved.novelPluginRoute else { return .blocked("Source not installed") }
+            return .novelPlugin(route)
+        }
         if saved.isExternal {
             let installed = extensions.contains { $0.pkg == saved.externalPkg && $0.hasFile }
             guard installed, let route = saved.externalRoute else { return .blocked("Source not installed") }
@@ -743,7 +753,9 @@ struct LibraryView: View {
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
-        LibraryCover.of(saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions)
+        LibraryCover.of(
+            saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions, novelPlugins: novelPlugins
+        )
     }
 
     private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
@@ -821,6 +833,7 @@ private enum LibraryDestination {
     case komga(KomgaBooksRoute)
     case opds(OPDSLocation)
     case external(ExternalSeriesRoute)
+    case novelPlugin(NovelPluginNovelRoute)
     case blocked(String)
 }
 

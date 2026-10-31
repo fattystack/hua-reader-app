@@ -52,6 +52,22 @@ final class CreditsTests: XCTestCase {
         }
     }
 
+    func testNovelRuntimeLibrariesMatchItsPackageAndLicenseFile() throws {
+        let root = try repoRoot()
+        XCTAssertEqual(Credits.scriptLibraries.map(\.name), ["cheerio", "htmlparser2", "dayjs", "@noble/ciphers", "protobufjs"])
+        let package = try String(contentsOf: root.appendingPathComponent("App/NovelPluginRuntime/package.json"), encoding: .utf8)
+        let licenses = try String(contentsOf: root.appendingPathComponent("Licenses/novel-runtime-LICENSES.txt"), encoding: .utf8)
+        for library in Credits.scriptLibraries {
+            XCTAssertTrue(package.contains("\"\(library.name)\": \"\(library.version)\""), library.name)
+            XCTAssertTrue(licenses.contains("\(library.name) \(library.version) (\(library.license))"), library.name)
+            XCTAssertTrue(library.url.hasPrefix("https://github.com/"), library.name)
+        }
+        for name in ["CREDITS.md", "NOTICE"] {
+            let text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
+            XCTAssertTrue(text.contains("novel-runtime-LICENSES.txt"), name)
+        }
+    }
+
     func testCreditDocumentsMentionBothProjectsAndTheSwiftDependency() throws {
         let root = try repoRoot()
         for name in ["CREDITS.md", "NOTICE"] {

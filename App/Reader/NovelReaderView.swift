@@ -2,19 +2,81 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// The text reader for a novel in the library. One chapter of the EPUB is on screen at a time, served out of the
-/// archive; the Text & theme sheet restyles it in place. Position is kept as a chapter and a fraction of it.
+/// What the novel reader shows, and what it does with the reader's place. Built by whoever opens the reader:
+/// `NovelReaderView` for an imported EPUB, the plugin novel page for a novel from a source.
+struct NovelBook {
+    /// The book's name, under the chapter title in the top bar.
+    var title: String
+    var chapters: [NovelChapter]
+    var content: any NovelContent
+    var start: NovelLocation
+    /// Called with each new position. Not called in incognito.
+    var record: @MainActor (NovelLocation) -> Void
+    /// Called once when the end of the last chapter is reached. Not called in incognito.
+    var finished: @MainActor () -> Void = {}
+    /// Called when a chapter changes and when the reader closes.
+    var save: @MainActor () -> Void = {}
+}
+
+/// An imported novel in the library: the EPUB served out of its archive, its place kept on the comic record.
 struct NovelReaderView: View {
     let comic: ComicRecord
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(Trackers.self) private var tracking
+
+    struct Missing: LocalizedError {
+        var errorDescription: String? { "This novel’s file is missing or unreadable. Try deleting and re-importing it." }
+    }
+
+    var body: some View {
+        NovelBookReader { try await load() }
+    }
+
+    private func load() async throws -> NovelBook {
+        let id = comic.id
+        let loaded: (NovelManifest, EPUBArchive)? = await Task.detached {
+            guard let manifest = try? LibraryFiles.readNovelManifest(id: id),
+                  let archive = try? EPUBArchive(url: LibraryFiles.novelURL(id: id)) else { return nil }
+            return (manifest, archive)
+        }.value
+        guard let loaded, !loaded.0.chapters.isEmpty else { throw Missing() }
+        let (manifest, archive) = loaded
+        let comic = comic
+        let context = modelContext
+        let tracking = tracking
+        if comic.pageCount != manifest.chapters.count { comic.pageCount = manifest.chapters.count }
+        if Privacy.recordsProgress { comic.lastReadAt = .now }
+        try? context.save()
+        let series = comic.seriesName.flatMap { $0.isEmpty || $0 == comic.title ? nil : $0 }
+        return NovelBook(
+            title: series ?? comic.title,
+            chapters: manifest.chapters,
+            content: EPUBContent(archive: archive),
+            start: comic.novelLocation.clamped(chapterCount: manifest.chapters.count),
+            record: { location in
+                comic.novelLocation = location
+                comic.lastReadAt = .now
+            },
+            finished: {
+                let title = comic.title
+                let series = comic.seriesName ?? comic.title
+                Task { await tracking.recordFinished(title: title, series: series) }
+            },
+            save: { try? context.save() }
+        )
+    }
+}
+
+/// The text reader. One chapter is on screen at a time; the Text & theme sheet restyles it in place.
+/// Position is kept as a chapter and a fraction of it.
+struct NovelBookReader: View {
+    let load: @MainActor () async throws -> NovelBook
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(Privacy.incognitoKey) private var incognito = false
 
-    @State private var manifest: NovelManifest?
-    @State private var archive: EPUBArchive?
-    @State private var failed = false
+    @State private var book: NovelBook?
+    @State private var failure: String?
     @State private var settings = NovelReaderSettings.load(from: .standard)
     @State private var controller = NovelPageController()
     @State private var chapter = 0
@@ -30,7 +92,7 @@ struct NovelReaderView: View {
     private var theme: NovelTheme { settings.theme }
     private var background: Color { Color(novelHex: theme.background) }
 
-    private var chapters: [NovelChapter] { manifest?.chapters ?? [] }
+    private var chapters: [NovelChapter] { book?.chapters ?? [] }
 
     private var nextTitle: String? {
         guard chapter + 1 < chapters.count else { return nil }
@@ -38,24 +100,25 @@ struct NovelReaderView: View {
     }
 
     private var timeLeft: String? {
-        guard let manifest else { return nil }
+        guard !chapters.isEmpty else { return nil }
+        let manifest = NovelManifest(title: "", author: nil, language: nil, chapters: chapters)
         return NovelProgress.timeLeftText(characters: manifest.charactersLeft(from: NovelLocation(chapter: chapter, progression: progression)))
     }
 
     var body: some View {
         ZStack {
             background.ignoresSafeArea()
-            if failed {
-                missing
-            } else if let manifest, let archive, chapter < manifest.chapters.count {
+            if let failure {
+                missing(failure)
+            } else if let book, chapter < book.chapters.count {
                 NovelWebView(
-                    archive: archive, chapterPath: manifest.chapters[chapter].path, loadToken: loadToken,
+                    content: book.content, chapterPath: book.chapters[chapter].path, loadToken: loadToken,
                     paged: settings.paged, background: UIColor(background), controller: controller, onEvent: handle
                 )
                 if chrome {
-                    chromeOverlay(manifest).transition(.opacity)
+                    chromeOverlay(book).transition(.opacity)
                 } else {
-                    ReaderPagePill(page: chapter, count: manifest.chapters.count, incognito: incognito)
+                    ReaderPagePill(page: chapter, count: book.chapters.count, incognito: incognito)
                 }
             } else {
                 ProgressView()
@@ -65,11 +128,11 @@ struct NovelReaderView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: chrome)
         .statusBarHidden(!chrome)
-        .task { await load() }
+        .task { await start() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            save()
+            book?.save()
         }
         .onChange(of: settings) { _, updated in
             updated.save(to: .standard)
@@ -88,36 +151,35 @@ struct NovelReaderView: View {
         }
     }
 
-    private var missing: some View {
+    private func missing(_ message: String) -> some View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.largeTitle)
             Text("Can’t open this novel")
                 .font(.title3.weight(.semibold))
-            Text("This novel’s file is missing or unreadable. Try deleting and re-importing it.")
+            Text(message)
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .opacity(0.8)
-            Button("Back to library") { dismiss() }
+            Button("Back") { dismiss() }
                 .accentButton()
         }
         .foregroundStyle(theme.isDark ? Color.white : Color.black)
         .padding(32)
     }
 
-    private func chromeOverlay(_ manifest: NovelManifest) -> some View {
-        let series = comic.seriesName.flatMap { $0.isEmpty || $0 == comic.title ? nil : $0 }
-        return VStack(spacing: 10) {
+    private func chromeOverlay(_ book: NovelBook) -> some View {
+        VStack(spacing: 10) {
             NovelTopBar(
-                title: manifest.chapters[chapter].displayTitle(index: chapter),
-                subtitle: series ?? comic.title,
+                title: book.chapters[chapter].displayTitle(index: chapter),
+                subtitle: book.title,
                 incognito: incognito,
                 onBack: { dismiss() },
                 onChapters: { showChapters = true }
             )
             .modifier(ChapterJumpActions(
                 previous: chapter > 0 ? { openPrevious() } : nil,
-                next: chapter + 1 < manifest.chapters.count ? { openNext() } : nil
+                next: chapter + 1 < book.chapters.count ? { openNext() } : nil
             ))
             Spacer()
             if !showText {
@@ -137,29 +199,23 @@ struct NovelReaderView: View {
 
     // MARK: Loading and position
 
-    private func load() async {
-        let id = comic.id
-        let loaded: (NovelManifest, EPUBArchive)? = await Task.detached {
-            guard let manifest = try? LibraryFiles.readNovelManifest(id: id),
-                  let archive = try? EPUBArchive(url: LibraryFiles.novelURL(id: id)) else { return nil }
-            return (manifest, archive)
-        }.value
-        guard let loaded, !loaded.0.chapters.isEmpty else {
-            failed = true
-            return
+    private func start() async {
+        do {
+            let loaded = try await load()
+            guard !loaded.chapters.isEmpty else {
+                failure = "This novel has no chapters."
+                return
+            }
+            let location = loaded.start.clamped(chapterCount: loaded.chapters.count)
+            chapter = location.chapter
+            progression = location.progression
+            pendingProgression = location.progression
+            notedFinish = false
+            book = loaded
+            loadToken += 1
+        } catch {
+            failure = error.localizedDescription
         }
-        let (manifest, archive) = loaded
-        let location = comic.novelLocation.clamped(chapterCount: manifest.chapters.count)
-        chapter = location.chapter
-        progression = location.progression
-        pendingProgression = location.progression
-        notedFinish = false
-        if comic.pageCount != manifest.chapters.count { comic.pageCount = manifest.chapters.count }
-        if Privacy.recordsProgress { comic.lastReadAt = .now }
-        try? modelContext.save()
-        self.manifest = manifest
-        self.archive = archive
-        loadToken += 1
     }
 
     private func handle(_ event: NovelPageEvent) {
@@ -195,20 +251,13 @@ struct NovelReaderView: View {
     }
 
     private func record(_ value: Double, atEnd: Bool) {
-        guard Privacy.recordsProgress, !chapters.isEmpty else { return }
-        comic.novelLocation = NovelLocation(chapter: chapter, progression: atEnd ? 1 : value)
-        comic.lastReadAt = .now
+        guard Privacy.recordsProgress, let book, !chapters.isEmpty else { return }
+        book.record(NovelLocation(chapter: chapter, progression: atEnd ? 1 : value))
         if atEnd, chapter == chapters.count - 1, !notedFinish {
             notedFinish = true
-            try? modelContext.save()
-            let title = comic.title
-            let series = comic.seriesName ?? comic.title
-            Task { await tracking.recordFinished(title: title, series: series) }
+            book.save()
+            book.finished()
         }
-    }
-
-    private func save() {
-        try? modelContext.save()
     }
 
     /// Shows chapter `index` from `progression` (1 opens at its end, for stepping back).
@@ -221,11 +270,8 @@ struct NovelReaderView: View {
         chapter = index
         self.progression = progression
         pendingProgression = progression
-        if Privacy.recordsProgress {
-            comic.novelLocation = NovelLocation(chapter: index, progression: progression)
-            comic.lastReadAt = .now
-        }
-        save()
+        if Privacy.recordsProgress { book?.record(NovelLocation(chapter: index, progression: progression)) }
+        book?.save()
         loadToken += 1
     }
 

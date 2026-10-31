@@ -107,7 +107,7 @@ struct BackupSection: View {
                     }
                 },
                 externalRepos: try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map {
-                    BackupExternalRepo(url: $0.url, name: $0.name, website: $0.website, fingerprint: $0.fingerprint, addedAt: $0.addedAt)
+                    BackupExternalRepo(url: $0.url, name: $0.name, website: $0.website, fingerprint: $0.fingerprint, addedAt: $0.addedAt, kind: $0.kindRaw.isEmpty ? nil : $0.kindRaw)
                 }
             )
             let covers = Dictionary(uniqueKeysWithValues: comics.compactMap { comic in
