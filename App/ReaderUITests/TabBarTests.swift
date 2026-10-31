@@ -48,7 +48,7 @@ final class TabBarTests: ReaderUITestCase {
         snap("71-tab-bar-browse")
 
         tab("More").tap()
-        let moreRow = app.cells.firstMatch
+        let moreRow = app.buttons["Download queue"]
         XCTAssertTrue(moreRow.waitForExistence(timeout: 5))
         XCTAssertEqual(moreRow.frame.minX, 20, accuracy: 0.5)
         snap("72-tab-bar-more")

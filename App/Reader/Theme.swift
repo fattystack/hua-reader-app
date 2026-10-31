@@ -32,14 +32,22 @@ enum Theme {
     static let sectionHeaderTracking: CGFloat = -0.3
     static let row = Font.callout
     static let caption = Font.footnote
+    /// Uppercase label above an inset group, as on More.
+    static let groupHeader = Font.footnote.weight(.semibold)
+    static let groupHeaderTracking: CGFloat = 0.3
 
     /// Side margin of every screen.
     static let margin: CGFloat = 20
     static let sectionGap: CGFloat = 30
     static let rowHeight: CGFloat = 52
     static let cardRadius: CGFloat = 18
+    /// Inset groups of rows (More, settings pages). Tighter than `cardRadius`.
+    static let groupRadius: CGFloat = 16
     static let buttonRadius: CGFloat = 14
     static let coverRadius: CGFloat = 10
+    /// Monochrome icon tile at the start of a settings row.
+    static let tileSize: CGFloat = 30
+    static let tileRadius: CGFloat = 8
 
     private static func adaptive(dark: UInt32, light: UInt32, alpha: CGFloat = 1) -> Color {
         Color(UIColor { traits in
@@ -146,6 +154,22 @@ struct SourceInitialTile: View {
             .frame(width: 30, height: 30)
             .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// A v4 group label above an inset group: small, semibold and uppercase on screen, sentence case for VoiceOver and UI tests.
+struct GroupHeader: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(Theme.groupHeader)
+            .tracking(Theme.groupHeaderTracking)
+            .textCase(.uppercase)
+            .foregroundStyle(Theme.secondary)
+            .accessibilityLabel(title)
     }
 }
 

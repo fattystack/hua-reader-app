@@ -21,7 +21,7 @@ final class DownloadsTests: ReaderUITestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("More").tap()
-        app.buttons["Downloads"].tap()
+        app.buttons["Download queue"].tap()
         let series = app.descendants(matching: .any)["storage-All Comics"]
         XCTAssertTrue(series.waitForExistence(timeout: 30))
         expectation(for: NSPredicate(format: "label CONTAINS '3 comics'"), evaluatedWith: series)
