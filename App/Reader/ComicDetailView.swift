@@ -39,13 +39,15 @@ struct ComicDetailView: View {
 
     private var chapterItem: SeriesChapterItem {
         let state = chapter.seriesReadState
+        // A closure, not the method itself: handing the main-actor method over as a value is what the type checker choked on.
+        let mark: (() -> Void)? = state == .read ? nil : { markRead() }
         return SeriesChapterItem(
             id: chapter.chapterID,
             title: comic.title,
             read: state,
             progress: progress,
             open: { reading = true },
-            markRead: state == .read ? nil : markRead
+            markRead: mark
         )
     }
 
