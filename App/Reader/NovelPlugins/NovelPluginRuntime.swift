@@ -101,11 +101,18 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
         defer { page.busy -= 1 }
         touch(page)
         let webView = page.webView
-        let reply = try await withTimeout {
-            try await webView.callAsyncJavaScript(
-                "return await __lnr.call(id, method, JSON.parse(args))",
-                arguments: ["id": pluginID, "method": method, "args": argsJSON], in: nil, contentWorld: .page
-            ) as? String
+        let reply: String?
+        do {
+            reply = try await withTimeout {
+                try await webView.callAsyncJavaScript(
+                    "return await __lnr.call(id, method, JSON.parse(args))",
+                    arguments: ["id": pluginID, "method": method, "args": argsJSON], in: nil, contentWorld: .page
+                ) as? String
+            }
+        } catch NovelPluginError.timedOut {
+            // The script may be stuck in a loop WebKit cannot interrupt. A fresh page answers the next call.
+            if pages[pluginID] === page { close(pluginID) }
+            throw NovelPluginError.timedOut
         }
         return try NovelPluginReply.decode(T.self, from: reply ?? "")
     }
@@ -483,7 +490,7 @@ enum NovelPluginFetch {
 
 /// Stops a plugin's request from being redirected to this device, the local network, or anything but http(s).
 /// The plugin then gets the redirect answer itself.
-private final class LocalRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
+final class LocalRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
     ) async -> URLRequest? {

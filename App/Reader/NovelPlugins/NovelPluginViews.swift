@@ -112,7 +112,7 @@ struct NovelPluginCover: View {
             for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         }
         // The plugin's own session: its headers and cookies never reach the app's shared jar.
-        guard let (data, response) = try? await NovelPluginFetch.session(for: pluginID).data(for: request),
+        guard let (data, response) = try? await NovelPluginFetch.session(for: pluginID).data(for: request, delegate: LocalRedirectGuard()),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maxBytes else { return nil }
         return UIImage(data: data)
     }
