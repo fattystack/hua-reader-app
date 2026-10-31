@@ -13,6 +13,8 @@ enum Theme {
     static let secondary = Color(.systemGray)
     /// Authors and sub-titles in bars.
     static let tertiary = adaptive(dark: 0xAEAEB2, light: 0x636366)
+    /// Long body copy such as a synopsis: lighter than a label, brighter than a caption.
+    static let bodyText = adaptive(dark: 0xC7C7CC, light: 0x3A3A3C)
     static let chevron = adaptive(dark: 0x636366, light: 0xC7C7CC)
     /// One primary action per screen, progress, unread dots. Keep it in step with the AccentColor asset.
     /// The light value keeps 4.5:1 against a white page and against `onAccent` text.

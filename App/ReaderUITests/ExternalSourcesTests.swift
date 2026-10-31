@@ -197,15 +197,28 @@ final class ExternalSourcesTests: ReaderUITestCase {
         dismissReaderSheet()
         app.buttons["Close"].tap()
 
-        let download = app.buttons["Download Chapter 1"]
-        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        // No icon on the row: Download is on the swipe, and the downloaded copy opens from the long-press.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        let download = app.buttons["Download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5))
         download.tap()
-        let done = app.buttons["Downloaded Chapter 1"]
-        XCTAssertTrue(done.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Download Chapter 2"].exists)
+
+        // Downloaded is a filter, not a glyph: the sheet narrows the list to the chapter once its file is in.
+        app.buttons["Sort and filter chapters"].tap()
+        let downloaded = app.switches["Downloaded"]
+        XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
+        downloaded.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 2,'")).firstMatch.exists)
         snap("102-external-downloaded")
 
-        done.tap()
+        row.press(forDuration: 1)
+        let open = app.buttons["Open Downloaded Copy"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
     }
 

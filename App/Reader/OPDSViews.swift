@@ -228,6 +228,7 @@ private struct KavitaSeriesScreen: View {
     @Query private var savedSeries: [SavedSeries]
     @State private var newestFirst = false
     @State private var opened: OPDSBook?
+    @State private var browser: BrowserRequest?
     @State private var opening = false
     @State private var reading: KavitaReading?
     /// The chapter inside the open reader. Separate from `reading` so the cover stays presented.
@@ -271,6 +272,9 @@ private struct KavitaSeriesScreen: View {
             readAgain: SeriesDetailCapabilities.kavita.readAgainWhenFinished
         )
         let resumeEntry = target.flatMap { target in entries.first { $0.id == target.id } }
+        let canMarkRead = location.source.kavita != nil
+        let readingOrder = SeriesChapterOrder.readingOrder(chapters, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst)
+            .map { SeriesChapterState(id: $0.chapterID, read: $0.seriesReadState) }
         SeriesDetailView(
             title: location.title,
             author: about.author,
@@ -278,32 +282,46 @@ private struct KavitaSeriesScreen: View {
             about: about,
             chapters: shown.map { entry in
                 let state = chapters.first { $0.chapterID == entry.id }?.seriesReadState ?? .unread
+                let previous = canMarkRead ? SeriesMarkRead.previous(of: entry.id, in: readingOrder) : []
                 return SeriesChapterItem(
                     id: entry.id,
-                    label: AnyView(KavitaChapterLabel(title: entry.title, state: state)),
-                    trailing: AnyView(downloadButton(entry)),
-                    open: { opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url) }
+                    title: entry.title,
+                    read: state,
+                    progress: state == .inProgress ? progressText(entry) : nil,
+                    download: downloadState(entry),
+                    open: { opened = OPDSBook(source: location.source, entry: entry, series: location.title, feed: location.url) },
+                    markRead: canMarkRead && entry.stream != nil && state != .read ? { markRead([entry]) } : nil,
+                    markPreviousRead: previous.isEmpty ? nil : { markRead(entries.filter { previous.contains($0.id) }) }
                 )
             },
             heading: SeriesDetailCopy.heading(count: entries.count),
             showsChapters: true,
-            sort: SeriesDetailCapabilities.kavita.sort ? SeriesSortControl(newestFirst: newestFirst) { newestFirst.toggle() } : nil,
+            sort: SeriesDetailCapabilities.kavita.sort ? SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 } : nil,
             resume: resumeEntry.flatMap { entry in
                 guard entry.stream != nil, location.source.kavita != nil, let target else { return nil }
-                let label = target.title(.streaming)
+                let label = SeriesContinueLabel.text(verb: target.verb, chapterTitle: entry.title)
                 return SeriesResumeControl(
                     title: label, accessibilityLabel: "\(label) \(entry.title)", busy: opening
                 ) { Task { await read(entry) } }
             },
             library: libraryControl,
-            share: nil,
             tracking: nil,
+            download: SeriesDetailCapabilities.kavita.downloads ? downloadControl : nil,
+            more: SeriesMoreMenu(
+                share: nil,
+                openInWebView: webPage.map { url -> () -> Void in
+                    { browser = BrowserRequest(url: url, packageID: "kavita:\(location.source.id.uuidString)") }
+                },
+                migrateName: location.title,
+                categories: SeriesCategoriesTarget(seriesName: location.title, saved: saved)
+            ),
             isLoading: false,
             isEmpty: false,
             cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
             footer: AnyView(loadMore),
             zoom: zoom
         )
+        .inAppBrowser($browser) {}
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil; readingEntry = nil }) { original in
@@ -364,23 +382,81 @@ private struct KavitaSeriesScreen: View {
         }
     }
 
-    private func downloadButton(_ entry: OPDSEntry) -> some View {
+    private func status(of entry: OPDSEntry) -> ChapterDownloadStatus {
+        let item = entry.downloadAcquisition.flatMap { downloads.item($0.url) }
+        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: entry.title), library: Set(comics.map(\.title)))
+    }
+
+    private func downloadState(_ entry: OPDSEntry) -> SeriesChapterDownload {
         let stem = DownloadItem.stem(of: entry.title)
-        let acquisition = entry.downloadAcquisition
-        let item = acquisition.flatMap { downloads.item($0.url) }
-        let status = DownloadQueueState.status(of: item, stem: stem, library: Set(comics.map(\.title)))
-        let comic = comics.first { $0.title == stem || $0.title == entry.title }
-        return SeriesDownloadButton(
-            title: entry.title,
-            offer: SeriesDownloadOffer.offer(
-                sourceDownloads: SeriesDetailCapabilities.kavita.downloads, canFetch: acquisition != nil, status: status
-            ),
-            download: {
-                downloads.add([entry], series: location.title, source: location.source, importer: importer, context: modelContext)
-            },
-            open: { openComic = comic?.id },
-            canOpen: comic != nil
+        let offer = SeriesDownloadOffer.offer(
+            sourceDownloads: SeriesDetailCapabilities.kavita.downloads, canFetch: entry.downloadAcquisition != nil, status: status(of: entry)
         )
+        switch offer {
+        case .hidden:
+            return .unavailable
+        case .ready:
+            return .ready { download([entry]) }
+        case .busy:
+            return .busy
+        case .done:
+            let comic = comics.first { $0.title == stem || $0.title == entry.title }
+            return .done(open: comic.map { comic -> () -> Void in { openComic = comic.id } })
+        }
+    }
+
+    private func download(_ entries: [OPDSEntry]) {
+        downloads.add(entries, series: location.title, source: location.source, importer: importer, context: modelContext)
+    }
+
+    /// Next 5, Unread and All over the chapters the feed offers a file for, in reading order.
+    private var downloadControl: SeriesDownloadControl {
+        let ordered = SeriesChapterOrder.readingOrder(entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst)
+            .filter { $0.downloadAcquisition != nil }
+        let candidates = ordered.map { entry in
+            SeriesDownloadCandidate(
+                id: entry.id, read: chapters.first { $0.chapterID == entry.id }?.seriesReadState ?? .unread,
+                downloaded: status(of: entry) != .notDownloaded
+            )
+        }
+        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
+        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
+            let ids = Set(picks[scope] ?? [])
+            download(ordered.filter { ids.contains($0.id) })
+        }
+    }
+
+    /// "Page 3 of 22" for the chapter the series record says is under way; the stream knows the page count.
+    private func progressText(_ entry: OPDSEntry) -> String? {
+        guard let saved, saved.lastReadAt != nil else { return nil }
+        return SeriesDetailCopy.pageText(page: saved.lastPage + 1, of: entry.stream?.count ?? 0)
+    }
+
+    /// The series in Kavita's own web app, or the server when the feed gives no chapter ids to build the page from.
+    private var webPage: URL? {
+        guard let api = location.source.kavita else { return nil }
+        guard let ids = entries.lazy.compactMap({ $0.stream }).compactMap({ KavitaIDs(streamURL: $0.url) }).first else { return api.base }
+        return api.base.appendingPathComponent("library/\(ids.libraryId)/series/\(ids.seriesId)")
+    }
+
+    /// Tells Kavita each chapter reached its last page, as finishing it in the reader would.
+    private func markRead(_ entries: [OPDSEntry]) {
+        guard let api = location.source.kavita else { return }
+        let targets = entries.compactMap { entry -> (OPDSStream, KavitaIDs)? in
+            guard let stream = entry.stream, let ids = KavitaIDs(streamURL: stream.url) else { return nil }
+            return (stream, ids)
+        }
+        guard !targets.isEmpty else { return }
+        Task {
+            do {
+                let session = try await KavitaSession.open(api, source: location.source)
+                for (stream, ids) in targets {
+                    try await session.save(ids, index: max(0, stream.count - 1), count: stream.count)
+                }
+            } catch {
+                if let reason = LoadFailure.reason(error) { errorMessage = reason }
+            }
+        }
     }
 
     private func toggleSaved() {
@@ -447,29 +523,6 @@ private struct KavitaSeriesScreen: View {
             thumbnail: entry.thumbnail.map(server.stored), chapter: entry.title,
             number: ChapterProgress.number(of: entry.id, in: entries.map(\.id)), count: entries.count, page: page
         )
-    }
-}
-
-private struct KavitaChapterLabel: View {
-    let title: String
-    let state: SeriesReadState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(state.label)
-                    .font(.footnote)
-                    .foregroundStyle(state == .inProgress ? Theme.accent : .secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }
 
