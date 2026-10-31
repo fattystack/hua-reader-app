@@ -37,7 +37,8 @@ struct HistorySegment: View {
         var byID: [String: Entry] = [:]
         for comic in visible { byID[comic.id.uuidString] = Entry(item: comic.libraryItem(), comic: comic) }
         for series in streamed {
-            let id = "series:\(series.serverID?.uuidString ?? ""):\(series.seriesID)"
+            // An extension series has no server: its package and source tell apart two with the same path.
+            let id = "series:" + (series.externalKey ?? "\(series.serverID?.uuidString ?? ""):\(series.seriesID)")
             let item = ReaderCore.LibraryItem(id: id, title: series.title, addedAt: series.addedAt, lastReadAt: series.lastReadAt, categoryID: nil)
             byID[id] = Entry(item: item, series: series)
         }
