@@ -21,7 +21,7 @@ struct ReaderTapZoneHint: View {
                         .overlay {
                             Text(zone.label)
                                 .font(.headline.weight(.semibold))
-                                .foregroundStyle(zone.action == .next ? Self.nextColor : .white)
+                                .foregroundStyle(zone.action == .next ? Theme.accentFixed : .white)
                                 .minimumScaleFactor(0.7)
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
@@ -55,9 +55,6 @@ struct ReaderTapZoneHint: View {
         .accessibilityHint("Closes the hint")
         .accessibilityAddTraits([.isButton, .isModal])
     }
-
-    /// The one accent on the hint: the zone reading moves through. Fixed, because the hint sits on the page, not on the app chrome.
-    private static let nextColor = Color(red: 1, green: 0.478, blue: 0.271)
 }
 
 /// Installs the shared tap zones on the vertical reader's scroll view.

@@ -94,7 +94,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
     func testMismatchedKeyIsRefused() {
         openFixtureRepo()
         app.buttons["install-fixture.b"].tap()
-        let alert = app.alerts["Couldn’t Install"]
+        let alert = app.alerts["Couldn’t install"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         XCTAssertTrue(alert.staticTexts["This source’s signing key doesn’t match the repository."].exists, alert.debugDescription)
         snap("96-external-key-mismatch")
@@ -258,13 +258,13 @@ final class ExternalSourcesTests: ReaderUITestCase {
         snap("105-external-reader-downloaded")
     }
 
-    /// A real failure mid-chapter shows its reason, and Retry downloads the rest.
+    /// A real failure mid-chapter shows its reason, and Try again downloads the rest.
     func testDownloadFailureShowsReasonAndRetryRecovers() {
         openFixtureChapter(["-UITestSlowPages", "-UITestFlakyPage"])
         XCTAssertTrue(downloadBanner.waitForExistence(timeout: 15), String(app.debugDescription.prefix(3000)))
         XCTAssertTrue(downloadBanner.label.contains("The network connection was lost."), downloadBanner.label)
         snap("106-external-reader-failed")
-        app.buttons["Retry"].tap()
+        app.buttons["Try again"].tap()
         XCTAssertFalse(downloadBanner.waitForExistence(timeout: 6), "the retry fetched the missing page")
         XCTAssertTrue(page(1, of: 8).exists)
     }

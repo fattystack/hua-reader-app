@@ -74,7 +74,7 @@ struct DownloadsView: View {
             case .waiting: Text(queue.state.isPaused ? "Paused" : "Waiting").foregroundStyle(.secondary)
             case .downloading: ProgressView()
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Done")
-            case .failed: Button("Retry") { queue.retry(item.id) }.buttonStyle(.borderless)
+            case .failed: Button("Try again") { queue.retry(item.id) }.buttonStyle(.borderless)
             }
         }
         .accessibilityElement(children: .contain)

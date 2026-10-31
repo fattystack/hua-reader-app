@@ -305,7 +305,7 @@ struct ExternalSeriesView: View {
     private var about: SeriesAboutInfo {
         let parsed = SeriesDescription.parse(series.description, title: series.title)
         let package = extensions.first { $0.pkg == route.pkg }
-        let status = [1: "Ongoing", 2: "Completed", 3: "Licensed", 4: "Publishing Finished", 5: "Cancelled", 6: "On Hiatus"][series.status]
+        let status = [1: "Ongoing", 2: "Completed", 3: "Licensed", 4: "Publishing finished", 5: "Cancelled", 6: "On hiatus"][series.status]
         return SeriesAboutInfo(
             title: series.title, author: series.author.isEmpty ? nil : series.author, artist: series.artist.isEmpty ? nil : series.artist,
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),

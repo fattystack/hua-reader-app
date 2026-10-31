@@ -20,6 +20,8 @@ enum Theme {
     /// The light value keeps 4.5:1 against a white page and against `onAccent` text.
     static let accent = adaptive(dark: 0xFF7A45, light: 0xCC4A0C)
     static let onAccent = Color.black
+    /// The dark-appearance accent as a fixed colour, for chrome that always sits on black: the chapter-end ring and the tap-zone hint.
+    static let accentFixed = fixed(0xFF7A45)
 
     static let tabBarFill = adaptive(dark: 0x242426, light: 0xFFFFFF, alpha: 0.82)
     /// The Library header's glass pill: rgba(44,44,46,0.88) over a blur (UX 16).
