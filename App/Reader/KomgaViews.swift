@@ -608,7 +608,7 @@ struct RemoteReaderView: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         if chrome {
-                            chromeOverlay(topInset: geo.safeAreaInsets.top).transition(.opacity)
+                            chromeOverlay(safeArea: geo.safeAreaInsets).transition(.opacity)
                         } else {
                             ReaderPagePill(page: page, count: count, title: edge == nil ? nil : "Chapter end")
                         }
@@ -682,7 +682,7 @@ struct RemoteReaderView: View {
                 ),
                 cropBorders: readerOverrideBinding($settings, scope: modeKey, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
-                scopeTitle: seriesName ?? title ?? "this chapter",
+                scopeTitle: modeKey == nil ? nil : seriesName ?? title ?? "this book",
                 chapters: sequence.ordered,
                 currentChapterID: chapterID,
                 previousChapter: previousChapter,
@@ -722,7 +722,7 @@ struct RemoteReaderView: View {
     /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which
     /// "More settings" edits too. Brightness is the app-wide value.
     private var display: ReaderDisplaySettings {
-        settings.withoutBrightness.display(
+        settings.sheetChoices.display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
@@ -799,7 +799,8 @@ struct RemoteReaderView: View {
 
     /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
     /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
-    private func chromeOverlay(topInset: CGFloat) -> some View {
+    /// Only the top and bottom safe areas are covered; in landscape the controls stay off the notch side.
+    private func chromeOverlay(safeArea: EdgeInsets) -> some View {
         let edgeNote = title.flatMap {
             ChapterCatalog.subtitle(currentTitle: $0, sequence: sequence, currentID: chapterID, edge: edge)
         }
@@ -810,7 +811,7 @@ struct RemoteReaderView: View {
                 subtitle: edgeNote ?? (seriesName == nil ? nil : chapter),
                 backSymbol: "xmark",
                 backLabel: "Close",
-                topInset: topInset,
+                safeArea: safeArea,
                 onBack: { close() }
             )
             .modifier(ChapterJumpActions(
@@ -821,6 +822,8 @@ struct RemoteReaderView: View {
             if !showDisplay {
                 ReaderBottomBar(page: page, count: count, rtl: mode == .rtl, goTo: goTo, onSettings: { showDisplay = true })
                     .padding(.horizontal, 20)
+                    .padding(.leading, safeArea.leading)
+                    .padding(.trailing, safeArea.trailing)
                     .padding(.bottom, 34)
             }
         }

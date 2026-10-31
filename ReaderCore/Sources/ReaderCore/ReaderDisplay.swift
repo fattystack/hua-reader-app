@@ -134,11 +134,10 @@ public struct ReaderSessionSettings: Equatable, Sendable, Codable {
         )
     }
 
-    /// The same choices with the brightness override dropped, for a reader whose brightness is global.
-    public var withoutBrightness: ReaderSessionSettings {
-        var copy = self
-        copy.brightness = nil
-        return copy
+    /// Only what the v4 sheet edits for a series: background, scale and crop borders. Brightness is global,
+    /// and the other fields have no control, so a value an older build stored must not come back.
+    public var sheetChoices: ReaderSessionSettings {
+        ReaderSessionSettings(background: background, scale: scale, cropBorders: cropBorders)
     }
 
     public func clamped() -> ReaderSessionSettings {
