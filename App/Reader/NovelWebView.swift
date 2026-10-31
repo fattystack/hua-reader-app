@@ -81,7 +81,10 @@ struct NovelWebView: UIViewRepresentable {
         )
         configuration.userContentController.add(ScriptMessageProxy(context.coordinator), name: "novel")
         configuration.allowsInlineMediaPlayback = true
+        // A book's own scripts never run. The reader's user script and evaluateJavaScript are unaffected by this.
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = background
         webView.scrollView.backgroundColor = background
@@ -114,13 +117,19 @@ struct NovelWebView: UIViewRepresentable {
         webView.stopLoading()
     }
 
-    /// Turns script messages into events. Messages arrive on the main thread, where the SwiftUI closure runs.
-    final class Coordinator {
+    /// Turns script messages into events, and keeps the web view inside the book: only `reader-epub` loads are allowed,
+    /// so a book cannot send the reader to a website or fetch anything remote. Messages arrive on the main thread.
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var onEvent: (NovelPageEvent) -> Void
         var loadedToken = -1
 
         init(onEvent: @escaping (NovelPageEvent) -> Void) {
             self.onEvent = onEvent
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let scheme = navigationAction.request.url?.scheme?.lowercased()
+            decisionHandler(scheme == NovelWebView.scheme || scheme == "about" ? .allow : .cancel)
         }
 
         func receive(_ body: Any) {
@@ -155,6 +164,8 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Only the book's own frames may drive the reader; a page that somehow got loaded from elsewhere cannot.
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme?.lowercased() == NovelWebView.scheme else { return }
         let body = message.body
         MainActor.assumeIsolated {
             coordinator?.receive(body)
@@ -164,7 +175,11 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
 
 /// Serves `reader-epub://book/<entry path>` out of the open archive. Reads happen off the main thread; replies go
 /// back on the main thread, where WebKit started the task. Tasks are kept by identity so a stopped one is dropped.
+/// Every reply carries a content security policy that lets a document use only the book's own files (plus inline
+/// styles and data URLs), so nothing in a book can reach the network.
 private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
+    static let contentSecurityPolicy = "default-src \(NovelWebView.scheme): data: blob: 'unsafe-inline'; script-src 'none'; connect-src 'none'; form-action 'none'"
+
     private let archive: EPUBArchive
     private let lock = NSLock()
     private var pending: [ObjectIdentifier: any WKURLSchemeTask] = [:]
@@ -218,10 +233,15 @@ private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked 
             switch loaded {
             case .success(let data):
                 let mime = EPUB.mimeType(forPath: path)
-                let response = URLResponse(
-                    url: url, mimeType: mime, expectedContentLength: data.count,
-                    textEncodingName: EPUB.isText(mimeType: mime) ? "utf-8" : nil
-                )
+                let headers = [
+                    "Content-Type": EPUB.isText(mimeType: mime) ? "\(mime); charset=utf-8" : mime,
+                    "Content-Length": "\(data.count)",
+                    "Content-Security-Policy": Self.contentSecurityPolicy,
+                ]
+                guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
+                    task.didFailWithError(URLError(.badServerResponse))
+                    return
+                }
                 task.didReceive(response)
                 task.didReceive(data)
                 task.didFinish()

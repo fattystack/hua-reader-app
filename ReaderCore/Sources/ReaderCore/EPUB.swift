@@ -291,12 +291,11 @@ public enum EPUB {
     }
 }
 
-/// A novel's package and chapters, as `EPUBArchive.book()` reads them.
+/// A novel's package and chapters, as `EPUBArchive.book()` reads them. The chapters follow the spine; a document
+/// the table of contents names but the spine skips is not one of them.
 public struct EPUBBook: Equatable, Sendable {
     public var package: EPUBPackage
     public var chapters: [NovelChapter]
-    /// Documents that the table of contents named but the spine skipped are not chapters. The table itself is kept
-    /// for the reader's chapter list order, which follows the spine.
 
     public init(package: EPUBPackage, chapters: [NovelChapter]) {
         self.package = package
@@ -313,6 +312,8 @@ public final class EPUBArchive: @unchecked Sendable {
     public static let maxCountedDocumentBytes: UInt64 = 8 * 1024 * 1024
 
     private let archive: Archive
+    /// Entries by path, read once; the central directory is not scanned again for every resource a page requests.
+    private let entries: [String: Entry]
     private let lock = NSLock()
     public let url: URL
 
@@ -323,6 +324,9 @@ public final class EPUBArchive: @unchecked Sendable {
         } catch {
             throw EPUBError.unreadable
         }
+        var byPath: [String: Entry] = [:]
+        for entry in archive where byPath[entry.path] == nil { byPath[entry.path] = entry }
+        entries = byPath
     }
 
     public func contains(_ path: String) -> Bool {
@@ -388,11 +392,11 @@ public final class EPUBArchive: @unchecked Sendable {
     /// Entry names can differ from an href by percent-encoding or a leading "./"; try the plain name, then the encoded one.
     private func entry(for path: String) -> Entry? {
         let normalized = EPUB.normalize(path)
-        if let entry = archive[normalized] { return entry }
-        if let decoded = normalized.removingPercentEncoding, decoded != normalized, let entry = archive[decoded] { return entry }
+        if let entry = entries[normalized] { return entry }
+        if let decoded = normalized.removingPercentEncoding, decoded != normalized, let entry = entries[decoded] { return entry }
         let allowed = CharacterSet.urlPathAllowed
         if let encoded = normalized.addingPercentEncoding(withAllowedCharacters: allowed), encoded != normalized,
-           let entry = archive[encoded] { return entry }
+           let entry = entries[encoded] { return entry }
         return nil
     }
 }
