@@ -1,6 +1,6 @@
 import XCTest
 
-/// Saving a series from an installed source: the series page button, a long-press in Browse, the badge, the Library tab
+/// Saving a series from an installed source: the series page button, the long-press menu in Browse, the badge, the Library tab
 /// and what happens after a relaunch or an uninstall. The fixture source answers; no real package runs.
 @MainActor
 final class ExternalLibraryTests: ReaderUITestCase {
@@ -79,13 +79,16 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 10), "opens the series page again")
     }
 
-    func testLongPressInBrowseAddsAndASavedCoverGetsAMenu() {
+    func testLongPressMenuInBrowseAddsAndRemoves() {
         installFixtureSource()
         openFixtureGrid()
         snap("10-browse-grid")
 
         let cover = app.buttons["Fixture Popular Two"]
         cover.press(forDuration: 1.0)
+        let add = app.buttons["Add to Library"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "long-press opens the system context menu")
+        add.tap()
         XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
         snap("11-browse-added-toast")
         XCTAssertEqual(cover.value as? String, "In Library")
@@ -111,6 +114,9 @@ final class ExternalLibraryTests: ReaderUITestCase {
         installFixtureSource()
         openFixtureGrid()
         app.buttons["Fixture Popular One"].press(forDuration: 1.0)
+        let add = app.buttons["Add to Library"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
         XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
 
         openExtensions()

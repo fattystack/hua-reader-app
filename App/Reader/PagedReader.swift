@@ -120,6 +120,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var nightLightMultiplies = true
     private var transitionModel = ChapterTransitionModel.empty
     private var dragStartedOn: ChapterEdge?
+    private var singleTap: UITapGestureRecognizer?
     private let leadingSlot = UIView()
     private let trailingSlot = UIView()
     private let leadingHost = UIHostingController(rootView: ChapterTransitionPage(edge: .previous, model: .empty))
@@ -146,12 +147,23 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
 
         // Tap zones and double-tap zoom live here, on the pager, so one recognizer sees every touch.
         // Which zone does what comes from ReaderTapZones and the reader's tap layout.
+        // The pager stays scrollable while a page is zoomed: UIKit hands a drag to the pager once the zoomed
+        // page reaches its edge, the way Photos does, so the reader is never stuck on a zoomed page.
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
         let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
         singleTap.require(toFail: doubleTap)
         addGestureRecognizer(doubleTap)
         addGestureRecognizer(singleTap)
+        self.singleTap = singleTap
+    }
+
+    /// A tap that lands while a flick is still coasting only stops it, as in any iOS scroll view; it does not also turn the page.
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === singleTap, isDecelerating || slotViews.contains(where: \.isDecelerating) {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
     @available(*, unavailable)
@@ -185,10 +197,6 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         slotViews = stride(from: 0, to: urls.count, by: perSlot).map { start in
             let slot = ZoomingPageView(urls: Array(urls[start..<min(start + perSlot, urls.count)]), rtl: rtl, fit: fit)
             slot.backgroundColor = background
-            slot.onZoomed = { @MainActor [weak self] _ in
-                guard let self else { return }
-                self.isScrollEnabled = !self.slotViews.contains(where: \.isZoomed)
-            }
             addSubview(slot)
             return slot
         }
@@ -419,7 +427,6 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
 @MainActor
 final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     let urls: [URL]
-    var onZoomed: (@MainActor (Bool) -> Void)?
     private let rtl: Bool
     private let fit: PagedReader.Fit
     private let content = UIView()
@@ -509,7 +516,6 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         isScrollEnabled = zoomed || tall
         panGestureRecognizer.isEnabled = zoomed || tall
         if zoomed { loadSharp() } else { dropSharp() }
-        onZoomed?(zoomed)
     }
 
     func loadIfNeeded(maxPixel: CGFloat) {

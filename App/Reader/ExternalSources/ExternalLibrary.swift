@@ -177,8 +177,8 @@ private struct ExternalLibraryDialogs: ViewModifier {
     }
 }
 
-/// The button style for a Browse cover that long-press adds: it shrinks to 0.97 while held and eases back. Reduce Motion skips the scale.
-/// A style, not a gesture callback: a state change on the long-press gesture claims the touch and drops plain taps.
+/// The button style for a Browse cover: it shrinks to 0.97 while held and eases back. Reduce Motion skips the scale.
+/// A style, not a gesture: a gesture on the cover would claim the touch from the scroll view and the context menu.
 struct CoverPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -202,19 +202,10 @@ private struct ExternalLibraryActions: ViewModifier {
     /// The Library entry; nil when the series is not in the Library.
     let saved: SavedSeries?
     @Environment(\.modelContext) private var context
-    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @State private var longPresses = 0
 
     func body(content: Content) -> some View {
         content
-            // High priority so the cover's own tap does not fire on release; off once saved, where the context menu takes the press.
-            .highPriorityGesture(
-                LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                    longPresses += 1
-                    controller.add(series, pkg: pkg, source: source, context: context)
-                },
-                including: saved == nil ? .all : .subviews
-            )
+            // The system context menu owns the long-press, so a drag that starts on a cover still scrolls the grid.
             .contextMenu {
                 if let saved {
                     NavigationLink(value: ExternalSeriesRoute(pkg: pkg, source: source, series: series)) {
@@ -223,9 +214,12 @@ private struct ExternalLibraryActions: ViewModifier {
                     Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
                         controller.remove(saved, context: context)
                     }
+                } else {
+                    Button("Add to Library", systemImage: "heart") {
+                        controller.add(series, pkg: pkg, source: source, context: context)
+                    }
                 }
             }
-            .sensoryFeedback(.impact(weight: .medium), trigger: longPresses) { _, _ in hapticsEnabled }
             .accessibilityValue(saved == nil ? "" : "In Library")
             .accessibilityAction(named: saved == nil ? "Add to Library" : "Remove from Library") {
                 if let saved { controller.remove(saved, context: context) } else { controller.add(series, pkg: pkg, source: source, context: context) }
@@ -238,7 +232,7 @@ extension View {
         modifier(ExternalLibraryDialogs(controller: controller))
     }
 
-    /// Long-press adds the series to the Library; a saved one gets a menu to open or remove it instead.
+    /// Long-press opens the system context menu: Add to Library, or Open and Remove for a saved series.
     func externalLibraryActions(
         _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?
     ) -> some View {

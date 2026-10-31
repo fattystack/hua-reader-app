@@ -341,7 +341,8 @@ struct ReaderSettingsSheet: View {
             .navigationDestination(isPresented: $showChapters) { chapterList }
         }
         .presentationDetents(expanded ? [.large] : [.height(height)])
-        .presentationDragIndicator(.hidden)
+        // The system grabber, so the sheet drags and dismisses like every other iOS sheet. The full pages have a nav bar.
+        .presentationDragIndicator(expanded ? .hidden : .visible)
         .presentationCornerRadius(32)
         .presentationBackground {
             if expanded {
@@ -381,7 +382,7 @@ struct ReaderSettingsSheet: View {
     }
 }
 
-/// The sheet's content: a grabber, "Reading" with Done, four mode tiles, brightness, the Scale / Background /
+/// The sheet's content (under the system grabber): "Reading" with Done, four mode tiles, brightness, the Scale / Background /
 /// Crop card, the chapter buttons, and the footer with "More settings".
 struct ReaderQuickSettings: View {
     @Binding var mode: ReadingMode
@@ -401,11 +402,8 @@ struct ReaderQuickSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Capsule()
-                .fill(Theme.readerTrack)
-                .frame(width: 36, height: 5)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
+            // Room for the system drag indicator the sheet shows above this content.
+            Color.clear.frame(height: 23)
                 .accessibilityHidden(true)
             VStack(spacing: 18) {
                 header
