@@ -276,8 +276,9 @@ struct LibraryOptionsSheet: View {
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
+            // One weight in both states: a chip's width must not change when it is toggled, or ChipWrap reflows the row.
             Text(title)
-                .font(.system(size: chipFont, weight: on ? .semibold : .medium))
+                .font(.system(size: chipFont, weight: .medium))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 32)
                 .foregroundStyle(on ? Theme.background : Theme.label)

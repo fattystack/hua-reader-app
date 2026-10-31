@@ -661,7 +661,7 @@ struct RemoteReaderView: View {
                 if let downloadError {
                     VStack(spacing: 8) {
                         Text(downloadError).font(.subheadline).multilineTextAlignment(.center)
-                        Button("Retry") { self.downloadError = nil; Task { await open() } }.accentButton()
+                        Button("Try again") { self.downloadError = nil; Task { await open() } }.accentButton()
                     }
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
