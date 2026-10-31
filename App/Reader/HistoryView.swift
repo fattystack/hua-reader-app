@@ -2,7 +2,11 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-struct HistoryView: View {
+/// The History segment of the Updates page (UX 17): everything read, newest first, grouped by day, in the same rows
+/// as New chapters. A local comic resumes in the reader; a streamed series opens its page. Swipe removes a row and the
+/// toolbar menu clears the list; neither touches reading progress.
+struct HistorySegment: View {
+    @Binding var segment: UpdatesView.Segment
     @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
     @Query private var savedSeries: [SavedSeries]
     @Environment(\.modelContext) private var modelContext
@@ -36,80 +40,54 @@ struct HistoryView: View {
         return LibraryOrganizer.recentlyRead(byID.values.map(\.item)).compactMap { byID[$0.id] }
     }
 
-    /// Everything after the Continue Reading card, grouped by day.
-    private func groups(_ rest: [Entry]) -> [(day: Date, entries: [Entry])] {
-        let byID = Dictionary(rest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return LibraryOrganizer.groupedByDay(rest.map(\.item)).map { group in
+    private func groups(_ entries: [Entry]) -> [(day: Date, entries: [Entry])] {
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return LibraryOrganizer.groupedByDay(entries.map(\.item)).map { group in
             (group.day, group.items.compactMap { byID[$0.id] })
         }
     }
 
-    private func title(for day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Earlier Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.weekday(.wide).month().day())
-    }
-
     var body: some View {
         let recent = recent
-        Group {
-            if let latest = recent.first {
-                // The card resumes a local comic; a streamed series has no pages here, so it stays a row.
-                let card = latest.comic
-                List {
-                    if let card {
-                        Section {
-                            ContinueCard(comic: card) { openID = card.id }
-                        }
-                    }
-                    ForEach(groups(card == nil ? recent : Array(recent.dropFirst())), id: \.day) { group in
-                        Section(title(for: group.day)) {
-                            ForEach(group.entries) { entry in
-                                if let comic = entry.comic {
-                                    Button {
-                                        openID = comic.id
-                                    } label: {
-                                        HistoryRow(comic: comic)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("\(comic.title), \(comic.pageSummary)")
-                                    .accessibilityHint("Resumes reading")
-                                    .swipeActions {
-                                        Button("Remove", role: .destructive) {
-                                            comic.hiddenFromHistoryAt = .now
-                                            try? modelContext.save()
-                                        }
-                                    }
-                                } else if let series = entry.series {
-                                    SavedSeriesRow(series: series, subtitle: series.historyText)
-                                        .accessibilityHint("Opens the series")
-                                        .swipeActions {
-                                            Button("Remove", role: .destructive) {
-                                                series.hiddenFromHistoryAt = .now
-                                                try? modelContext.save()
-                                            }
-                                        }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
+        List {
+            UpdatesListHeader(segment: $segment)
+            if recent.isEmpty {
                 ContentUnavailableView {
                     Label("No reading history", systemImage: "clock")
                 } description: {
                     Text("Comics you open will show up here so you can resume.")
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 60)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(groups(recent), id: \.day) { group in
+                    Section {
+                        ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                            row(entry)
+                                .modifier(UpdateCardRow(position: CardRowPosition.of(index, count: group.entries.count)))
+                        }
+                    } header: {
+                        UpdatesDayHeader(day: group.day)
+                    }
+                }
             }
         }
-        .navigationTitle("History")
-        .navigationBarTitleDisplayMode(.large)
+        .modifier(UpdatesListChrome())
         .toolbar {
             if !recent.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { confirmClear = true } label: { Image(systemName: "trash") }
-                        .accessibilityLabel("Clear")
+                    Menu {
+                        Button("Clear history", systemImage: "trash", role: .destructive) { confirmClear = true }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("History actions")
                 }
             }
         }
@@ -124,77 +102,58 @@ struct HistoryView: View {
         }
         .modifier(ReaderCover(comicID: $openID))
     }
-}
 
-private extension SavedSeries {
-    /// "Chapter 12 · Ch. 12 of 48 · Page 3".
-    var historyText: String {
-        [lastChapterTitle, progressText, "Page \(lastPage + 1)"].compactMap { $0 }.joined(separator: " · ")
+    @ViewBuilder
+    private func row(_ entry: Entry) -> some View {
+        if let comic = entry.comic {
+            let subtitle = [comic.pageSummary, time(comic.lastReadAt)].compactMap { $0 }.joined(separator: " · ")
+            Button {
+                openID = comic.id
+            } label: {
+                UpdateRow(title: comic.title, subtitle: subtitle) {
+                    FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(comic.title), \(subtitle)")
+            .accessibilityHint("Resumes reading")
+            .accessibilityAddTraits(.isButton)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Remove", role: .destructive) {
+                    comic.hiddenFromHistoryAt = .now
+                    try? modelContext.save()
+                }
+            }
+        } else if let series = entry.series {
+            let subtitle = [series.lastChapterTitle, "Page \(series.lastPage + 1)", time(series.lastReadAt)]
+                .compactMap { $0 }.joined(separator: " · ")
+            SavedSeriesLink(series: series) {
+                UpdateRow(title: series.title, subtitle: subtitle) {
+                    SavedSeriesCover(series: series)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(series.title), \(subtitle)")
+            .accessibilityHint("Opens the series")
+            .accessibilityAddTraits(.isButton)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Remove", role: .destructive) {
+                    series.hiddenFromHistoryAt = .now
+                    try? modelContext.save()
+                }
+            }
+        }
+    }
+
+    /// "9:41 PM".
+    private func time(_ date: Date?) -> String? {
+        date?.formatted(.dateTime.hour().minute())
     }
 }
 
 private extension ComicRecord {
     var pageSummary: String {
         progress == .finished ? "Finished" : "Page \(lastPage + 1) of \(pageCount)"
-    }
-}
-
-private struct ContinueCard: View {
-    let comic: ComicRecord
-    let resume: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Continue Reading")
-                .font(.headline)
-            HStack(spacing: 16) {
-                FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 480)
-                    .frame(width: 96, height: 144)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(comic.title)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(3)
-                    Text(comic.pageSummary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if let fraction = comic.progress.fraction {
-                        ProgressView(value: fraction).tint(Theme.accent)
-                    }
-                }
-            }
-            Button(action: resume) {
-                Label("Resume", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .accentButton()
-            .controlSize(.large)
-            .accessibilityLabel("Resume \(comic.title)")
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-private struct HistoryRow: View {
-    let comic: ComicRecord
-
-    var body: some View {
-        HStack(spacing: 12) {
-            FileImage(url: LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName), maxPixel: 240)
-                .frame(width: 48, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(comic.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                Text(comic.pageSummary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if let fraction = comic.progress.fraction {
-                    ProgressView(value: fraction).tint(Theme.accent)
-                }
-            }
-        }
     }
 }

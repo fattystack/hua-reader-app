@@ -82,7 +82,7 @@ private struct KomgaRow: View {
     }
 }
 
-private struct KomgaLibrariesView: View {
+struct KomgaLibrariesView: View {
     let server: KomgaServer
     @State private var libraries: [KomgaLibrary] = []
     @State private var loaded = false
@@ -173,7 +173,7 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
     }
 }
 
-private struct KomgaBooksView: View {
+struct KomgaBooksView: View {
     let route: KomgaBooksRoute
     @State private var books: [KomgaBook] = []
     @State private var loaded = false

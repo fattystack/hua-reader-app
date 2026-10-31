@@ -26,6 +26,8 @@ enum Theme {
     static let headerMenuFill = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF, alpha: 0.88)
     /// The ring that lifts the badge dot off the header pill.
     static let headerBadgeRing = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF)
+    /// The chosen segment of an in-content segmented control (Updates): #3A3A3C on dark, white on light.
+    static let segmentSelected = adaptive(dark: 0x3A3A3C, light: 0xFFFFFF)
     /// The unread pill on a Library cover: rgba(0,0,0,0.72), always over artwork.
     static let coverBadgeFill = Color.black.opacity(0.72)
     static let tabBarBorder = label.opacity(0.08)
