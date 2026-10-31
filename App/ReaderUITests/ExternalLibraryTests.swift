@@ -113,11 +113,10 @@ final class ExternalLibraryTests: ReaderUITestCase {
         app.buttons["Fixture Popular One"].press(forDuration: 1.0)
         XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
 
-        tab("More").tap()
-        // Classic lists draw section headers in capitals.
-        let installedHeader = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Installed")).firstMatch
-        for _ in 0..<3 where !installedHeader.exists { app.navigationBars.buttons.firstMatch.tap() }
-        app.staticTexts["Sample Source A"].firstMatch.swipeLeft()
+        openExtensions()
+        let installed = app.staticTexts["Sample Source A"].firstMatch
+        XCTAssertTrue(installed.waitForExistence(timeout: 5))
+        installed.swipeLeft()
         app.buttons["Uninstall"].tap()
 
         tab("Library").tap()

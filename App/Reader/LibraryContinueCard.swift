@@ -86,7 +86,6 @@ struct LibraryContinueCard: View {
             .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Resume \(target.title)")
         .accessibilityValue(target.detail)
         .accessibilityHint(target.hint)

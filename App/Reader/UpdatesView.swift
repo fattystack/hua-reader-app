@@ -305,20 +305,7 @@ private struct NewChaptersSegment: View {
         }
         .modifier(UpdatesListChrome())
         .refreshable { await refresh() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.body.weight(.medium))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(refreshing)
-                .accessibilityLabel("Refresh")
-            }
-        }
+        .toolbar { refreshToolbar }
         .navigationDestination(item: $pushed) { push in
             switch push {
             case .book(let book): OPDSBookView(book: book)
@@ -355,6 +342,29 @@ private struct NewChaptersSegment: View {
         .onDisappear(perform: markSeen)
     }
 
+    /// Refresh has no fill; on iOS 26 the item's shared background would put it on glass.
+    @ToolbarContentBuilder
+    private var refreshToolbar: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) { refreshButton }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { refreshButton }
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await refresh() }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(refreshing)
+        .accessibilityLabel("Refresh")
+    }
+
     /// Visiting New chapters is what clears the Library badge.
     private func markSeen() { updatesSeenAt = Date.now.timeIntervalSince1970 }
 
@@ -374,7 +384,7 @@ private struct NewChaptersSegment: View {
             open(update)
         } label: {
             UpdateRow(
-                title: update.seriesTitle, subtitle: subtitle(update), tone: unread ? .unread : .read, busy: opening == update.key
+                title: update.seriesTitle, subtitle: update.chapterTitle, tone: unread ? .unread : .read, busy: opening == update.key
             ) {
                 OPDSThumbnail(
                     url: update.thumbnailURL.flatMap(URL.init), source: server?.source ?? ServerSource(id: UUID(), username: ""), fills: true
@@ -405,10 +415,6 @@ private struct NewChaptersSegment: View {
                 Button("Open series", systemImage: "books.vertical") { openSeries(update) }
             }
         }
-    }
-
-    private func subtitle(_ update: UpdateRecord) -> String {
-        update.serverName.isEmpty ? update.chapterTitle : "\(update.chapterTitle) · \(update.serverName)"
     }
 
     private func serverRecord(for update: UpdateRecord) -> ServerRecord? {
