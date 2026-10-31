@@ -96,6 +96,29 @@ import Testing
         #expect(b.take() == nil)
     }
 
+    @Test func onlyAMissingConnectionIsOffline() {
+        #expect(EngineOffline.isPhoneOffline(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet))
+        #expect(EngineOffline.isPhoneOffline(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost))
+        #expect(EngineOffline.isPhoneOffline(domain: NSURLErrorDomain, code: NSURLErrorDataNotAllowed))
+        // A site that is down, refuses connections, has no DNS record, fails TLS or times out: the phone is online.
+        for code in [NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorTimedOut,
+                     NSURLErrorSecureConnectionFailed, NSURLErrorBadServerResponse] {
+            #expect(!EngineOffline.isPhoneOffline(domain: NSURLErrorDomain, code: code))
+        }
+        #expect(!EngineOffline.isPhoneOffline(domain: "other", code: NSURLErrorNotConnectedToInternet))
+    }
+
+    @Test func offlineNoteBelongsToOneCall() {
+        let trace = EngineCallTrace()
+        trace.begin()
+        trace.noteOffline()
+        #expect(trace.takeOffline())
+        #expect(!trace.takeOffline())
+        trace.noteOffline()
+        trace.begin()
+        #expect(!trace.takeOffline())
+    }
+
     @Test func recoveredCallIsNotABotCheck() {
         let url = URL(string: "https://a.example/page")!
         #expect(EngineCallResult.botCheckURL(callFailed: false, challenge: url) == nil)

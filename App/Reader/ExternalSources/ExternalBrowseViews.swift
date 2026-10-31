@@ -89,6 +89,7 @@ struct ExternalCover: View {
     var body: some View {
         coverShape
             .task(id: url) {
+                image = nil // a reused row must not keep the previous series' cover
                 guard !url.isEmpty else { return }
                 // A cover saved once shows from disk, with or without a connection.
                 let pkg = pkg, url = url, keep = keep
@@ -462,9 +463,11 @@ struct ExternalSeriesView: View {
         if let failure {
             Group {
                 if failure.isOffline {
-                    Label(failure.message, systemImage: "wifi.slash")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        Label(failure.message, systemImage: "wifi.slash").foregroundStyle(.secondary)
+                        ExternalErrorDetailsButton(error: failure)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else if failure.checkURL != nil {
                     SourceLoadFailure(error: failure, prominent: false) {
                         if let chapter = failedChapter { open(chapter) } else { Task { await load() } }

@@ -20,13 +20,31 @@ public enum EngineUserAgent {
 public final class EngineCallTrace: @unchecked Sendable {
     private let lock = NSLock()
     private var challenge: URL?
+    private var offline = false
 
     public init() {}
 
     public func begin() {
         lock.lock()
         challenge = nil
+        offline = false
         lock.unlock()
+    }
+
+    /// Notes a request that failed because the phone has no connection (see `EngineOffline`).
+    public func noteOffline() {
+        lock.lock()
+        offline = true
+        lock.unlock()
+    }
+
+    /// True when a request in this call failed for lack of a connection, then forgets it.
+    public func takeOffline() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let was = offline
+        offline = false
+        return was
     }
 
     /// Remembers the first challenge this call saw.
@@ -43,6 +61,15 @@ public final class EngineCallTrace: @unchecked Sendable {
         let url = challenge
         challenge = nil
         return url
+    }
+}
+
+/// Which transport failures mean the phone itself has no connection. A site that is down, refuses the
+/// connection, fails DNS or TLS, or times out is not offline: the bridge reports all of those as HTTP 0 too.
+public enum EngineOffline {
+    public static func isPhoneOffline(domain: String, code: Int) -> Bool {
+        domain == NSURLErrorDomain
+            && [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed].contains(code)
     }
 }
 

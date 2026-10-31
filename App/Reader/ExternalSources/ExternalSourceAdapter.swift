@@ -115,9 +115,6 @@ struct ExternalSourceError: LocalizedError, Sendable {
         let full = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let first = full.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
         let reason = first.count > 180 ? String(first.prefix(180)) + "…" : first
-        if isOfflineText(full) {
-            return ExternalSourceError(message: offlineMessage, detail: full.isEmpty ? nil : full, isOffline: true)
-        }
         let message: String
         if let code = blockingCode(full) {
             message = "This site is blocking the app (HTTP \(code))"
@@ -142,20 +139,10 @@ struct ExternalSourceError: LocalizedError, Sendable {
         return nil
     }
 
-    /// The app's HTTP bridge answers with status 0 when no response arrived, which the engine reports as "HTTP 0".
-    static func isOfflineText(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        let markers = [
-            "not connected to the internet", "internet connection appears to be offline", "network connection was lost",
-            "a data connection is not currently allowed",
-        ]
-        if markers.contains(where: lower.contains) { return true }
-        var rest = lower[...]
-        while let range = rest.range(of: "http 0") {
-            if !(rest[range.upperBound...].first?.isNumber ?? false) { return true }
-            rest = rest[range.upperBound...]
-        }
-        return false
+    /// A call whose request failed because the phone has no connection. The bridge decides, from the URLError;
+    /// "HTTP 0" alone also means a site that is down, so the engine's text is never used to decide.
+    static func offline(detail: String?) -> ExternalSourceError {
+        ExternalSourceError(message: offlineMessage, detail: detail, isOffline: true)
     }
 
     /// The extension parsed a response it no longer understands. Engine gaps stay on the generic line.
@@ -176,10 +163,7 @@ struct ExternalSourceError: LocalizedError, Sendable {
         if let known = error as? ExternalSourceError { return known }
         let ns = error as NSError
         // Only the phone's own connection: a site that is down or unreachable is not "No internet".
-        if ns.domain == NSURLErrorDomain,
-           [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed].contains(ns.code) {
-            return ExternalSourceError(message: offlineMessage, detail: error.localizedDescription, isOffline: true)
-        }
+        if EngineOffline.isPhoneOffline(domain: ns.domain, code: ns.code) { return .offline(detail: error.localizedDescription) }
         return ExternalSourceError(message: error.localizedDescription)
     }
 }

@@ -77,13 +77,12 @@ final class ExternalSourceAdapterTests: XCTestCase {
     }
 
     func testNoResponseReadsAsOfflineNotAnEngineCrash() {
-        let offline = ExternalSourceError.failed("uncaught java.io.IOException: HTTP 0")
+        // The engine's "HTTP 0" also means a site that is down; only the bridge's URLError decides offline.
+        XCTAssertFalse(ExternalSourceError.failed("uncaught java.io.IOException: HTTP 0").isOffline)
+        let offline = ExternalSourceError.offline(detail: "uncaught java.io.IOException: HTTP 0")
         XCTAssertTrue(offline.isOffline)
         XCTAssertEqual(offline.message, ExternalSourceError.offlineMessage)
         XCTAssertEqual(offline.detail, "uncaught java.io.IOException: HTTP 0")
-
-        XCTAssertTrue(ExternalSourceError.failed("The Internet connection appears to be offline.").isOffline)
-        XCTAssertFalse(ExternalSourceError.failed("uncaught HttpException: HTTP 404").isOffline)
 
         let urlError = ExternalSourceError.of(URLError(.notConnectedToInternet))
         XCTAssertTrue(urlError.isOffline)
