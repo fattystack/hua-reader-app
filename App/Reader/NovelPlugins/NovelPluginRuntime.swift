@@ -42,10 +42,11 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
     func load(_ pluginID: String, code: String) async throws -> NovelPluginDescriptor {
         let webView = try await readyPage()
         let stored = bridge.storageJSON(pluginID)
+        let token = bridge.token(for: pluginID)
         let reply = try await withTimeout {
             try await webView.callAsyncJavaScript(
-                "return __lnr.load(id, code, stored)",
-                arguments: ["id": pluginID, "code": code, "stored": stored], in: nil, contentWorld: .page
+                "return __lnr.load(id, code, stored, token)",
+                arguments: ["id": pluginID, "code": code, "stored": stored, "token": token], in: nil, contentWorld: .page
             ) as? String
         }
         let descriptor = try NovelPluginReply.decode(NovelPluginDescriptor.self, from: reply ?? "")
@@ -56,7 +57,7 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
     /// Drops a plugin from the page, after uninstall or before an update loads its new script.
     func forget(_ pluginID: String) {
         loaded[pluginID] = nil
-        bridge.forgetStorage(pluginID)
+        bridge.forget(pluginID)
         webView?.evaluateJavaScript("window.__lnr && __lnr.forget(\(NovelPageController.quoted(pluginID)))") { _, _ in }
     }
 
@@ -104,17 +105,20 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
     private func withTimeout(_ work: @escaping @MainActor @Sendable () async throws -> String?) async throws -> String? {
         let gate = Gate()
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+            let timer = Task { @MainActor in
+                try? await Task.sleep(for: Self.callTimeout)
+                guard !Task.isCancelled else { return }
+                if gate.claim() { continuation.resume(throwing: NovelPluginError.timedOut) }
+            }
             Task { @MainActor in
                 do {
                     let value = try await work()
+                    timer.cancel()
                     if gate.claim() { continuation.resume(returning: value) }
                 } catch {
+                    timer.cancel()
                     if gate.claim() { continuation.resume(throwing: error) }
                 }
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: Self.callTimeout)
-                if gate.claim() { continuation.resume(throwing: NovelPluginError.timedOut) }
             }
         }
     }
@@ -210,24 +214,36 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
 }
 
 /// Answers the runtime's messages: `fetch` through URLSession, and `storage` writes kept per plugin on disk.
+/// Every message carries the token Reader gave the plugin when it loaded. The plugin is found from that token, never
+/// from anything else the page says, so one plugin cannot fetch with another's cookies or write another's storage.
 @MainActor
 private final class NovelPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// Each plugin's stored values: key to the item JSON the runtime wrote.
     private var stores: [String: [String: String]] = [:]
+    /// Token to plugin id, and the reverse. A token is random and lives only for this app session.
+    private var plugins: [String: String] = [:]
+    private var tokens: [String: String] = [:]
+
+    func token(for pluginID: String) -> String {
+        if let token = tokens[pluginID] { return token }
+        let token = UUID().uuidString + UUID().uuidString
+        tokens[pluginID] = token
+        plugins[token] = pluginID
+        return token
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let op = body["op"] as? String else {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let op = body["op"] as? String,
+              let token = body["token"] as? String, let plugin = plugins[token] else {
             return (nil, "Bad message")
         }
         switch op {
         case "fetch":
             guard let request = NovelPluginFetch.Request(body) else { return (["error": "Reader only loads http and https links."], nil) }
-            let reply = await NovelPluginFetch.perform(request)
+            let reply = await NovelPluginFetch.perform(request, pluginID: plugin)
             return (reply.dictionary, nil)
         case "storage":
-            guard let plugin = body["plugin"] as? String, NovelPluginRepo.isValidID(plugin), let key = body["key"] as? String else {
-                return (nil, nil)
-            }
+            guard let key = body["key"] as? String else { return (nil, nil) }
             setStored(plugin, key: key, item: body["value"] as? String)
             return (nil, nil)
         default:
@@ -245,7 +261,12 @@ private final class NovelPluginBridge: NSObject, WKScriptMessageHandlerWithReply
         return String(decoding: data, as: UTF8.self)
     }
 
-    func forgetStorage(_ pluginID: String) { stores[pluginID] = nil }
+    /// After uninstall or before an update: its stored values are reread, its token and its cookies dropped.
+    func forget(_ pluginID: String) {
+        stores[pluginID] = nil
+        if let token = tokens.removeValue(forKey: pluginID) { plugins[token] = nil }
+        NovelPluginFetch.forget(pluginID)
+    }
 
     private func store(_ pluginID: String) -> [String: String] {
         if let cached = stores[pluginID] { return cached }
@@ -276,15 +297,37 @@ enum NovelPluginFetch {
     /// Headers URLSession sets itself; passing them on would confuse it.
     private static let managedHeaders: Set<String> = ["accept-encoding", "connection", "content-length", "host", "transfer-encoding", "keep-alive"]
 
-    /// Shares the app's cookie store, so a site that sets a session cookie keeps it across requests, like a browser.
-    private static let session: URLSession = {
-        let configuration = URLSessionConfiguration.default
+    /// Headers the plugin never sees. Its cookies stay in its own jar, which sends them back by itself.
+    private static let hiddenHeaders: Set<String> = ["content-encoding", "content-length", "set-cookie", "set-cookie2"]
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var sessions: [String: URLSession] = [:]
+
+    /// The plugin's own session. Its cookie jar is private to the plugin (never `HTTPCookieStorage.shared`, which the
+    /// user's Komga, Kavita and OPDS servers use), so a plugin sees neither the app's server cookies nor another
+    /// plugin's. More > Clear cookies empties it with the extensions' jars.
+    static func session(for pluginID: String) -> URLSession {
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = sessions[pluginID] { return existing }
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
+        configuration.httpCookieStorage = WebCheck.jar(for: NovelPlugins.package(pluginID))
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: configuration)
-    }()
+        let session = URLSession(configuration: configuration)
+        sessions[pluginID] = session
+        return session
+    }
+
+    static func forget(_ pluginID: String) {
+        lock.lock()
+        let session = sessions.removeValue(forKey: pluginID)
+        lock.unlock()
+        session?.configuration.httpCookieStorage?.cookies?.forEach { session?.configuration.httpCookieStorage?.deleteCookie($0) }
+        session?.finishTasksAndInvalidate()
+    }
 
     struct Request: Sendable {
         var url: URL
@@ -322,17 +365,25 @@ enum NovelPluginFetch {
         }
     }
 
-    static func perform(_ request: Request) async -> Reply {
+    static func perform(_ request: Request, pluginID: String) async -> Reply {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         for (key, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: key) }
         if request.method != "GET", request.method != "HEAD" { urlRequest.httpBody = request.body }
         do {
-            let (data, response) = try await session.data(for: urlRequest)
+            // Streamed, so a huge answer is dropped at the limit instead of being held in memory first.
+            let (bytes, response) = try await session(for: pluginID).bytes(for: urlRequest)
             guard let http = response as? HTTPURLResponse else { return Reply(error: "The site sent no HTTP answer.") }
-            guard data.count <= maxBytes else { return Reply(error: "The page is too large.") }
+            let tooLarge = Reply(error: "The page is too large.")
+            guard http.expectedContentLength <= Int64(maxBytes) else { return tooLarge }
+            var data = Data()
+            if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maxBytes { return tooLarge }
+            }
             let headers = http.allHeaderFields.compactMap { key, value -> [String]? in
-                guard let name = key as? String, !["content-encoding", "content-length"].contains(name.lowercased()) else { return nil }
+                guard let name = key as? String, !hiddenHeaders.contains(name.lowercased()) else { return nil }
                 return [name, "\(value)"]
             }
             return Reply(

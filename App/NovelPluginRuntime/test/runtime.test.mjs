@@ -38,7 +38,8 @@ beforeEach(() => {
 
 const lnr = () => globalThis.__lnr;
 const call = async (id, method, args) => JSON.parse(await lnr().call(id, method, args));
-const load = (id, code, stored) => JSON.parse(lnr().load(id, code, stored ?? null));
+const tokenFor = (id) => `token-${id}`;
+const load = (id, code, stored) => JSON.parse(lnr().load(id, code, stored ?? null, tokenFor(id)));
 const bodyText = (message) => Buffer.from(message.body, 'base64').toString('utf8');
 const header = (message, name) => Object.entries(message.headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
 
@@ -99,7 +100,9 @@ test('novel details are normalized and storage writes go to the app', async () =
   assert.equal(bodyText(sent[0]), 'path=novel%2Fone');
   assert.equal(header(sent[0], 'X-Test'), '1');
   assert.equal(storageWrites.length, 1);
-  assert.equal(storageWrites[0].plugin, 'testsource');
+  // The app finds the plugin from its token; the message names no plugin the page could fake.
+  assert.equal(storageWrites[0].token, tokenFor('testsource'));
+  assert.equal(storageWrites[0].plugin, undefined);
   assert.equal(storageWrites[0].key, 'lastNovel');
   assert.equal(JSON.parse(storageWrites[0].value).value, 'novel/one');
 });
@@ -194,4 +197,26 @@ test('an aborted request settles at once', async () => {
   } finally {
     globalThis.__lnrBridge = original;
   }
+});
+
+test('every message carries the token of the plugin that made it', async () => {
+  load('testsource', fixture('test-plugin.js'));
+  load('other', fixture('test-plugin.js'));
+  routes['GET https://novels.test/c/1'] = { body: 'x' };
+  await call('testsource', 'chapter', { path: 'c/1' });
+  await call('other', 'chapter', { path: 'c/1' });
+  assert.deepEqual(sent.map((m) => m.token), [tokenFor('testsource'), tokenFor('other')]);
+  // Plugin code cannot read its token: nothing the runtime hands it holds one.
+  const probe = `exports.default = {
+      id: "probe", name: "Probe", site: "https://p.test/", version: "1.0.0",
+      popularNovels: async function () {
+        var lib = require("@libs/fetch");
+        var seen = JSON.stringify(Object.keys(lib)) + String(lib.fetchApi) + JSON.stringify(require("@libs/storage").storage);
+        return [{ name: seen.indexOf("token-probe") === -1 ? "hidden" : "leaked", path: "x" }];
+      },
+      parseNovel: async function () { return { chapters: [] }; },
+      parseChapter: async function () { return ""; },
+    };`;
+  load('probe', probe);
+  assert.equal((await call('probe', 'popular', { page: 1 })).ok[0].name, 'hidden');
 });

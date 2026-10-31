@@ -15,10 +15,19 @@ import { parse as parseProto } from 'protobufjs';
 
 const RUNTIME_VERSION = 1;
 
-/** Sends a message to the app and resolves with its reply. */
-function bridge(message) {
-  if (typeof globalThis.__lnrBridge === 'function') return globalThis.__lnrBridge(message);
-  return globalThis.webkit.messageHandlers.lnreader.postMessage(message);
+// The app's message handler, taken before any plugin runs so a plugin cannot swap it to read other plugins' messages.
+const appHandler = globalThis.webkit && globalThis.webkit.messageHandlers && globalThis.webkit.messageHandlers.lnreader;
+const postToApp = appHandler ? appHandler.postMessage.bind(appHandler) : null;
+
+/**
+ * Sends a message to the app and resolves with its reply. `token` is the one the app gave the plugin at load: the app
+ * finds the plugin from it, so a plugin cannot fetch or store as another. Plugins never see their token.
+ */
+function bridge(token, message) {
+  const sent = { ...message, token };
+  if (typeof globalThis.__lnrBridge === 'function') return globalThis.__lnrBridge(sent);
+  if (!postToApp) return Promise.reject(new Error('Reader is not connected.'));
+  return postToApp(sent);
 }
 
 /** The user agent the app sends; it may replace this with its own before loading plugins. */
@@ -83,8 +92,8 @@ function abortError(signal) {
   return new DOMException('The operation was aborted.', 'AbortError');
 }
 
-/** `fetch`, answered by the app. Rejects with a TypeError on a network failure, like the real one. */
-async function appFetch(input, init = {}) {
+/** `fetch`, answered by the app for the plugin holding `token`. Rejects with a TypeError on a network failure. */
+async function appFetch(token, input, init = {}) {
   const url = typeof input === 'string' ? input : input && input.href ? input.href : input && input.url ? input.url : String(input);
   const method = String(init.method || 'GET').toUpperCase();
   const headers = headerObject(init.headers);
@@ -99,7 +108,7 @@ async function appFetch(input, init = {}) {
   if (init.referrer && !hasHeader(headers, 'referer')) headers['Referer'] = String(init.referrer);
   const signal = init.signal;
   if (signal && signal.aborted) throw abortError(signal);
-  const sent = bridge({ op: 'fetch', url, method, headers, body });
+  const sent = bridge(token, { op: 'fetch', url, method, headers, body });
   // The app cannot be told to stop, but an aborted request settles at once, as the real fetch does.
   const reply = signal
     ? await new Promise((resolve, reject) => {
@@ -145,14 +154,19 @@ function makeInit(init) {
   return merged;
 }
 
-async function fetchApi(url, init) {
-  return appFetch(url, makeInit(init));
+/** `@libs/fetch` for one plugin: every request it makes carries that plugin's token. */
+function fetchLibrary(token) {
+  return {
+    fetchApi: (url, init) => appFetch(token, url, makeInit(init)),
+    fetchText: (url, init, encoding) => fetchText(token, url, init, encoding),
+    fetchProto: (protoInit, url, init) => fetchProto(token, protoInit, url, init),
+  };
 }
 
 /** The body as text in `encoding` (any label TextDecoder knows), or '' on failure, as LNReader does. */
-async function fetchText(url, init, encoding) {
+async function fetchText(token, url, init, encoding) {
   try {
-    const response = await appFetch(url, makeInit(init));
+    const response = await appFetch(token, url, makeInit(init));
     if (!response.ok) throw new Error(String(response.status));
     const bytes = await response.arrayBuffer();
     return new TextDecoder(encoding || 'utf-8').decode(bytes);
@@ -162,7 +176,7 @@ async function fetchText(url, init, encoding) {
 }
 
 /** gRPC-web style protobuf request: a 5-byte frame header, then the message; the reply is framed the same way. */
-async function fetchProto(protoInit, url, init) {
+async function fetchProto(token, protoInit, url, init) {
   const root = parseProto(protoInit.proto).root;
   const RequestMessage = root.lookupType(protoInit.requestType);
   if (RequestMessage.verify(protoInit.requestData)) throw new Error('Invalid Proto');
@@ -174,7 +188,7 @@ async function fetchProto(protoInit, url, init) {
   frame[3] = (length >>> 8) & 0xff;
   frame[4] = length & 0xff;
   frame.set(encoded, 5);
-  const response = await appFetch(url, { method: 'POST', ...makeInit(init), body: frame });
+  const response = await appFetch(token, url, { method: 'POST', ...makeInit(init), body: frame });
   const payload = new Uint8Array(await response.arrayBuffer());
   const size = ((payload[1] << 24) | (payload[2] << 16) | (payload[3] << 8) | payload[4]) >>> 0;
   return root.lookupType(protoInit.responseType).decode(payload.slice(5, 5 + size));
@@ -190,9 +204,13 @@ function storeFor(pluginID) {
   return stores.get(pluginID);
 }
 
+/** Each loaded plugin's token, kept here where plugin code cannot reach it. */
+const tokens = new Map();
+
 function persist(pluginID, key, item) {
   // Fire and forget: the plugin's API is synchronous, and the in-memory copy already holds the value.
-  Promise.resolve(bridge({ op: 'storage', plugin: pluginID, key, value: item === undefined ? null : JSON.stringify(item) })).catch(() => {});
+  const value = item === undefined ? null : JSON.stringify(item);
+  Promise.resolve(bridge(tokens.get(pluginID), { op: 'storage', key, value })).catch(() => {});
 }
 
 class Storage {
@@ -278,7 +296,6 @@ const packages = {
   'dayjs': dayjs,
   'urlencode': urlencode,
   '@libs/novelStatus': { NovelStatus },
-  '@libs/fetch': { fetchApi, fetchText, fetchProto },
   '@libs/isAbsoluteUrl': { isUrlAbsolute },
   '@libs/filterInputs': { FilterTypes },
   '@libs/defaultCover': { defaultCover },
@@ -291,8 +308,10 @@ const packages = {
 
 const plugins = new Map();
 
-function initPlugin(pluginID, code) {
+function initPlugin(pluginID, code, token) {
+  const fetchLib = fetchLibrary(token);
   const require = (name) => {
+    if (name === '@libs/fetch') return fetchLib;
     if (name === '@libs/storage') {
       return { storage: new Storage(pluginID), localStorage: new WebStorage(), sessionStorage: new WebStorage() };
     }
@@ -411,16 +430,21 @@ const api = {
     if (value) userAgent = String(value);
   },
 
-  /** Loads `code` as plugin `pluginID` with its stored values; answers JSON {ok: description} or {error}. */
-  load(pluginID, code, storedJSON) {
+  /**
+   * Loads `code` as plugin `pluginID` with its stored values and the token the app gave it; answers JSON
+   * {ok: description} or {error}.
+   */
+  load(pluginID, code, storedJSON, token) {
     try {
       const stored = storedJSON ? JSON.parse(storedJSON) : {};
       stores.set(pluginID, stored && typeof stored === 'object' ? stored : {});
-      const plugin = initPlugin(pluginID, code);
+      tokens.set(pluginID, String(token || ''));
+      const plugin = initPlugin(pluginID, code, tokens.get(pluginID));
       plugins.set(pluginID, plugin);
       return JSON.stringify({ ok: describe(plugin) });
     } catch (error) {
       plugins.delete(pluginID);
+      tokens.delete(pluginID);
       return JSON.stringify({ error: error && error.message ? error.message : String(error) });
     }
   },
@@ -432,6 +456,7 @@ const api = {
   forget(pluginID) {
     plugins.delete(pluginID);
     stores.delete(pluginID);
+    tokens.delete(pluginID);
   },
 
   /** Runs one plugin method; answers JSON {ok: value} or {error: message}. Never throws. */

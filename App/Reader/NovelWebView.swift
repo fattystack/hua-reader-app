@@ -64,7 +64,7 @@ struct NovelWebView: UIViewRepresentable {
     let controller: NovelPageController
     let onEvent: (NovelPageEvent) -> Void
 
-    static let scheme = "reader-epub"
+    nonisolated static let scheme = "reader-epub"
 
     static func url(for path: String) -> URL? {
         let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path

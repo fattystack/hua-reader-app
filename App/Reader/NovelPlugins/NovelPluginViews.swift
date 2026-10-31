@@ -44,12 +44,11 @@ extension SavedSeries {
         return entry
     }
 
-    /// Notes where the reader is. Skipped in incognito, like every other reading record.
-    static func recordNovelPlugin(
-        _ context: ModelContext, pluginID: String, novel: NovelPluginNovel, chapters: [NovelPluginChapter], location: NovelLocation
-    ) {
+    /// Notes where the reader is on `entry` (made with `novelPluginEntry` on first use). Skipped in incognito, like
+    /// every other reading record.
+    func recordNovelPlugin(chapters: [NovelPluginChapter], location: NovelLocation) {
         guard Privacy.recordsProgress, chapters.indices.contains(location.chapter) else { return }
-        let entry = novelPluginEntry(context, pluginID: pluginID, novel: novel)
+        let entry = self
         entry.lastChapter = location.chapter + 1
         entry.chapterCount = chapters.count
         entry.lastChapterTitle = chapters[location.chapter].name
@@ -112,7 +111,8 @@ struct NovelPluginCover: View {
         if let headers = try? await NovelPluginRuntime.shared.descriptor(pluginID).imageHeaders {
             for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         }
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        // The plugin's own session: its headers and cookies never reach the app's shared jar.
+        guard let (data, response) = try? await NovelPluginFetch.session(for: pluginID).data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maxBytes else { return nil }
         return UIImage(data: data)
     }
@@ -365,6 +365,13 @@ struct NovelPluginSourceView: View {
 
 // MARK: Novel
 
+/// The novel's Library entry while the reader is open, found or made on the first progress event.
+@MainActor
+private final class EntryCache {
+    var entry: SavedSeries?
+    init(_ entry: SavedSeries?) { self.entry = entry }
+}
+
 /// Where the reader opens: a chapter and how far into it.
 private struct NovelPluginReading: Identifiable {
     let location: NovelLocation
@@ -530,8 +537,12 @@ struct NovelPluginNovelView: View {
             chapters: chapters.enumerated().map { NovelChapter(path: PluginNovelContent.path(forChapter: $0.offset), title: $0.element.name) },
             content: PluginNovelContent(pluginID: pluginID, chapters: chapters),
             start: start,
-            record: { location in
-                SavedSeries.recordNovelPlugin(context, pluginID: pluginID, novel: novel, chapters: chapters, location: location)
+            record: { [cache = EntryCache(entry)] location in
+                // Progress arrives as the reader scrolls; the entry is looked up once, not on every event.
+                guard Privacy.recordsProgress else { return }
+                let saved = cache.entry ?? SavedSeries.novelPluginEntry(context, pluginID: pluginID, novel: novel)
+                cache.entry = saved
+                saved.recordNovelPlugin(chapters: chapters, location: location)
             },
             save: { try? context.save() }
         )
