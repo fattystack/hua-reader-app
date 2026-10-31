@@ -54,7 +54,7 @@ struct ComicDetailView: View {
         )
         .navigationTitle(comic.title)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $tracking) { TrackingSheet(series: series) }
+        .sheet(isPresented: $tracking) { TrackingSheet(series: series, novel: comic.isNovel) }
         .fullScreenCover(isPresented: $reading) { LibraryReaderView(comic: comic).readerZoom(in: zoom) }
     }
 }

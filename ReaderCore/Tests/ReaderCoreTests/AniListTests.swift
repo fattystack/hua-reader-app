@@ -10,6 +10,27 @@ final class AniListTests: XCTestCase {
         XCTAssertEqual(entries, [TrackerEntry(id: 30013, title: "One Piece", coverURL: URL(string: "https://x.test/c.jpg"))])
     }
 
+    func testSearchDecodesFormat() throws {
+        let data = json(#"{"data":{"Page":{"media":[{"id":1,"title":{"userPreferred":"A"},"coverImage":null,"chapters":null,"format":"NOVEL"},{"id":2,"title":{"userPreferred":"B"},"coverImage":null,"chapters":12,"format":"ONE_SHOT"}]}}}"#)
+        XCTAssertEqual(try AniList.parseSearch(data).map(\.format), [.novel, .manga])
+    }
+
+    func testSearchRequestShape() throws {
+        func variables(_ request: URLRequest) throws -> [String: Any] {
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertEqual(body["query"] as? String, AniList.searchQuery)
+            return try XCTUnwrap(body["variables"] as? [String: Any])
+        }
+        let manga = try variables(AniList.searchRequest(title: "one piece", token: "tok"))
+        XCTAssertEqual(manga["search"] as? String, "one piece")
+        XCTAssertNil(manga["format"], "a manga search leaves the format filter out so novels still show up")
+        let novels = try variables(AniList.searchRequest(title: "overlord", novels: true, token: "tok"))
+        XCTAssertEqual(novels["search"] as? String, "overlord")
+        XCTAssertEqual(novels["format"] as? [String], ["NOVEL"])
+        XCTAssertTrue(AniList.searchQuery.contains("format_in: $format"))
+        XCTAssertTrue(AniList.mediaFields.contains("format"))
+    }
+
     func testEntryDecodingAndMissing() throws {
         let data = json(#"{"data":{"MediaList":{"status":"REPEATING","progress":12,"score":8,"media":{"id":1,"title":{"userPreferred":"A"},"coverImage":null,"chapters":50}}}}"#)
         let entry = try XCTUnwrap(AniList.parseEntry(data, key: "MediaList"))

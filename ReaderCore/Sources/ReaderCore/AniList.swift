@@ -22,8 +22,9 @@ public enum AniListAuth {
 /// GraphQL client for AniList. Building requests and parsing responses are pure; only `send` touches the network.
 public struct AniList: Tracker {
     static let endpoint = URL(string: "https://graphql.anilist.co")!
-    static let mediaFields = "id title { userPreferred } coverImage { large } chapters"
-    static let searchQuery = "query($search: String) { Page(perPage: 10) { media(search: $search, type: MANGA) { \(mediaFields) } } }"
+    static let mediaFields = "id title { userPreferred } coverImage { large } chapters format"
+    /// Light novels are type MANGA with format NOVEL. `$format` left out of the variables means no format filter.
+    static let searchQuery = "query($search: String, $format: [MediaFormat]) { Page(perPage: 10) { media(search: $search, type: MANGA, format_in: $format) { \(mediaFields) } } }"
     static let entryQuery = "query($id: Int) { MediaList(mediaId: $id, type: MANGA) { status progress score(format: POINT_10) media { \(mediaFields) } } }"
     static let saveMutation = "mutation($id: Int, $status: MediaListStatus, $progress: Int, $score: Float) { SaveMediaListEntry(mediaId: $id, status: $status, progress: $progress, score: $score) { status progress score(format: POINT_10) media { \(mediaFields) } } }"
 
@@ -38,7 +39,11 @@ public struct AniList: Tracker {
     // MARK: Tracker
 
     public func search(_ title: String) async throws -> [TrackerEntry] {
-        try Self.parseSearch(try await send(Self.searchRequest(title: title, token: token)))
+        try await search(title, novels: false)
+    }
+
+    public func search(_ title: String, novels: Bool) async throws -> [TrackerEntry] {
+        try Self.parseSearch(try await send(Self.searchRequest(title: title, novels: novels, token: token)))
     }
 
     public func entry(id: Int) async throws -> TrackerEntry? {
@@ -67,8 +72,10 @@ public struct AniList: Tracker {
         return request
     }
 
-    static func searchRequest(title: String, token: String) -> URLRequest {
-        request(query: searchQuery, variables: ["search": title], token: token)
+    static func searchRequest(title: String, novels: Bool = false, token: String) -> URLRequest {
+        var variables: [String: Any] = ["search": title]
+        if novels { variables["format"] = ["NOVEL"] }
+        return request(query: searchQuery, variables: variables, token: token)
     }
 
     static func entryRequest(id: Int, token: String) -> URLRequest {
@@ -130,10 +137,11 @@ public struct AniList: Tracker {
         var title: Title?
         var coverImage: Cover?
         var chapters: Int?
+        var format: String?
 
         var entry: TrackerEntry {
             TrackerEntry(id: id, title: title?.userPreferred ?? "", coverURL: coverImage?.large.flatMap(URL.init(string:)),
-                         totalChapters: chapters)
+                         totalChapters: chapters, format: format.map { $0 == "NOVEL" ? .novel : .manga })
         }
     }
 

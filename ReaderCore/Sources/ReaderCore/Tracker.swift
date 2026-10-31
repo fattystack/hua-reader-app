@@ -4,6 +4,11 @@ public enum TrackerStatus: String, Codable, Sendable, CaseIterable {
     case reading, completed, onHold, dropped, planning, rereading
 }
 
+/// What a tracking service files a series as. Everything that is not a light novel counts as manga.
+public enum TrackerFormat: String, Codable, Sendable {
+    case manga, novel
+}
+
 /// A series on a tracking service. Search results carry no status; `progress` is chapters read.
 public struct TrackerEntry: Hashable, Sendable {
     public var id: Int
@@ -13,9 +18,11 @@ public struct TrackerEntry: Hashable, Sendable {
     public var status: TrackerStatus?
     public var progress: Int
     public var score: Double
+    /// nil when the service did not say, which is the case for every service before this field was requested.
+    public var format: TrackerFormat?
 
     public init(id: Int, title: String, coverURL: URL? = nil, totalChapters: Int? = nil,
-                status: TrackerStatus? = nil, progress: Int = 0, score: Double = 0) {
+                status: TrackerStatus? = nil, progress: Int = 0, score: Double = 0, format: TrackerFormat? = nil) {
         self.id = id
         self.title = title
         self.coverURL = coverURL
@@ -23,6 +30,7 @@ public struct TrackerEntry: Hashable, Sendable {
         self.status = status
         self.progress = progress
         self.score = score
+        self.format = format
     }
 }
 
@@ -37,9 +45,16 @@ public enum TrackerError: Error, Equatable, Sendable {
 /// The surface shared by the tracking services (AniList, MyAnimeList).
 public protocol Tracker: Sendable {
     func search(_ title: String) async throws -> [TrackerEntry]
+    /// `search(_:)` narrowed to light novels when `novels` is true. Services that cannot filter put novels first instead.
+    func search(_ title: String, novels: Bool) async throws -> [TrackerEntry]
     /// The logged-in user's entry for a series, with its metadata; nil when the series is not on their list.
     func entry(id: Int) async throws -> TrackerEntry?
     func update(id: Int, chaptersRead: Int, status: TrackerStatus, score: Double?) async throws -> TrackerEntry
+}
+
+public extension Tracker {
+    /// Trackers that do not tell novels apart fall back to the plain search.
+    func search(_ title: String, novels: Bool) async throws -> [TrackerEntry] { try await search(title) }
 }
 
 public enum TrackerSync {

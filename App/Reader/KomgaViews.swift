@@ -290,7 +290,8 @@ private struct KomgaBooksView: View {
             }
         }
         .modifier(ReaderCover(comicID: $openComic))
-        .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title) }
+        // shortcut: Komga series carry no content type yet, so the sheet always searches manga.
+        .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title, novel: false) }
         .task(id: reload) { await load() }
         .task { await loadSimilar() }
         .komgaAlert($errorMessage)

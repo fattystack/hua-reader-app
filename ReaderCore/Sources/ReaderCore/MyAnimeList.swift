@@ -68,6 +68,8 @@ public enum MALAuth {
 public struct MyAnimeList: Tracker {
     static let base = "https://api.myanimelist.net/v2"
     static let fields = "num_chapters,main_picture"
+    /// MAL's search cannot filter on format, so novel searches ask for `media_type` and sort by it instead.
+    static let novelFields = "\(fields),media_type"
 
     let token: String
     let session: URLSession
@@ -80,7 +82,11 @@ public struct MyAnimeList: Tracker {
     // MARK: Tracker
 
     public func search(_ title: String) async throws -> [TrackerEntry] {
-        try Self.parseSearch(try await send(Self.searchRequest(title: title, token: token)))
+        try await search(title, novels: false)
+    }
+
+    public func search(_ title: String, novels: Bool) async throws -> [TrackerEntry] {
+        try Self.parseSearch(try await send(Self.searchRequest(title: title, novels: novels, token: token)), novelsFirst: novels)
     }
 
     public func entry(id: Int) async throws -> TrackerEntry? {
@@ -102,9 +108,10 @@ public struct MyAnimeList: Tracker {
         return request
     }
 
-    static func searchRequest(title: String, token: String) -> URLRequest {
+    static func searchRequest(title: String, novels: Bool = false, token: String) -> URLRequest {
         var parts = URLComponents(string: "\(base)/manga")
-        parts?.queryItems = [.init(name: "q", value: title), .init(name: "limit", value: "10"), .init(name: "fields", value: fields)]
+        parts?.queryItems = [.init(name: "q", value: title), .init(name: "limit", value: "10"),
+                             .init(name: "fields", value: novels ? novelFields : fields)]
         return authorized(parts?.url, token: token)
     }
 
@@ -134,10 +141,13 @@ public struct MyAnimeList: Tracker {
         }
     }
 
-    static func parseSearch(_ data: Data) throws -> [TrackerEntry] {
+    /// With `novelsFirst`, light novels move ahead of the other results; nothing is dropped and the order within each group is kept.
+    static func parseSearch(_ data: Data, novelsFirst: Bool = false) throws -> [TrackerEntry] {
         struct Body: Decodable { struct Item: Decodable { var node: Node }; var data: [Item] }
         guard let body = try? JSONDecoder().decode(Body.self, from: data) else { throw TrackerError.decoding }
-        return body.data.map { $0.node.entry }
+        let entries = body.data.map { $0.node.entry }
+        guard novelsFirst else { return entries }
+        return entries.filter { $0.format == .novel } + entries.filter { $0.format != .novel }
     }
 
     /// nil when the series has no `my_list_status`, i.e. it is not on the user's list.
@@ -169,13 +179,15 @@ public struct MyAnimeList: Tracker {
         var title: String?
         var main_picture: Picture?
         var num_chapters: Int?
+        var media_type: String?
         var my_list_status: ListStatus?
 
         var entry: TrackerEntry {
             let cover = main_picture.flatMap { $0.large ?? $0.medium }
             // MAL reports 0 chapters while a series is ongoing.
             return TrackerEntry(id: id, title: title ?? "", coverURL: cover.flatMap(URL.init(string:)),
-                                totalChapters: num_chapters.flatMap { $0 > 0 ? $0 : nil })
+                                totalChapters: num_chapters.flatMap { $0 > 0 ? $0 : nil },
+                                format: media_type.map { $0 == "light_novel" || $0 == "novel" ? .novel : .manga })
         }
     }
 }

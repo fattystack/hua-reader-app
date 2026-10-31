@@ -44,6 +44,15 @@ final class MyAnimeListTests: XCTestCase {
         XCTAssertThrowsError(try MyAnimeList.parseEntry(json("[]")))
     }
 
+    func testNovelSearch() throws {
+        let search = MyAnimeList.searchRequest(title: "overlord", novels: true, token: "tok")
+        XCTAssertEqual(search.url?.absoluteString, "https://api.myanimelist.net/v2/manga?q=overlord&limit=10&fields=num_chapters,main_picture,media_type")
+        let data = json(#"{"data":[{"node":{"id":1,"title":"Manga","media_type":"manga"}},{"node":{"id":2,"title":"LN","media_type":"light_novel"}},{"node":{"id":3,"title":"Untyped"}},{"node":{"id":4,"title":"Novel","media_type":"novel"}}]}"#)
+        XCTAssertEqual(try MyAnimeList.parseSearch(data).map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(try MyAnimeList.parseSearch(data).map(\.format), [.manga, .novel, nil, .novel])
+        XCTAssertEqual(try MyAnimeList.parseSearch(data, novelsFirst: true).map(\.id), [2, 4, 1, 3])
+    }
+
     func testRequests() throws {
         let search = MyAnimeList.searchRequest(title: "one piece", token: "tok")
         XCTAssertEqual(search.url?.absoluteString, "https://api.myanimelist.net/v2/manga?q=one%20piece&limit=10&fields=num_chapters,main_picture")
