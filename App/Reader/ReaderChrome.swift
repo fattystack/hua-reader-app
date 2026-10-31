@@ -205,7 +205,7 @@ extension View {
     }
 }
 
-/// The page slider, drawn here so its thumb can be smaller than the system slider's: a 24x14 white capsule on a
+/// The page slider, drawn here so its thumb can be smaller than the system slider's: a 30x18 white capsule on a
 /// 4pt track, accent up to the thumb. The whole 44pt-tall row takes the drag, so the small thumb keeps a full-size
 /// hit area. Right-to-left puts page 1 at the right end. VoiceOver and UI tests see a system slider named "Page".
 struct PageSlider: View {
@@ -214,7 +214,7 @@ struct PageSlider: View {
     let rtl: Bool
     let goTo: (Int) -> Void
 
-    private static let thumb = CGSize(width: 24, height: 14)
+    private static let thumb = CGSize(width: 30, height: 18)
     private var last: Int { max(count - 1, 1) }
 
     var body: some View {
