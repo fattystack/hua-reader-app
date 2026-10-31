@@ -33,7 +33,7 @@ final class MigrateSeriesTests: ReaderUITestCase {
         XCTAssertTrue(match.waitForExistence(timeout: 10))
         snap("62-migrate-matches")
         match.tap()
-        app.buttons["Migrate"].tap()
+        app.sheets.buttons["Migrate"].tap() // the back button is labelled Migrate too
         XCTAssertTrue(app.staticTexts["Migration"].waitForExistence(timeout: 10))
         snap("63-migrate-done")
         app.buttons["OK"].tap()
