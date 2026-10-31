@@ -58,7 +58,8 @@ final class AppearanceTests: ReaderUITestCase {
 
     private func openAbout() {
         tab("More").tap()
-        app.buttons["About"].tap()
+        app.buttons["Advanced"].tap()
+        app.staticTexts["About"].tap()
         XCTAssertTrue(app.buttons["Reader Pro, Free"].waitForExistence(timeout: 5))
     }
 
