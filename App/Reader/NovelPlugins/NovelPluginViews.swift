@@ -559,11 +559,12 @@ struct NovelPluginNovelView: View {
     /// Queues `picked`, keeping the chapter list beside them so the novel opens offline.
     private func download(_ picked: [NovelPluginChapter], key: String) {
         guard !picked.isEmpty else { return }
-        if var saved = detail {
+        downloads.add(picked, pluginID: route.pluginID, novelKey: key)
+        // While later pages of the list are still coming, `finishLoading` saves it whole instead.
+        if !loadingPages, var saved = detail {
             saved.chapters = chapters
             NovelChapterStore.saveDetail(saved, novelKey: key)
         }
-        downloads.add(picked, pluginID: route.pluginID, novelKey: key)
     }
 
     /// Next 5, Unread and All, in reading order. Read means before the chapter Continue opens.
@@ -627,7 +628,6 @@ struct NovelPluginNovelView: View {
             detail = fresh
             chapters = fresh.chapters
             failure = nil
-            if downloads.count(novelKey: novelKey) > 0 { NovelChapterStore.saveDetail(fresh, novelKey: novelKey) }
             if let entry {
                 entry.title = fresh.name.isEmpty ? entry.title : fresh.name
                 if let cover = fresh.cover { entry.thumbnailURL = cover }
@@ -654,7 +654,12 @@ struct NovelPluginNovelView: View {
         }
     }
 
+    /// Runs once the whole chapter list is in, so the copy kept with the downloads is never cut to the first page.
     private func finishLoading() {
+        if downloads.hasAny(novelKey: novelKey), var saved = detail {
+            saved.chapters = chapters
+            NovelChapterStore.saveDetail(saved, novelKey: novelKey)
+        }
         if let entry, entry.inLibrary, !chapters.isEmpty, entry.chapterCount != chapters.count {
             entry.chapterCount = chapters.count
             try? modelContext.save()

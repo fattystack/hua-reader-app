@@ -111,6 +111,9 @@ final class NovelDownloads {
 
     func count(novelKey: String) -> Int { downloaded[novelKey]?.count ?? 0 }
 
+    /// True when any chapter of the novel is on the device or on its way.
+    func hasAny(novelKey: String) -> Bool { count(novelKey: novelKey) > 0 || queued[novelKey]?.isEmpty == false }
+
     func add(_ chapters: [NovelPluginChapter], pluginID: String, novelKey: String) {
         var names = queued[novelKey] ?? []
         let done = downloaded[novelKey] ?? []
