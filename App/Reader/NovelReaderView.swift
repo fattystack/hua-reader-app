@@ -180,7 +180,13 @@ struct NovelReaderView: View {
                 chrome.toggle()
             }
         case .edge(let forward):
-            if forward { openNext() } else { openPrevious() }
+            if forward {
+                // A last chapter that fits on one screen never scrolls to its end; turning past it finishes the book.
+                if chapter == chapters.count - 1 { record(1, atEnd: true) }
+                openNext()
+            } else {
+                openPrevious()
+            }
         case .next:
             openNext()
         case .link(let href):

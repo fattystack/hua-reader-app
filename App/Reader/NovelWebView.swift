@@ -198,7 +198,7 @@ private final class EPUBSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked 
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let loaded: Result<Data, any Error> = Result { try archive.data(at: path) }
             DispatchQueue.main.async { [self] in
-                finish(id, url: url, path: path, loaded: loaded)
+                MainActor.assumeIsolated { finish(id, url: url, path: path, loaded: loaded) }
             }
         }
     }
@@ -261,7 +261,7 @@ enum NovelPageScript {
       function offset() { return paged ? (window.scrollX || window.pageXOffset || 0) : (window.scrollY || window.pageYOffset || 0); }
       function snap(x) { var w = Math.max(1, window.innerWidth); return Math.round(x / w) * w; }
       function progression() { var l = length(); return l <= 0 ? 1 : Math.min(1, Math.max(0, offset() / l)); }
-      function report() { post({ type: 'progress', value: progression(), atEnd: offset() >= length() - 2 }); }
+      function report() { var l = length(); post({ type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2 }); }
       function scrollTo(target) {
         var max = length();
         var clamped = Math.max(0, Math.min(max, target));

@@ -3,6 +3,12 @@ import XCTest
 /// Light novels live behind More > Labs. `-UITestSeedNovel` turns the switch on and adds a three-chapter EPUB.
 @MainActor
 final class NovelTests: ReaderUITestCase {
+    /// The centre tap toggles the bars, so only tap when they are hidden.
+    private func showChrome() {
+        if !app.buttons["Chapters"].exists { revealReaderChrome() }
+        XCTAssertTrue(app.buttons["Chapters"].waitForExistence(timeout: 5))
+    }
+
     private func launchWithNovel() {
         app.launchArguments = ["-UITestSeedNovel", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
@@ -35,10 +41,9 @@ final class NovelTests: ReaderUITestCase {
         sleep(2)
         snap("71-novel-reader")
 
-        revealReaderChrome()
+        showChrome()
         let settings = app.buttons["Reader settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Chapters"].exists)
         snap("72-novel-chrome")
 
         settings.tap()
@@ -49,16 +54,14 @@ final class NovelTests: ReaderUITestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts["Text & theme"].waitForNonExistence(timeout: 5))
 
-        revealReaderChrome()
-        if !app.buttons["Chapters"].waitForExistence(timeout: 2) { revealReaderChrome() }
+        showChrome()
         app.buttons["Chapters"].tap()
         let second = app.buttons["Chapter 2: The Long Road"]
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         snap("74-novel-chapters")
         second.tap()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
-        revealReaderChrome()
-        if !app.buttons["Chapters"].waitForExistence(timeout: 2) { revealReaderChrome() }
+        showChrome()
         app.buttons["Back to library"].tap()
         XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
     }

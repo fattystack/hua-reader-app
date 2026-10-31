@@ -1,4 +1,5 @@
 import Foundation
+import ReaderCore
 import SwiftData
 import SwiftUI
 
