@@ -255,6 +255,13 @@ private struct KavitaSeriesScreen: View {
         return savedSeries.first { $0.serverID == server.id && $0.seriesID == seriesID }
     }
 
+    /// Opened from History, Continue is pressed only once the chapter read last is among the loaded pages: before
+    /// then it points at the first unread chapter, and opening that would overwrite where the reader really is.
+    private var lastReadIsLoaded: Bool {
+        guard saved?.lastReadAt != nil, let title = saved?.lastChapterTitle else { return false }
+        return entries.contains { $0.title == title }
+    }
+
     private var chapters: [TitledSeriesChapter] {
         let last = saved?.lastReadAt == nil ? nil : saved?.lastChapterTitle
         return entries.map { TitledSeriesChapter(id: $0.id, title: $0.title, lastReadTitle: last) }
@@ -336,7 +343,7 @@ private struct KavitaSeriesScreen: View {
             cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
             footer: AnyView(loadMore),
             zoom: zoom,
-            autoResume: location.resumes
+            autoResume: location.resumes && lastReadIsLoaded
         )
         .inAppBrowser($browser) {}
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }

@@ -473,7 +473,9 @@ struct ExternalSeriesView: View {
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)),
             banner: AnyView(failureBanner),
             zoom: zoom,
-            autoResume: route.resumes
+            // From History, only once the chapter read last is in the list by title: an offline or cached list
+            // without it would fall back to another chapter, and opening that would overwrite the saved place.
+            autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true
         )
         .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from Library", role: .destructive) {
