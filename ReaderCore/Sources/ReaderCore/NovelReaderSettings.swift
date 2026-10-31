@@ -103,11 +103,11 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
     /// Body text size in points.
     public var size: Int
     public var spacing: NovelSpacing
-    /// Pages side by side instead of one long scroll.
+    /// Pages turned one at a time, side by side, instead of one long scroll. The default, as in the manga reader.
     public var paged: Bool
 
     public init(theme: NovelTheme = .white, font: NovelFont = .serif, size: Int = NovelReaderSettings.defaultSize,
-                spacing: NovelSpacing = .normal, paged: Bool = false) {
+                spacing: NovelSpacing = .normal, paged: Bool = true) {
         self.theme = theme
         self.font = font
         self.size = min(max(size, Self.sizeRange.lowerBound), Self.sizeRange.upperBound)
