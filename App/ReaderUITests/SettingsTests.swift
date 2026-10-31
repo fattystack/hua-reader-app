@@ -25,15 +25,14 @@ final class SettingsTests: ReaderUITestCase {
         XCTAssertEqual(app.buttons["Scale"].value as? String, "Fit width") // saved, not just shown
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        app.buttons["more-library"].tap()
+        app.buttons["Advanced"].tap()
         app.staticTexts["Storage"].tap()
         XCTAssertTrue(app.buttons["Clear image cache"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Comics"].exists)
         snap("21-storage")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["About"].tap()
+        app.staticTexts["About"].tap()
         app.staticTexts["Credits"].tap()
         XCTAssertTrue(app.staticTexts["Copyright © 2024 Mihon Open Source Project"].waitForExistence(timeout: 5))
         snap("22-credits")

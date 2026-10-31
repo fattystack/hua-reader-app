@@ -1,148 +1,229 @@
 import ReaderCore
+import SwiftData
 import SwiftUI
 
+/// More v4: the two privacy switches, then LIBRARY and SETTINGS as inset groups with monochrome icon tiles.
 struct MoreView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(Trackers.self) private var trackers
-    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = "auto"
+    @Query private var categories: [CategoryRecord]
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage(Privacy.incognitoKey) private var incognito = false
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
+    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
+
+    private let library: [MoreDestination] = [.downloads, .categories, .statistics, .backup]
+    private let settings: [MoreDestination] = [.appearance, .reader, .tracking, .privacy, .advanced]
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        LibrarySettingsView()
-                    } label: {
-                        MoreRow(title: "Library")
-                    }
-                    .moreRowInsets()
-                    .accessibilityIdentifier("more-library")
-                    NavigationLink {
-                        ReaderDefaultsView()
-                    } label: {
-                        MoreRow(title: "Reader", value: readerValue)
-                    }
-                    .moreRowInsets()
-                    NavigationLink {
-                        DownloadsView()
-                    } label: {
-                        MoreRow(title: "Downloads", value: queuedValue)
-                    }
-                    .moreRowInsets()
-                    NavigationLink {
-                        TrackingView()
-                    } label: {
-                        MoreRow(title: "Tracking", value: trackingValue)
-                    }
-                    .moreRowInsets()
-                } header: {
-                    ListHeader("Reading")
+            ScrollView {
+                VStack(spacing: 0) {
+                    toggles
+                        .padding(.top, 24)
+                    MoreGroup("Library", rows: library, value: value)
+                    MoreGroup("Settings", rows: settings, value: value)
+                    #if DEBUG
+                    if WebCheckFixture.enabled { WebCheckFixtureRow().padding(.top, Theme.sectionGap) }
+                    #endif
                 }
-                Section {
-                    NavigationLink {
-                        BrowseSettingsView()
-                    } label: {
-                        MoreRow(title: "Browse")
-                    }
-                    .moreRowInsets()
-                    .accessibilityIdentifier("more-browse")
-                    NavigationLink {
-                        BackupRestoreView()
-                    } label: {
-                        MoreRow(title: "Backup and restore")
-                    }
-                    .moreRowInsets()
-                    NavigationLink {
-                        SecuritySettingsView()
-                    } label: {
-                        MoreRow(title: "Security", value: incognito ? "Incognito" : "")
-                    }
-                    .moreRowInsets()
-                    NavigationLink {
-                        AppearanceSettingsView()
-                    } label: {
-                        MoreRow(title: "Appearance", value: appearanceValue)
-                    }
-                    .moreRowInsets()
-                    NavigationLink {
-                        AboutView()
-                    } label: {
-                        MoreRow(title: "About")
-                    }
-                    .moreRowInsets()
-                } header: {
-                    ListHeader("App")
-                }
-                #if DEBUG
-                if WebCheckFixture.enabled { WebCheckFixtureRow() }
-                #endif
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, 24)
             }
-            .environment(\.defaultMinListRowHeight, Theme.rowHeight)
-            .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
         }
     }
 
-    private var readerValue: String {
-        switch ReadingMode(rawValue: defaultModeRaw) {
-        case .vertical: "Strip"
-        case .ltr, .rtl: "Paged"
-        case nil: "Automatic"
+    /// Downloaded only and Incognito. Every other screen reads them through `Privacy`.
+    private var toggles: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: $downloadedOnly) {
+                Text("Downloaded only").font(Theme.row)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Self.toggleRowHeight)
+            MoreHairline().padding(.leading, 14)
+            Toggle(isOn: $incognito) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Incognito").font(Theme.row)
+                    Text("Pauses history and tracking")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Self.toggleRowHeight)
+            .accessibilityLabel("Incognito")
+            .accessibilityHint("Pauses history and tracking")
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous))
+    }
+
+    /// Switch rows are a little taller than link rows.
+    private static let toggleRowHeight: CGFloat = 56
+
+    private func value(for destination: MoreDestination) -> String {
+        switch destination {
+        case .downloads: count(queued)
+        case .categories: count(categories.count)
+        case .backup: CloudSync.isAvailable && iCloudSync ? "iCloud" : ""
+        case .appearance: AppearancePreference(rawValue: appearanceRaw)?.title ?? AppearancePreference.system.title
+        case .tracking: count(trackers.all.filter(\.isSignedIn).count)
+        case .statistics, .reader, .privacy, .advanced: ""
         }
     }
 
-    private var queuedValue: String {
-        let queued = downloads.state.items.filter {
+    private var queued: Int {
+        downloads.state.items.filter {
             switch $0.state {
             case .waiting, .downloading: true
             case .done, .failed: false
             }
         }.count
-        guard queued > 0 else { return "" }
-        return "\(queued) queued"
     }
 
-    private var trackingValue: String {
-        trackers.all.filter(\.isSignedIn).map(\.service.name).joined(separator: ", ")
-    }
-
-    private var appearanceValue: String {
-        AppearancePreference(rawValue: appearanceRaw)?.title ?? AppearancePreference.system.title
+    /// A live count; nothing is shown for zero.
+    private func count(_ value: Int) -> String {
+        value > 0 ? "\(value)" : ""
     }
 }
 
-private extension View {
-    /// v3 rows: 8pt above and below so `Theme.rowHeight` sets the height; rows still grow with Dynamic Type.
-    @ViewBuilder func moreRowInsets() -> some View {
-        if #available(iOS 26, *) {
-            listRowInsets(.vertical, 8) // keeps the system side insets, which the glass group corner follows
-        } else {
-            listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+/// Every row on More, with the page it pushes. The destinations are the ones UX 14 linked to.
+private enum MoreDestination: Hashable {
+    case downloads, categories, statistics, backup
+    case appearance, reader, tracking, privacy, advanced
+
+    var title: String {
+        switch self {
+        case .downloads: "Download queue"
+        case .categories: "Categories"
+        case .statistics: "Statistics"
+        case .backup: "Backup & restore"
+        case .appearance: "Appearance"
+        case .reader: "Reader"
+        case .tracking: "Tracking"
+        case .privacy: "Privacy & security"
+        case .advanced: "Advanced"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .downloads: "arrow.down.to.line"
+        case .categories: "tag"
+        case .statistics: "chart.bar"
+        case .backup: "icloud.and.arrow.up"
+        case .appearance: "circle.lefthalf.filled"
+        case .reader: "book"
+        case .tracking: "link"
+        case .privacy: "lock"
+        case .advanced: "wrench"
+        }
+    }
+
+    @ViewBuilder var page: some View {
+        switch self {
+        case .downloads: DownloadsView()
+        case .categories: CategoryManagerPage()
+        case .statistics: StatisticsView()
+        case .backup: BackupRestoreView()
+        case .appearance: AppearanceSettingsView()
+        case .reader: ReaderDefaultsView()
+        case .tracking: TrackingView()
+        case .privacy: SecuritySettingsView()
+        case .advanced: AdvancedSettingsView()
         }
     }
 }
 
-/// A More row: sentence-case title, optional value in the secondary color, and the system chevron from the link.
-private struct MoreRow: View {
+/// An uppercase label over an inset group of rows, with a hairline between rows that starts past the tile.
+private struct MoreGroup: View {
     let title: String
-    var value = ""
+    let rows: [MoreDestination]
+    let value: (MoreDestination) -> String
+
+    init(_ title: String, rows: [MoreDestination], value: @escaping (MoreDestination) -> String) {
+        self.title = title
+        self.rows = rows
+        self.value = value
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title)
-            Spacer(minLength: 12)
-            if !value.isEmpty {
-                Text(value)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 0) {
+            GroupHeader(title)
+                .padding(.leading, 14) // 34pt from the screen edge with the 20pt margin
+                .padding(.bottom, 8)
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.self) { row in
+                    MoreRow(destination: row, value: value(row))
+                    if row != rows.last {
+                        MoreHairline().padding(.leading, 14 + Theme.tileSize + 12)
+                    }
+                }
             }
+            .background(Theme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous))
         }
-        .font(.callout)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
+        .padding(.top, Theme.sectionGap)
+    }
+}
+
+/// A More row: monochrome icon tile, title, optional value in the secondary color, and a chevron.
+private struct MoreRow: View {
+    let destination: MoreDestination
+    let value: String
+
+    var body: some View {
+        NavigationLink {
+            destination.page
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: destination.symbol)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Theme.label)
+                    .frame(width: Theme.tileSize, height: Theme.tileSize)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
+                Text(destination.title)
+                    .font(Theme.row)
+                    .foregroundStyle(Theme.label)
+                Spacer(minLength: 8)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.chevron)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.rowHeight)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(destination.title)
+            .accessibilityValue(value)
+        }
+        .buttonStyle(MoreRowStyle())
+    }
+}
+
+/// Fills the row while it is pressed, the way a list cell highlights.
+private struct MoreRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.raised : .clear)
+    }
+}
+
+/// One-pixel separator in the separator color. Inset it with padding.
+private struct MoreHairline: View {
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Theme.separator
+            .frame(height: 1 / scale)
+            .frame(maxWidth: .infinity)
     }
 }

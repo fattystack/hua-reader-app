@@ -74,7 +74,7 @@ final class SeriesAboutTests: ReaderUITestCase {
 
         // Korean on in Settings, then the strip on the series page shows 템빨.
         tab("More").tap()
-        app.buttons["more-browse"].tap()
+        app.buttons["Advanced"].tap()
         let row = app.staticTexts["Title Languages"]
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         row.tap()
