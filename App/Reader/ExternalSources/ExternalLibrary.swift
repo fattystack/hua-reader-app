@@ -257,8 +257,9 @@ private struct HoldTrackingStyle<Look: ButtonStyle>: ButtonStyle {
 /// One button's press. A class, so timing it never redraws the button mid-press.
 @MainActor
 private final class HoldPress {
-    /// How long the button stays pressed before the hold acts, about the system long-press.
-    static let duration = Duration.milliseconds(500)
+    /// How long the button stays pressed before the hold acts. Shorter than the system long-press, so adding feels
+    /// immediate; still well past a tap, which lifts within about 150 ms.
+    static let duration = Duration.milliseconds(250)
     /// The hold already acted during this press, so its release must not also open the series.
     private var held = false
     private var onHold: (() -> Void)?
@@ -331,7 +332,8 @@ extension View {
         modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved, look: style))
     }
 
-    /// A saved cover is dimmed a little and carries a heart in its corner; both ease in when the series is added, no bounce.
+    /// A saved cover is dimmed a little and carries a bookmark in its corner, the series page's Library mark; both ease in
+    /// when the series is added, no bounce.
     func libraryBadge(_ saved: Bool) -> some View { modifier(LibraryBadge(saved: saved)) }
 }
 
@@ -347,7 +349,7 @@ private struct LibraryBadge: ViewModifier {
             .animation(.easeOut(duration: 0.2), value: saved)
             .overlay(alignment: .topLeading) {
                 if saved {
-                    Image(systemName: "heart.fill")
+                    Image(systemName: "bookmark.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(5)
