@@ -57,6 +57,9 @@ struct HistorySegment: View {
     }
 
     var body: some View {
+        // Names can change without any count changing (Migrate renames comics in place), so the index is rebuilt on
+        // the first lookup of each redraw: one pass per redraw rather than one per row.
+        let _ = names.invalidate()
         let recent = recent
         List {
             UpdatesListHeader(segment: $segment)
@@ -239,8 +242,8 @@ private struct HistoryRow<Cover: View>: View {
     }
 }
 
-/// History's name lookups, rebuilt when the library's comics or saved series change in number or in what is in the
-/// Library. Rows used to filter every comic and every saved series for each row on each redraw.
+/// History's name lookups, built once per redraw (see `invalidate`). Rows used to filter every comic and every saved
+/// series for each row on each redraw.
 @MainActor
 final class HistoryNames {
     struct Index {
@@ -250,14 +253,13 @@ final class HistoryNames {
         var library: [String: [SavedSeries]] = [:]
     }
 
-    private var key: [Int] = []
-    private var built = Index()
+    private var built: Index?
+
+    /// Drops the index; the next lookup builds it from the records as they are now.
+    func invalidate() { built = nil }
 
     func index(comics: [ComicRecord], saved: [SavedSeries]) -> Index {
-        let inLibrary = saved.reduce(0) { $0 + ($1.inLibrary ? 1 : 0) }
-        let next = [comics.count, saved.count, inLibrary]
-        guard next != key else { return built }
-        key = next
+        if let built { return built }
         var index = Index()
         for comic in comics {
             let name = (comic.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -267,6 +269,6 @@ final class HistoryNames {
             index.library[series.title.trimmingCharacters(in: .whitespacesAndNewlines), default: []].append(series)
         }
         built = index
-        return built
+        return index
     }
 }

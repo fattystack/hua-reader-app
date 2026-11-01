@@ -281,6 +281,9 @@ private struct KavitaSeriesScreen: View {
     }
 
     var body: some View {
+        // Titles can change without the count changing (Migrate renames comics), so they are gathered again on the
+        // first lookup of each redraw: one pass per redraw rather than one per chapter row.
+        let _ = libraryTitles.invalidate()
         let shown = SeriesChapterOrder.displayed(
             entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst, showNewestFirst: newestFirst
         )
@@ -965,18 +968,19 @@ private struct BookButtonStyle: ButtonStyle {
     }
 }
 
-/// The titles of every comic in the library, rebuilt only when the number of comics changes (a download finishing
-/// or a removal); chapter rows ask for it hundreds of times per redraw.
+/// The titles of every comic in the library, gathered once per redraw (see `invalidate`); chapter rows ask for it
+/// hundreds of times per redraw.
 @MainActor
 final class LibraryTitles {
-    private var count = -1
-    private var titles: Set<String> = []
+    private var titles: Set<String>?
+
+    /// Drops the set; the next lookup gathers the titles as they are now.
+    func invalidate() { titles = nil }
 
     func cached(_ comics: [ComicRecord]) -> Set<String> {
-        if comics.count != count {
-            count = comics.count
-            titles = Set(comics.map(\.title))
-        }
-        return titles
+        if let titles { return titles }
+        let gathered = Set(comics.map(\.title))
+        titles = gathered
+        return gathered
     }
 }
