@@ -32,6 +32,8 @@ enum NovelPlugins {
     /// Downloads the script, checks that it loads as a plugin, then writes it and records the install.
     @MainActor
     static func install(_ item: NovelPluginItem, from repo: ExternalRepoRecord, in context: ModelContext) async throws {
+        // Read before the download: the repository can be removed while the script downloads.
+        let repoURL = repo.url
         guard NovelPluginRepo.isValidID(item.id), let link = item.codeURL else { throw ExternalInstallError.download }
         let data: Data
         do { data = try await download(link, limit: NovelPluginRepo.maxBytes) } catch { throw ExternalInstallError.download }
@@ -52,8 +54,34 @@ enum NovelPlugins {
         let existing = try context.fetch(FetchDescriptor<InstalledNovelPluginRecord>(predicate: #Predicate { $0.pluginID == id })).first
         let record = existing ?? InstalledNovelPluginRecord(pluginID: id)
         if existing == nil { context.insert(record) }
-        record.apply(item, repoURL: repo.url)
+        record.apply(item, repoURL: repoURL)
         try context.save()
+    }
+
+    /// The Update button on an installed plugin. The list is read again first, so a flag left from an earlier check never
+    /// installs a version the repository no longer lists; a plugin that turns out to be current only loses its flag.
+    /// Takes the plugin id, not the record: Update all queues several, and one uninstalled while it waits is a deleted
+    /// model by its turn. A plugin no longer installed is skipped.
+    @MainActor
+    static func update(pluginID id: String, in context: ModelContext) async throws {
+        let installed = try context.fetch(FetchDescriptor<InstalledNovelPluginRecord>(predicate: #Predicate { $0.pluginID == id }))
+        guard let record = installed.first else { return }
+        // Read before any wait: the record can be uninstalled while the list loads.
+        let repoURL = record.repoURL
+        let installedVersion = record.version
+        let repos = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == repoURL })
+        guard let listed = try context.fetch(repos).first(where: \.isNovelPlugins), let url = URL(string: listed.url) else {
+            throw ExternalInstallError.repositoryRemoved
+        }
+        let items = try await loadRepo(url)
+        // Fetched again: the repository may have been removed while its list loaded.
+        guard let repo = try context.fetch(repos).first(where: \.isNovelPlugins) else { throw ExternalInstallError.repositoryRemoved }
+        repo.apply(novelPlugins: items)
+        guard let item = items.first(where: { $0.id == id }), item.isUpdate(over: installedVersion) else {
+            noteUpdates(from: items, repoURL: repo.url, in: context)
+            return
+        }
+        try await install(item, from: repo, in: context)
     }
 
     /// Removes the script and the plugin's stored values. Library entries from it stay and show as not installed.

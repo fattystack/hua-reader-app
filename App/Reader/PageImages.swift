@@ -28,7 +28,64 @@ enum PageDecoder {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return LoadedImage(image: UIImage(cgImage: crop ? trimmed(image) : image))
+        return LoadedImage(image: displayReady(UIImage(cgImage: crop ? trimmed(image) : image)))
+    }
+
+    /// A page on screen: one image, or the pieces of a page a source cut up (`PageJoin`), stacked top to bottom into one
+    /// bitmap the size the whole page is drawn in `box`. Nil when any piece can't be read.
+    nonisolated static func load(urls: [URL], box: DecodeBox, crop: Bool = false) -> LoadedImage? {
+        guard urls.count > 1 else { return urls.first.flatMap { load(url: $0, box: box, crop: crop) } }
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        var pieces: [(source: CGImageSource, size: PixelSize)] = []
+        var transparent = false
+        for url in urls {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions), let size = pixelSize(of: source) else { return nil }
+            pieces.append((source, size))
+            transparent = transparent || hasAlpha(source)
+        }
+        let width = pieces.map { $0.size.width }.max() ?? 1
+        let whole = PixelSize(width: width, height: pieces.reduce(0) { $0 + $1.size.height })
+        // Never above the pieces' own pixels: `longSide` does not enlarge.
+        let scale = Double(box.longSide(for: whole)) / Double(max(whole.width, whole.height))
+        let drawnWidth = max(1, Int((Double(width) * scale).rounded()))
+        let heights = pieces.map { max(1, Int((Double($0.size.height) * scale).rounded())) }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: drawnWidth, height: heights.reduce(0, +), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  // Clear where a piece is transparent, so the reader's background shows through as it does on a single page.
+                  bitmapInfo: (transparent ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              )
+        else { return nil }
+        context.interpolationQuality = .high
+        // Core Graphics counts up from the bottom, so the first piece goes at the top.
+        var top = heights.reduce(0, +)
+        for (piece, height) in zip(pieces, heights) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(1, max(drawnWidth, height)),
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(piece.source, 0, options as CFDictionary) else { return nil }
+            top -= height
+            context.draw(image, in: CGRect(x: 0, y: top, width: drawnWidth, height: height))
+        }
+        guard let joined = context.makeImage() else { return nil }
+        return LoadedImage(image: displayReady(UIImage(cgImage: crop ? trimmed(joined) : joined)))
+    }
+
+    private nonisolated static func hasAlpha(_ source: CGImageSource) -> Bool {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return properties?[kCGImagePropertyHasAlpha] as? Bool ?? false
+    }
+
+    /// The bitmap in the form the screen draws, made here off the main thread. A page left as decoded (grayscale, an
+    /// embedded colour profile, a cropped sub-image) is converted by Core Animation on the main thread the first time it
+    /// is shown, which is in the middle of a page turn.
+    /// Only screen-sized pages: preparing briefly holds a second copy, which a zoom decode or a long strip can't afford.
+    private nonisolated static func displayReady(_ image: UIImage) -> UIImage {
+        guard let cgImage = image.cgImage, cgImage.width * cgImage.height <= 8_000_000 else { return image }
+        return image.preparingForDisplay() ?? image
     }
 
     /// Decodes image bytes downsampled to `maxPixel` on its long side, never above its own pixels.
@@ -130,16 +187,25 @@ final class PageImageCache: @unchecked Sendable {
     }
 
     func image(for url: URL, box: DecodeBox, crop: Bool = false) -> UIImage? {
-        images.object(forKey: key(url, box, crop))
+        image(for: [url], box: box, crop: crop)
+    }
+
+    /// A page on screen: one image, or the pieces of a cut page joined into one.
+    func image(for page: [URL], box: DecodeBox, crop: Bool = false) -> UIImage? {
+        images.object(forKey: key(page, box, crop))
     }
 
     func store(_ image: UIImage, for url: URL, maxPixel: CGFloat, crop: Bool = false) {
-        store(image, for: url, box: .square(Double(maxPixel)), crop: crop)
+        store(image, for: [url], box: .square(Double(maxPixel)), crop: crop)
     }
 
     func store(_ image: UIImage, for url: URL, box: DecodeBox, crop: Bool = false) {
+        store(image, for: [url], box: box, crop: crop)
+    }
+
+    func store(_ image: UIImage, for page: [URL], box: DecodeBox, crop: Bool = false) {
         let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
-        images.setObject(image, forKey: key(url, box, crop), cost: cost)
+        images.setObject(image, forKey: key(page, box, crop), cost: cost)
     }
 
     func removeAll() {
@@ -148,11 +214,16 @@ final class PageImageCache: @unchecked Sendable {
 
     /// Decodes off the main thread; ImageIO downsamples to fit `box`.
     func preload(_ urls: [URL], box: DecodeBox, crop: Bool = false) {
-        let missing = urls.filter { image(for: $0, box: box, crop: crop) == nil }
+        preload(pages: urls.map { [$0] }, box: box, crop: crop)
+    }
+
+    /// Pages on screen, each one image or the pieces of a cut page.
+    func preload(pages: [[URL]], box: DecodeBox, crop: Bool = false) {
+        let missing = pages.filter { !$0.isEmpty && image(for: $0, box: box, crop: crop) == nil }
         guard !missing.isEmpty else { return }
         Task.detached(priority: .utility) {
-            for url in missing {
-                _ = await PageImageCache.shared.decoded(url, box: box, crop: crop, priority: .utility)
+            for page in missing {
+                _ = await PageImageCache.shared.decoded(page, box: box, crop: crop, priority: .utility)
             }
         }
     }
@@ -164,13 +235,18 @@ final class PageImageCache: @unchecked Sendable {
     /// The page at `box`, from the cache, else from a decode already running for it, else from a new one, off the
     /// main thread. The result is stored in the cache.
     func decoded(_ url: URL, box: DecodeBox, crop: Bool = false, priority: TaskPriority = .userInitiated) async -> LoadedImage? {
-        if let hit = image(for: url, box: box, crop: crop) { return LoadedImage(image: hit) }
-        let name = key(url, box, crop) as String
+        await decoded([url], box: box, crop: crop, priority: priority)
+    }
+
+    /// A page on screen, one image or the pieces of a cut page joined into one, the same way.
+    func decoded(_ page: [URL], box: DecodeBox, crop: Bool = false, priority: TaskPriority = .userInitiated) async -> LoadedImage? {
+        if let hit = image(for: page, box: box, crop: crop) { return LoadedImage(image: hit) }
+        let name = key(page, box, crop) as String
         let task = inflight.withLock { running -> Task<LoadedImage?, Never> in
             if let existing = running[name] { return existing }
             let started = Task.detached(priority: priority) { () -> LoadedImage? in
-                let loaded = PageDecoder.load(url: url, box: box, crop: crop)
-                if let loaded { PageImageCache.shared.store(loaded.image, for: url, box: box, crop: crop) }
+                let loaded = PageDecoder.load(urls: page, box: box, crop: crop)
+                if let loaded { PageImageCache.shared.store(loaded.image, for: page, box: box, crop: crop) }
                 PageImageCache.shared.finished(name)
                 return loaded
             }
@@ -184,8 +260,9 @@ final class PageImageCache: @unchecked Sendable {
         inflight.withLock { $0[name] = nil }
     }
 
-    private func key(_ url: URL, _ box: DecodeBox, _ crop: Bool) -> NSString {
-        "\(url.path)|\(box.key)\(crop ? "|crop" : "")" as NSString
+    /// One image keys as its path, as before joined pages existed; a joined page as its pieces' paths in order.
+    private func key(_ page: [URL], _ box: DecodeBox, _ crop: Bool) -> NSString {
+        "\(page.map(\.path).joined(separator: "+"))|\(box.key)\(crop ? "|crop" : "")" as NSString
     }
 }
 

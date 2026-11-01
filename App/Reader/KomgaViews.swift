@@ -580,6 +580,8 @@ struct RemoteReaderView: View {
     @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
     @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
     @AppStorage(PageLayoutSettings.cropBordersKey) private var cropDefault = false
+    @AppStorage(PageJoin.enabledKey) private var joinPages = true
+    @Environment(\.scenePhase) private var scenePhase
     /// Display overrides for this series. Nil fields use the Settings defaults. Unsaved when `modeKey` is nil.
     @State private var settings: ReaderSessionSettings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -595,6 +597,9 @@ struct RemoteReaderView: View {
     @State private var seekToken = 0
     @State private var page = 0
     @State private var sent = -1
+    /// The page last handed to `visit`. Callers save it to the store, and a save redraws every list behind the reader
+    /// (a series page walks its whole chapter list), so turns are handed over once the pages settle, not one by one.
+    @State private var visited = -1
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var downloadError: String?
@@ -724,8 +729,14 @@ struct RemoteReaderView: View {
             syncTask?.cancel()
             syncTask = nil
             if !notedFinish || page >= count - 1 {
+                recordVisit()
                 Task { await push() }
             }
+        }
+        // Leaving the app skips onDisappear, and a force quit from the app switcher would lose the page not yet handed over.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active, !notedFinish || page >= count - 1 else { return }
+            recordVisit()
         }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
@@ -755,8 +766,8 @@ struct RemoteReaderView: View {
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
         .onChange(of: page) { _, new in
             guard edge == nil else { return }
+            // Hands the page to `visit` and the server once the pages settle.
             scheduleSync()
-            visit(new)
             if new == urls.count - 1 {
                 notedFinish = true
                 finished()
@@ -816,8 +827,10 @@ struct RemoteReaderView: View {
                 }
             )
         } else {
+            // Joins follow the page sizes in as pages download; `revision` has slots retry files that were not there yet.
             PagedReader(
-                urls: urls, rtl: mode == .rtl, perSlot: readerPerSlot(spreads: display.spreads, size: size),
+                urls: urls, groups: displayGroups, revision: have.count,
+                rtl: mode == .rtl, perSlot: readerPerSlot(spreads: display.spreads, size: size),
                 box: DecodeBox.paged(
                     width: Double(size.width), height: Double(size.height), displayScale: Double(displayScale),
                     perSlot: readerPerSlot(spreads: display.spreads, size: size),
@@ -847,6 +860,12 @@ struct RemoteReaderView: View {
                 }
             }
         }
+    }
+
+    /// The pages paged reading shows: a page a source cut into pieces is one page again, unless More > Reader turns that
+    /// off. A page not downloaded yet has no size and stays on its own until it arrives. Page numbers stay the book's own.
+    private var displayGroups: [Range<Int>] {
+        joinPages ? PageJoin.groups((0..<count).map { sizes[$0] }) : PageJoin.single(count: count)
     }
 
     private var chapterLinks: [ReaderChapterLink] {
@@ -923,7 +942,7 @@ struct RemoteReaderView: View {
                 return
             }
             if edge == .previous { edge = nil; return }
-            let slots = PageSlots(count: count, perSlot: perSlot)
+            let slots = PageSlots(groups: displayGroups, perSlot: perSlot)
             let slot = slots.slot(of: page)
             if slot + 1 < slots.slotCount { goTo(slots.settledPage(slot: slot + 1)) }
             else { edge = .next }
@@ -933,7 +952,7 @@ struct RemoteReaderView: View {
                 return
             }
             if edge == .next { edge = nil; return }
-            let slots = PageSlots(count: count, perSlot: perSlot)
+            let slots = PageSlots(groups: displayGroups, perSlot: perSlot)
             let slot = slots.slot(of: page)
             if slot > 0 { goTo(slots.settledPage(slot: slot - 1)) }
             else if previousChapter != nil { edge = .previous }
@@ -966,6 +985,7 @@ struct RemoteReaderView: View {
         guard recordsRead, Privacy.recordsProgress, count > 0, !notedFinish else { return }
         notedFinish = true
         let last = count - 1
+        visited = last
         visit(last)
         finished()
         let save = self.save
@@ -1044,6 +1064,7 @@ struct RemoteReaderView: View {
                     mode = initialMode()
                     page = first
                     sent = first
+                    visited = first
                     urls = files
                     visit(first)
                 }
@@ -1063,8 +1084,17 @@ struct RemoteReaderView: View {
         syncTask?.cancel()
         syncTask = Task {
             try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { await push() }
+            guard !Task.isCancelled else { return }
+            recordVisit()
+            await push()
         }
+    }
+
+    /// Hands the page on screen to `visit`, once per page.
+    private func recordVisit() {
+        guard !urls.isEmpty, page != visited else { return }
+        visited = page
+        visit(page)
     }
 
     private func push() async {

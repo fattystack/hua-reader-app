@@ -15,6 +15,11 @@ struct PagedReader: UIViewRepresentable {
     }
 
     let urls: [URL]
+    /// The pages on screen as runs of `urls`: one each, or the pieces of a page a source cut up, joined (`PageJoin`).
+    /// Nil is one page per URL. `page` stays a URL index either way.
+    var groups: [Range<Int>]? = nil
+    /// Changed when more page files have arrived, so slots that found their file missing look again.
+    var revision = 0
     let rtl: Bool
     let perSlot: Int
     /// One page's drawing space in pixels; pages decode to it.
@@ -62,13 +67,14 @@ struct PagedReader: UIViewRepresentable {
     func updateUIView(_ view: PagingScrollView, context: Context) {
         context.coordinator.parent = self
         view.box = box
-        view.backgroundColor = background
+        view.setBackground(background)
         view.tapLayout = ReaderTapLayout(rawValue: tapLayoutRaw) ?? .sides
         let fit = Fit(scale: scale, padding: CGFloat(sidePadding) / 100, crop: crop)
-        view.setPages(urls, rtl: rtl, perSlot: perSlot, fit: fit, background: background)
+        view.setPages(urls, groups: groups ?? PageJoin.single(count: urls.count), rtl: rtl, perSlot: perSlot, fit: fit)
         view.applyNightLight(opacity: CGFloat(nightLightOpacity), multiplies: nightLightMultiplies)
         view.setEdges(leading: showsPrevious, trailing: showsNext)
         view.setTransition(transition)
+        view.setRevision(revision)
         if let edge = edge.wrappedValue {
             if view.edge(at: view.currentContent) != edge {
                 view.scrollTo(edge: edge, animated: false)
@@ -108,14 +114,22 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private(set) var currentSlot = 0
     private(set) var currentContent = 0
     private var rtl = false
-    private var perSlot = 1
     private var fit = PagedReader.Fit()
     private var leading = false
     private var trailing = false
     private var pageURLs: [URL] = []
+    /// Which pages each slot holds. Page numbers in and out are URL indexes.
+    private var slots = PageSlots(count: 0, perSlot: 1)
     private var slotViews: [ZoomingPageView] = []
+    /// Joins that changed while the pager was moving, put in once it is still, so slots never shift under a finger.
+    private var pending: Pages?
     private var ignoreScroll = false
     private var appliedWidth: CGFloat = 0
+    /// What the slots were last placed for. A scroll view lays itself out on every frame it scrolls; the slots only
+    /// move when this changes.
+    private var placement: Placement?
+    private var slotBackground: UIColor?
+    private var revision = 0
     private var nightLightOpacity: CGFloat = 0
     private var nightLightMultiplies = true
     private var transitionModel = ChapterTransitionModel.empty
@@ -170,8 +184,25 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var slotCount: Int { slotViews.count }
     private var contentCount: Int { (leading ? 1 : 0) + slotViews.count + (trailing ? 1 : 0) }
 
+    /// What the slots hold.
+    private struct Pages {
+        var urls: [URL]
+        var groups: [Range<Int>]
+        var rtl: Bool
+        var perSlot: Int
+        var fit: PagedReader.Fit
+    }
+
+    private struct Placement: Equatable {
+        var size: CGSize
+        var slots: Int
+        var leading: Bool
+        var trailing: Bool
+        var rtl: Bool
+    }
+
     func slot(of page: Int) -> Int {
-        PageSlots(count: pageURLs.count, perSlot: perSlot).slot(of: page)
+        slots.slot(of: page)
     }
 
     func edge(at content: Int) -> ChapterEdge? {
@@ -180,27 +211,90 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         return nil
     }
 
-    func setPages(_ urls: [URL], rtl: Bool, perSlot: Int, fit: PagedReader.Fit, background: UIColor) {
-        let changed = urls != pageURLs || rtl != self.rtl || perSlot != self.perSlot || fit != self.fit
-        slotViews.forEach { $0.backgroundColor = background }
-        guard changed else { return }
-        let page = currentSlot * self.perSlot
-        self.rtl = rtl
-        self.perSlot = perSlot
-        self.fit = fit
-        pageURLs = urls
-        slotViews.forEach { $0.removeFromSuperview() }
-        slotViews = stride(from: 0, to: urls.count, by: perSlot).map { start in
-            let slot = ZoomingPageView(urls: Array(urls[start..<min(start + perSlot, urls.count)]), rtl: rtl, fit: fit)
-            slot.backgroundColor = background
-            addSubview(slot)
-            return slot
+    func setBackground(_ color: UIColor) {
+        guard color != slotBackground else { return }
+        slotBackground = color
+        backgroundColor = color
+        slotViews.forEach { $0.backgroundColor = color }
+    }
+
+    func setPages(_ urls: [URL], groups requested: [Range<Int>], rtl: Bool, perSlot: Int, fit: PagedReader.Fit) {
+        // Groups that don't cover the pages (a caller out of step) fall back to one page each rather than index past the end.
+        let covers = requested.first?.lowerBound == 0 && requested.last?.upperBound == urls.count
+        let groups = covers ? requested : PageJoin.single(count: urls.count)
+        let next = Pages(urls: urls, groups: groups, rtl: rtl, perSlot: max(1, perSlot), fit: fit)
+        let samePages = urls == pageURLs && next.rtl == self.rtl && next.perSlot == slots.perSlot && fit == self.fit
+        guard !samePages || groups != slots.groups else {
+            pending = nil
+            return
         }
-        currentSlot = min(page / perSlot, max(0, slotViews.count - 1))
-        currentContent = contentSlot(forPage: currentSlot)
+        // Only the joins changed, as sizes arrive while a chapter downloads: wait until the pager is still.
+        if samePages, isMoving {
+            pending = next
+            return
+        }
+        pending = nil
+        apply(next)
+    }
+
+    /// A finger on the pager, a flick coasting, or a page turn animating.
+    private var isMoving: Bool { isTracking || isDragging || isDecelerating || ignoreScroll }
+
+    private func apply(_ next: Pages) {
+        // The page on screen stays on screen: the page this slot reported (its last), which is what the `page` binding
+        // holds, so the next update finds the pager already there. A chapter card on screen stays on screen too.
+        let shown = slots.settledPage(slot: currentSlot)
+        let card = edge(at: currentContent)
+        let old = slotViews
+        // Slots whose pages are unchanged are kept with their images, so a join elsewhere doesn't flash the page on screen.
+        var spare: [[[URL]]: [ZoomingPageView]] = [:]
+        if next.rtl == rtl, next.fit == fit {
+            for view in old { spare[view.pages, default: []].append(view) }
+        }
+        rtl = next.rtl
+        fit = next.fit
+        pageURLs = next.urls
+        slots = PageSlots(groups: next.groups, perSlot: next.perSlot)
+        let layout = slots
+        slotViews = (0..<layout.slotCount).map { slot in
+            let pages = layout.groupIndexes(inSlot: slot).map { Array(next.urls[layout.groups[$0]]) }
+            if let kept = spare[pages]?.popLast() { return kept }
+            let view = ZoomingPageView(pages: pages, rtl: next.rtl, fit: next.fit)
+            view.backgroundColor = slotBackground
+            view.applyNightLight(opacity: nightLightOpacity, multiplies: nightLightMultiplies)
+            addSubview(view)
+            return view
+        }
+        // Every old slot not kept goes, with its images: a new direction or fit keeps none.
+        let kept = Set(slotViews.map { ObjectIdentifier($0) })
+        for view in old where !kept.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
+        currentSlot = slots.slot(of: shown)
+        switch card {
+        case .previous?: currentContent = 0
+        case .next?: currentContent = max(0, contentCount - 1)
+        case nil: currentContent = contentSlot(forPage: currentSlot)
+        }
+        placement = nil
         appliedWidth = 0
-        applyNightLight(opacity: nightLightOpacity, multiplies: nightLightMultiplies)
         setNeedsLayout()
+    }
+
+    /// Puts in joins held back while the pager moved. Checked on the next turn of the main actor, once UIKit has
+    /// cleared its dragging and decelerating flags.
+    private func applyPendingWhenStill() {
+        guard pending != nil else { return }
+        Task { [weak self] in
+            guard let self, let next = self.pending, !self.isMoving else { return }
+            self.pending = nil
+            self.apply(next)
+        }
+    }
+
+    /// Slots that found their page file missing try again; the others already have their image.
+    func setRevision(_ value: Int) {
+        guard value != revision else { return }
+        revision = value
+        refreshImages()
     }
 
     func setEdges(leading: Bool, trailing: Bool) {
@@ -234,7 +328,11 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layoutSlots()
+        let wanted = Placement(size: bounds.size, slots: slotViews.count, leading: leading, trailing: trailing, rtl: rtl)
+        if wanted != placement, bounds.width > 1, bounds.height > 1 {
+            placement = wanted
+            layoutSlots()
+        }
         guard bounds.width > 1 else { return }
         if abs(appliedWidth - bounds.width) > 0.5 {
             appliedWidth = bounds.width
@@ -253,20 +351,30 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         if let pageSlot = pageSlot(for: settled) {
             currentSlot = pageSlot
             // The slot's last page, so the final spread reports the final page (as `step` does).
-            onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: pageSlot))
+            onPageSettled?(slots.settledPage(slot: pageSlot))
             onEdge?(nil)
-            for (index, view) in slotViews.enumerated() where index != pageSlot {
-                view.resetZoom()
-            }
+            resetZoom(except: pageSlot)
             refreshImages()
         } else if let edge = edge(at: settled) {
             onEdge?(edge)
-            slotViews.forEach { $0.resetZoom() }
+            resetZoom(except: nil)
+        }
+    }
+
+    /// Only slots left zoomed in or scrolled down need it, and a long chapter has hundreds of slots.
+    private func resetZoom(except kept: Int?) {
+        for (index, view) in slotViews.enumerated() where index != kept && view.isMoved {
+            view.resetZoom()
         }
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         ignoreScroll = false
+        applyPendingWhenStill()
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        applyPendingWhenStill()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -275,6 +383,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// A swipe that starts on the transition card and passes the end loads the neighbor. A swipe onto the card does not.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { applyPendingWhenStill() }
         let started = dragStartedOn
         dragStartedOn = nil
         guard let started, bounds.width > 1 else { return }
@@ -339,9 +448,12 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         currentContent = min(max(0, content), contentCount - 1)
         if let pageSlot = pageSlot(for: currentContent) { currentSlot = pageSlot }
         guard bounds.width > 1 else { return }
+        let target = offsetForContent(currentContent)
+        // An animated scroll to where the pager already is never reports its end, which would leave scrolling ignored.
+        let animates = animated && target != contentOffset
         ignoreScroll = true
-        setContentOffset(offsetForContent(currentContent), animated: animated)
-        if !animated { ignoreScroll = false }
+        setContentOffset(target, animated: animates)
+        if !animates { ignoreScroll = false }
         refreshImages()
     }
 
@@ -394,14 +506,17 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         scrollToContent(next, animated: true)
         if let pageSlot = pageSlot(for: next) {
             currentSlot = pageSlot
-            onPageSettled?(PageSlots(count: pageURLs.count, perSlot: perSlot).settledPage(slot: pageSlot))
+            onPageSettled?(slots.settledPage(slot: pageSlot))
             onEdge?(nil)
         } else if let edge = edge(at: next) {
             onEdge?(edge)
         }
     }
 
+    /// Called on every redraw of the reader, which a page turn causes; the slots are only touched when the wash changes.
+    /// New slots get it as they are made.
     func applyNightLight(opacity: CGFloat, multiplies: Bool) {
+        guard opacity != nightLightOpacity || multiplies != nightLightMultiplies else { return }
         nightLightOpacity = opacity
         nightLightMultiplies = multiplies
         slotViews.forEach { $0.applyNightLight(opacity: opacity, multiplies: multiplies) }
@@ -439,7 +554,8 @@ private final class CoastingTapFilter: NSObject, UIGestureRecognizerDelegate {
 /// One slot: a single page, or two pages side by side, zoomable as a unit.
 @MainActor
 final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
-    let urls: [URL]
+    /// The pages side by side, each one image file or the pieces of a cut page drawn top to bottom as one.
+    let pages: [[URL]]
     private let rtl: Bool
     private let fit: PagedReader.Fit
     private let content = UIView()
@@ -456,12 +572,15 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
 
     var isZoomed: Bool { zoomScale > 1.01 }
 
-    init(urls: [URL], rtl: Bool, fit: PagedReader.Fit = PagedReader.Fit()) {
-        self.urls = urls
+    /// Zoomed in, or a tall page scrolled down: what `resetZoom` puts back.
+    var isMoved: Bool { isZoomed || contentOffset != .zero }
+
+    init(pages: [[URL]], rtl: Bool, fit: PagedReader.Fit = PagedReader.Fit()) {
+        self.pages = pages
         self.rtl = rtl
         self.fit = fit
-        imageViews = urls.map { _ in FitImageView(frame: .zero) }
-        decoded = urls.map { _ in nil }
+        imageViews = pages.map { _ in FitImageView(frame: .zero) }
+        decoded = pages.map { _ in nil }
         super.init(frame: .zero)
         minimumZoomScale = 1
         maximumZoomScale = 2.5
@@ -545,8 +664,8 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
             sharp = false
         }
         defer { if isZoomed { loadSharp() } }
-        for (index, url) in urls.enumerated() where decoded[index] != box && !loading.contains(index) {
-            if let cached = PageImageCache.shared.image(for: url, box: box, crop: fit.crop) {
+        for (index, page) in pages.enumerated() where decoded[index] != box && !loading.contains(index) {
+            if let cached = PageImageCache.shared.image(for: page, box: box, crop: fit.crop) {
                 decoded[index] = box
                 if !sharp { imageViews[index].image = cached }
                 setNeedsLayout()
@@ -557,7 +676,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
             let crop = fit.crop
             Task {
                 // Shared with prefetch: a page it is already decoding is not decoded a second time.
-                let loaded = await PageImageCache.shared.decoded(url, box: box, crop: crop)
+                let loaded = await PageImageCache.shared.decoded(page, box: box, crop: crop)
                 guard token == generation else { return }
                 loading.remove(index)
                 guard let image = loaded?.image else { return }
@@ -579,10 +698,10 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         sharp = true
         let token = generation
         let crop = fit.crop
-        for (index, url) in urls.enumerated() {
+        for (index, page) in pages.enumerated() {
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, box: zoomBox, crop: crop)
+                    PageDecoder.load(urls: page, box: zoomBox, crop: crop)
                 }.value
                 guard token == generation, sharp, let image = loaded?.image else { return }
                 imageViews[index].image = image
@@ -594,18 +713,21 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
     private func dropSharp() {
         guard sharp else { return }
         sharp = false
-        for (index, url) in urls.enumerated() {
-            if let cached = PageImageCache.shared.image(for: url, box: box, crop: fit.crop) {
+        for (index, page) in pages.enumerated() {
+            if let cached = PageImageCache.shared.image(for: page, box: box, crop: fit.crop) {
                 imageViews[index].image = cached
             }
         }
     }
 
+    /// Every slot away from the page on screen is unloaded on each turn; one that holds nothing is left alone.
     func unload() {
+        let holding = sharp || !loading.isEmpty || decoded.contains { $0 != nil } || imageViews.contains { $0.image != nil }
+        guard holding else { return }
         generation += 1
         sharp = false
         loading.removeAll()
-        decoded = urls.map { _ in nil }
+        decoded = pages.map { _ in nil }
         imageViews.forEach { $0.image = nil }
         resetZoom()
     }
@@ -614,7 +736,7 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
         if zoomScale > 1.01 {
             setZoomScale(1, animated: false)
         }
-        contentOffset = .zero
+        if contentOffset != .zero { contentOffset = .zero }
         isScrollEnabled = tall
         panGestureRecognizer.isEnabled = tall
     }

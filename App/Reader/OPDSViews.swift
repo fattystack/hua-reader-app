@@ -373,8 +373,9 @@ private struct KavitaSeriesScreen: View {
                 finished: { [tracking = trackingController, title = readingEntry?.title ?? location.title, series = location.title] in
                     Task { await tracking.recordFinished(title: title, series: series) }
                 },
-                visit: { page in
-                    if let readingEntry { recordVisit(item, entry: readingEntry, page: page) }
+                // The entry this reader opened with: the visit can come on its way out, once `openChapter` has moved on.
+                visit: { [entry = readingEntry] page in
+                    if let entry { recordVisit(item, entry: entry, page: page) }
                 },
                 title: readingEntry?.title ?? location.title, series: location.title,
                 modeKey: "opds:\(location.source.id):\(location.url.absoluteString)",

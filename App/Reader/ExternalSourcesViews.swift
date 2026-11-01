@@ -55,6 +55,9 @@ struct ExternalSourcesView: View {
     @State private var adding = false
     @State private var errorMessage: String?
     @State private var kind: ExternalSources.Kind = .all
+    /// Installed rows updating now, by `updateKey`.
+    @State private var updating: Set<String> = []
+    @State private var updateFailure: String?
 
     var body: some View {
         List {
@@ -122,6 +125,12 @@ struct ExternalSourcesView: View {
                 }
                 if shownKind.showsComics && !installed.isEmpty {
                     Section(novelsOn ? "Installed webtoon / manga extensions" : "Installed") {
+                        let waiting = installed.filter(\.hasUpdate)
+                        if waiting.count > 1 {
+                            updateAllRow(waiting.map { record in
+                                PendingUpdate(key: Self.updateKey(record), name: record.name) { [pkg = record.pkg] in try await ExternalSources.update(pkg: pkg, in: context) }
+                            })
+                        }
                         ForEach(installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
                             HStack(spacing: 12) {
                                 SourceIcon(url: ExternalPackage(item).icon, file: ExternalPackage(item).iconFile, name: item.name)
@@ -131,12 +140,23 @@ struct ExternalSourcesView: View {
                                         .font(.footnote)
                                         .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary)
                                 }
+                                Spacer(minLength: 8)
+                                if item.hasUpdate {
+                                    updateButton(key: Self.updateKey(item), name: item.name) { [pkg = item.pkg] in
+                                        try await ExternalSources.update(pkg: pkg, in: context)
+                                    }
+                                }
                             }
+                            // Not while it updates: the install would write the record back as the uninstall removes it.
                             .swipeActions {
-                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                }
                             }
                             .contextMenu {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                }
                             }
                         }
                     }
@@ -144,6 +164,12 @@ struct ExternalSourcesView: View {
                 }
                 if novelsOn && shownKind.showsNovels && !installedNovels.isEmpty {
                     Section("Installed novel extensions") {
+                        let waiting = installedNovels.filter(\.hasUpdate)
+                        if waiting.count > 1 {
+                            updateAllRow(waiting.map { record in
+                                PendingUpdate(key: Self.updateKey(record), name: record.name) { [id = record.pluginID] in try await NovelPlugins.update(pluginID: id, in: context) }
+                            })
+                        }
                         ForEach(installedNovels) { item in
                             HStack(spacing: 12) {
                                 SourceIcon(url: NovelPluginRepo.webURL(item.iconURL), name: item.name)
@@ -153,12 +179,22 @@ struct ExternalSourcesView: View {
                                         .font(.footnote)
                                         .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary)
                                 }
+                                Spacer(minLength: 8)
+                                if item.hasUpdate {
+                                    updateButton(key: Self.updateKey(item), name: item.name) { [id = item.pluginID] in
+                                        try await NovelPlugins.update(pluginID: id, in: context)
+                                    }
+                                }
                             }
                             .swipeActions {
-                                Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                }
                             }
                             .contextMenu {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                }
                             }
                         }
                     }
@@ -207,6 +243,11 @@ struct ExternalSourcesView: View {
             Button("OK") {}
         } message: {
             Text(errorMessage ?? "")
+        }
+        .alert("Couldn’t update", isPresented: Binding(get: { updateFailure != nil }, set: { if !$0 { updateFailure = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(updateFailure ?? "")
         }
         .confirmationDialog("Remove repository", isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }), titleVisibility: .visible) {
             Button("Remove and uninstall its sources", role: .destructive) { remove(removing, uninstall: true) }
@@ -281,6 +322,54 @@ struct ExternalSourcesView: View {
         }
         try? context.save()
         if let failure { errorMessage = failure.localizedDescription }
+    }
+
+    /// An installed row's update: its key in `updating`, the name a failure is reported under, and the work.
+    private struct PendingUpdate {
+        let key: String
+        let name: String
+        let run: @MainActor () async throws -> Void
+    }
+
+    private static func updateKey(_ record: InstalledExtensionRecord) -> String { "apk:" + record.pkg }
+    private static func updateKey(_ record: InstalledNovelPluginRecord) -> String { "novel:" + record.pluginID }
+
+    /// The Update button on a row whose repository lists a newer version, or a spinner while it installs.
+    @ViewBuilder
+    private func updateButton(key: String, name: String, run: @escaping @MainActor () async throws -> Void) -> some View {
+        if updating.contains(key) {
+            ProgressView().accessibilityLabel("Updating \(name)")
+        } else {
+            Button("Update") { startUpdates([PendingUpdate(key: key, name: name, run: run)]) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("Update \(name)")
+                .accessibilityIdentifier("update-\(key)")
+        }
+    }
+
+    private func updateAllRow(_ updates: [PendingUpdate]) -> some View {
+        Button("Update all (\(updates.count))") { startUpdates(updates) }
+            .disabled(updates.allSatisfy { updating.contains($0.key) })
+    }
+
+    /// One at a time: installs write the same store, and a failure is reported under its source's name.
+    private func startUpdates(_ updates: [PendingUpdate]) {
+        let queued = updates.filter { !updating.contains($0.key) }
+        guard !queued.isEmpty else { return }
+        queued.forEach { updating.insert($0.key) }
+        Task {
+            var failures: [String] = []
+            for update in queued {
+                do {
+                    try await update.run()
+                } catch {
+                    failures.append(queued.count > 1 ? "\(update.name): \(error.localizedDescription)" : error.localizedDescription)
+                }
+                updating.remove(update.key)
+            }
+            if !failures.isEmpty { updateFailure = failures.joined(separator: "\n") }
+        }
     }
 
     /// "today at 9:12 AM", or the date when older.

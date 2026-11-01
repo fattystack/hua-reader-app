@@ -1,22 +1,53 @@
 /// Slot math for the paged reader: a slot is one page, or two on iPad spreads.
+/// A page on screen is a run of source pages: one, or the pieces `PageJoin` put back together. Page numbers going in and
+/// out are source pages, so progress, bookmarks and server sync never see the joins.
 public struct PageSlots: Sendable, Equatable {
+    /// Source pages.
     public let count: Int
     public let perSlot: Int
+    /// The pages on screen, as runs of source pages covering `0..<count` in order.
+    public let groups: [Range<Int>]
 
     public init(count: Int, perSlot: Int) {
-        self.count = max(0, count)
+        self.init(groups: PageJoin.single(count: count), perSlot: perSlot)
+    }
+
+    /// `groups` must cover the source pages in order with no gaps, as `PageJoin.groups` returns them.
+    public init(groups: [Range<Int>], perSlot: Int) {
+        self.groups = groups
+        count = groups.last?.upperBound ?? 0
         self.perSlot = max(1, perSlot)
     }
 
-    public var slotCount: Int { (count + perSlot - 1) / perSlot }
+    public var slotCount: Int { (groups.count + perSlot - 1) / perSlot }
 
-    public func slot(of page: Int) -> Int {
-        min(max(0, page / perSlot), max(0, slotCount - 1))
+    /// The pages on screen in `slot`, as indexes into `groups`. Empty past the last slot.
+    public func groupIndexes(inSlot slot: Int) -> Range<Int> {
+        let start = min(max(0, slot) * perSlot, groups.count)
+        return start..<min(start + perSlot, groups.count)
     }
 
-    /// The page recorded once a slot is on screen: its last page, so the final
-    /// spread reports the final page and the comic can reach Finished.
+    /// The page on screen that holds source page `page`, clamped to the first and last.
+    public func group(of page: Int) -> Int {
+        guard !groups.isEmpty else { return 0 }
+        var low = 0
+        var high = groups.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if groups[mid].lowerBound <= page { low = mid } else { high = mid - 1 }
+        }
+        return low
+    }
+
+    public func slot(of page: Int) -> Int {
+        min(max(0, group(of: page) / perSlot), max(0, slotCount - 1))
+    }
+
+    /// The page recorded once a slot is on screen: its last source page, so the final spread reports the final page
+    /// and the comic can reach Finished.
     public func settledPage(slot: Int) -> Int {
-        min(max(0, slot) * perSlot + perSlot - 1, max(0, count - 1))
+        let indexes = groupIndexes(inSlot: min(max(0, slot), max(0, slotCount - 1)))
+        guard let last = indexes.last else { return 0 }
+        return groups[last].upperBound - 1
     }
 }

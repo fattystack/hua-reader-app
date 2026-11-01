@@ -43,6 +43,9 @@ struct ReaderView: View {
     @State private var page = 0
     /// The progress save waiting for page turns to settle; see `.onChange(of: page)`.
     @State private var pendingSave: Task<Void, Never>?
+    /// The page turned to, not yet on the record. Changing a record wakes every query in the app, so the Library and
+    /// History behind the reader redraw, which stalled the page turn. Written with `writeProgress`.
+    @State private var heldProgress: HeldProgress?
     /// Bookmark taps not yet on the record. A tap changes only this and the bookmark button, never the record or
     /// anything this view reads: changing a record wakes every query in the app, and redrawing the reader redraws its
     /// pages. The taps are written on a chapter change, when the reader closes and when the app leaves the foreground.
@@ -65,6 +68,12 @@ struct ReaderView: View {
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
     @AppStorage(PageLayoutSettings.cropBordersKey) private var cropDefault = false
     @AppStorage(ReaderScale.key) private var scaleRaw = ReaderScale.fitScreen.rawValue
+    @AppStorage(PageJoin.enabledKey) private var joinPages = true
+
+    private struct HeldProgress {
+        let chapterID: UUID
+        let page: Int
+    }
 
     init(comic: ComicRecord) {
         _comic = Bindable(wrappedValue: comic)
@@ -198,15 +207,15 @@ struct ReaderView: View {
             guard ready, !pages.isEmpty, edge == nil else { return }
             let clamped = min(max(0, newValue), pages.count - 1)
             if Privacy.recordsProgress {
-                current.lastPage = clamped
-                current.lastReadAt = .now
-                // Saving tells every open query (the Library and History behind the reader) to redraw, so a page turn
-                // only marks the record; it is written once the pages settle, and when the reader closes.
+                // Changing the record, and saving it, tells every open query (the Library and History behind the reader)
+                // to redraw, so a page turn only holds the page. It goes on the record once the pages settle, on a chapter
+                // change, when the reader closes and when the app leaves the foreground.
+                heldProgress = HeldProgress(chapterID: current.id, page: clamped)
                 pendingSave?.cancel()
                 pendingSave = Task { @MainActor in
                     try? await Task.sleep(for: .seconds(2))
                     guard !Task.isCancelled else { return }
-                    try? modelContext.save()
+                    if writeProgress() { try? modelContext.save() }
                 }
                 if clamped == pages.count - 1 {
                     notedFinish = true
@@ -221,6 +230,7 @@ struct ReaderView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             pendingSave?.cancel()
+            writeProgress()
             writeBookmarks()
             try? modelContext.save()
         }
@@ -228,6 +238,7 @@ struct ReaderView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase != .active else { return }
             pendingSave?.cancel()
+            writeProgress()
             writeBookmarks()
             try? modelContext.save()
         }
@@ -332,6 +343,18 @@ struct ReaderView: View {
         return !written.isEmpty
     }
 
+    /// Puts the held page on the record of the chapter it was turned in, which may no longer be the open one.
+    /// Returns whether a record changed; the caller saves.
+    @discardableResult
+    private func writeProgress() -> Bool {
+        guard let held = heldProgress else { return false }
+        heldProgress = nil
+        guard Privacy.recordsProgress, let record = record(held.chapterID) else { return false }
+        record.lastPage = held.page
+        record.lastReadAt = .now
+        return true
+    }
+
     private func goTo(_ newPage: Int) {
         edge = nil
         page = newPage
@@ -364,6 +387,7 @@ struct ReaderView: View {
         } else {
             PagedReader(
                 urls: urls,
+                groups: displayGroups,
                 rtl: current.mode == .rtl,
                 perSlot: perSlot(size),
                 box: box,
@@ -404,6 +428,12 @@ struct ReaderView: View {
 
     private func perSlot(_ size: CGSize) -> Int { readerPerSlot(spreads: display.spreads, size: size) }
 
+    /// The pages paged reading shows: a page a source cut into pieces is one page again, unless More > Reader turns
+    /// that off. Page numbers stay the comic's own.
+    private var displayGroups: [Range<Int>] {
+        joinPages ? PageJoin.groups(pages.map { page -> PixelSize? in page.pixelSize }) : PageJoin.single(count: pages.count)
+    }
+
     private func pageBox(_ size: CGSize) -> DecodeBox {
         DecodeBox.paged(
             width: Double(size.width), height: Double(size.height), displayScale: Double(displayScale),
@@ -426,7 +456,7 @@ struct ReaderView: View {
                 edge = nil
                 return
             }
-            let slots = PageSlots(count: pages.count, perSlot: perSlot)
+            let slots = PageSlots(groups: displayGroups, perSlot: perSlot)
             let slot = slots.slot(of: page)
             if slot + 1 < slots.slotCount {
                 goTo(slots.settledPage(slot: slot + 1))
@@ -442,7 +472,7 @@ struct ReaderView: View {
                 edge = nil
                 return
             }
-            let slots = PageSlots(count: pages.count, perSlot: perSlot)
+            let slots = PageSlots(groups: displayGroups, perSlot: perSlot)
             let slot = slots.slot(of: page)
             if slot > 0 {
                 goTo(slots.settledPage(slot: slot - 1))
@@ -491,9 +521,11 @@ struct ReaderView: View {
     private func openChapter(_ id: String, motion: ChapterMotion) {
         guard let uuid = UUID(uuidString: id), uuid != current.id else { return }
         guard let next = record(uuid) else { return }
-        // The taps belong to the chapter being left. Saved here, since `load` below skips its save when the next
-        // chapter fails to open.
-        if writeBookmarks() { try? modelContext.save() }
+        // The page and the taps belong to the chapter being left. Saved here, since `load` below skips its save when the
+        // next chapter fails to open.
+        pendingSave?.cancel()
+        let wroteProgress = writeProgress()
+        if writeBookmarks() || wroteProgress { try? modelContext.save() }
         var reset = Transaction()
         reset.disablesAnimations = true
         withTransaction(reset) {
@@ -516,6 +548,8 @@ struct ReaderView: View {
     private func markFinished() {
         guard Privacy.recordsProgress, !pages.isEmpty, !notedFinish else { return }
         notedFinish = true
+        // The end is written now; a page held from before it would only overwrite it.
+        heldProgress = nil
         let comic = current
         let last = pages.count - 1
         comic.lastPage = last
@@ -529,11 +563,17 @@ struct ReaderView: View {
         Task { await tracking.recordFinished(title: comic.title, series: comic.seriesName ?? comic.title) }
     }
 
+    /// The pages on screen around this one, joined the way the pager shows them, so the decode it asks for is ready.
     private func preload() {
-        guard let preloadBox, !current.mode.isVertical else { return }
-        let neighbors = PageList.neighborIndices(around: page, count: pages.count)
-        let urls = neighbors.compactMap { LibraryFiles.pageURL(id: current.id, file: pages[$0].file) }
-        PageImageCache.shared.preload(urls, box: preloadBox, crop: display.cropBorders)
+        guard let preloadBox, !current.mode.isVertical, !pages.isEmpty else { return }
+        let groups = displayGroups
+        let here = PageSlots(groups: groups, perSlot: 1).group(of: page)
+        let id = current.id
+        let shown = PageList.neighborIndices(around: here, count: groups.count).compactMap { index -> [URL]? in
+            let files = groups[index].compactMap { LibraryFiles.pageURL(id: id, file: pages[$0].file) }
+            return files.count == groups[index].count ? files : nil
+        }
+        PageImageCache.shared.preload(pages: shown, box: preloadBox, crop: display.cropBorders)
     }
 }
 
