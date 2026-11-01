@@ -95,8 +95,8 @@ extension SavedSeries {
     }
 }
 
-/// The add flow shared by the series page and the Browse screens: asks for a category when the Library has any, then
-/// shows the toast. Attach `externalLibraryDialogs` once per screen.
+/// The add flow shared by the series page and the Browse screens: the series page asks for a category when the Library
+/// has any; a hold in Browse adds at once. Both show the toast. Attach `externalLibraryDialogs` once per screen.
 @MainActor @Observable
 final class ExternalLibraryController {
     struct Pending: Identifiable {
@@ -131,6 +131,17 @@ final class ExternalLibraryController {
     func remove(_ saved: SavedSeries, context: ModelContext) {
         saved.removeFromLibrary(context)
         AccessibilityNotification.Announcement("Removed from Library").post()
+    }
+
+    /// A hold on a Browse cover: adds the series straight away, with no category to pick, or takes a saved one out.
+    /// Nothing to confirm either way; the toast says which happened, and holding again undoes it.
+    func toggle(_ series: ExternalSeries, pkg: String, source: Int, saved: SavedSeries?, context: ModelContext) {
+        if let saved {
+            remove(saved, context: context)
+            toast = "Removed from Library"
+        } else {
+            confirm(Pending(pkg: pkg, source: source, series: series, chapterCount: 0), category: nil, context: context)
+        }
     }
 }
 
@@ -178,7 +189,7 @@ private struct ExternalLibraryDialogs: ViewModifier {
 }
 
 /// The button style for a Browse cover: it shrinks to 0.97 while held and eases back. Reduce Motion skips the scale.
-/// A style, not a gesture: a gesture on the cover would claim the touch from the scroll view and the context menu.
+/// A style, not a gesture: a gesture on the cover would claim the touch from the scroll view.
 struct CoverPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -194,36 +205,115 @@ extension ButtonStyle where Self == CoverPressStyle {
     static var coverPress: CoverPressStyle { CoverPressStyle() }
 }
 
-private struct ExternalLibraryActions: ViewModifier {
+/// Browse covers and search rows: a tap opens the series, and holding the button still for `HoldPress.duration` runs
+/// `onHold` with nothing to confirm. It reads the button's own pressed state instead of adding a gesture, so a drag that
+/// starts on a cover still scrolls the grid, and the release that ends a hold does not also open the series.
+/// `look` draws the button as it would on its own.
+struct LibraryHoldStyle<Look: ButtonStyle>: PrimitiveButtonStyle {
+    let look: Look
+    let onHold: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        LibraryHoldButton(configuration: configuration, look: look, onHold: onHold)
+    }
+}
+
+private struct LibraryHoldButton<Look: ButtonStyle>: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let look: Look
+    let onHold: () -> Void
+    @State private var press = HoldPress()
+    @State private var holds = 0
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+
+    var body: some View {
+        Button(role: configuration.role) {
+            if !press.endHold() { configuration.trigger() }
+        } label: {
+            configuration.label
+        }
+        .buttonStyle(HoldTrackingStyle(look: look, press: press) {
+            holds += 1
+            onHold()
+        })
+        .sensoryFeedback(.impact(weight: .medium), trigger: holds) { _, _ in hapticsEnabled }
+    }
+}
+
+/// Draws `look` and hands each change of the pressed state to `press`, which times the hold.
+private struct HoldTrackingStyle<Look: ButtonStyle>: ButtonStyle {
+    let look: Look
+    let press: HoldPress
+    let onHold: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        look.makeBody(configuration: configuration)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                press.pressChanged(pressed, onHold: onHold)
+            }
+    }
+}
+
+/// One button's press. A class, so timing it never redraws the button mid-press.
+@MainActor
+private final class HoldPress {
+    /// How long the button stays pressed before the hold acts, about the system long-press.
+    static let duration = Duration.milliseconds(500)
+    /// The hold already acted during this press, so its release must not also open the series.
+    private var held = false
+    private var onHold: (() -> Void)?
+    private var timer: Task<Void, Never>?
+
+    func pressChanged(_ pressed: Bool, onHold: @escaping () -> Void) {
+        timer?.cancel()
+        if pressed {
+            held = false
+            self.onHold = onHold
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for: Self.duration) } catch { return }
+                self?.fire()
+            }
+        } else if held {
+            // A release clears it in endHold. A hold that then scrolled or slid off the cover never releases on it,
+            // so clear it here once any release has had its turn, or the next tap would be swallowed.
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                self?.held = false
+            }
+        }
+    }
+
+    /// The button's action: true when this release ends a hold that already acted.
+    func endHold() -> Bool {
+        defer { held = false }
+        return held
+    }
+
+    private func fire() {
+        held = true
+        onHold?()
+    }
+}
+
+private struct ExternalLibraryActions<Look: ButtonStyle>: ViewModifier {
     let controller: ExternalLibraryController
     let pkg: String
     let source: Int
     let series: ExternalSeries
     /// The Library entry; nil when the series is not in the Library.
     let saved: SavedSeries?
+    let look: Look
     @Environment(\.modelContext) private var context
 
     func body(content: Content) -> some View {
         content
-            // The system context menu owns the long-press, so a drag that starts on a cover still scrolls the grid.
-            .contextMenu {
-                if let saved {
-                    NavigationLink(value: ExternalSeriesRoute(pkg: pkg, source: source, series: series)) {
-                        Label("Open", systemImage: "book")
-                    }
-                    Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
-                        controller.remove(saved, context: context)
-                    }
-                } else {
-                    Button("Add to Library", systemImage: "heart") {
-                        controller.add(series, pkg: pkg, source: source, context: context)
-                    }
-                }
-            }
+            .buttonStyle(LibraryHoldStyle(look: look, onHold: toggle))
             .accessibilityValue(saved == nil ? "" : "In Library")
-            .accessibilityAction(named: saved == nil ? "Add to Library" : "Remove from Library") {
-                if let saved { controller.remove(saved, context: context) } else { controller.add(series, pkg: pkg, source: source, context: context) }
-            }
+            .accessibilityAction(named: saved == nil ? "Add to Library" : "Remove from Library", toggle)
+    }
+
+    private func toggle() {
+        controller.toggle(series, pkg: pkg, source: source, saved: saved, context: context)
     }
 }
 
@@ -232,11 +322,13 @@ extension View {
         modifier(ExternalLibraryDialogs(controller: controller))
     }
 
-    /// Long-press opens the system context menu: Add to Library, or Open and Remove for a saved series.
-    func externalLibraryActions(
-        _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?
+    /// Holding the cover adds the series to the Library at once, or takes a saved one out; no menu, no category to pick.
+    /// Sets the button style, so pass the look the button would otherwise have as `style`.
+    func externalLibraryActions<Look: ButtonStyle>(
+        _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?,
+        style: Look
     ) -> some View {
-        modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved))
+        modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved, look: style))
     }
 
     /// A saved cover is dimmed a little and carries a heart in its corner; both ease in when the series is added, no bounce.
