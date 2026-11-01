@@ -201,10 +201,25 @@ struct KomgaBooksView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
+    /// The downloaded books filed under this series' title.
     @Query private var comics: [ComicRecord]
+    /// This series' stored entries.
     @Query private var savedSeries: [SavedSeries]
+    /// This server's new-chapter records.
     @Query private var updates: [UpdateRecord]
     @State private var browser: BrowserRequest?
+
+    /// The queries hold this series and server only, so opening the page never fetches the whole library, and saves
+    /// elsewhere in the library do not refetch it.
+    init(route: KomgaBooksRoute) {
+        self.route = route
+        let title: String? = route.series.title
+        _comics = Query(filter: #Predicate<ComicRecord> { $0.seriesName == title })
+        let seriesID = route.series.id
+        _savedSeries = Query(filter: #Predicate<SavedSeries> { $0.seriesID == seriesID })
+        let serverID: UUID? = route.server.source.id
+        _updates = Query(filter: #Predicate<UpdateRecord> { $0.serverID == serverID })
+    }
 
     private var saved: SavedSeries? { savedSeries.first { $0.serverID == route.server.source.id && $0.seriesID == route.series.id } }
 

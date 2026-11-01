@@ -69,6 +69,14 @@ import Testing
         #expect(TitleLanguage.tag("1234") == "en")
     }
 
+    /// Tags are remembered: asking again, as each redraw of a series page does, gives the same answers.
+    @Test func languageTagsRemembered() {
+        let titles = Self.overgeared.components(separatedBy: " • ")
+        let first = titles.map(TitleLanguage.tag)
+        TitleLanguage.warmUp()
+        #expect(titles.map(TitleLanguage.tag) == first)
+    }
+
     @Test func splitByLanguage() {
         let titles = Self.overgeared.components(separatedBy: " • ")
         let english = TitlePreferences(languages: ["en"]).split(titles, sourceLanguage: "en")
