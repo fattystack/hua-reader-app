@@ -13,7 +13,7 @@
     "cheerio": "1.0.0-rc.12",
     "dayjs": "1.11.21",
     "htmlparser2": "9.1.0",
-    "protobufjs": "7.5.4"
+    "protobufjs": "7.6.6"
   },
   "devDependencies": {
     "esbuild": "0.25.12"

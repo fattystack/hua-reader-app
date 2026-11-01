@@ -588,10 +588,15 @@ struct OPDSThumbnail: View {
 
     var body: some View {
         thumbnail
-        // shortcut: full-size thumbnails, no cache; downsample and cache when the lists get long.
-        .task {
-            guard let url, let data = try? await ServerClient.data(url, source: source) else { return }
-            image = UIImage(data: data)
+        // Downsampled off the main thread and kept in memory, so long catalog lists scroll without decoding on the main thread.
+        .task(id: url) {
+            image = nil // a reused row must not keep the previous entry's thumbnail
+            guard let url else { return }
+            let key = "server:\(url.absoluteString)"
+            if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
+            guard let data = try? await ServerClient.data(url, source: source),
+                  let loaded = await RemoteCoverCache.decode(data, key: key) else { return }
+            image = loaded
         }
         .accessibilityHidden(true)
     }

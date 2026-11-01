@@ -1,3 +1,43 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 6ab6230..a43ad63 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -91,7 +91,7 @@ required-features = ["keiyoushi"]
+ 
+ [dependencies]
+ fancy-regex = "0.19.0"
+-zip = "8.6.0"
++zip = { version = "9.2.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+ dom_query = { version = "0.28.0", optional = true }
+ md-5 = "0.11.0"
+ sha1 = "0.11.0"
+diff --git a/src/context.rs b/src/context.rs
+index a126f60..09e2500 100644
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -139,16 +139,19 @@ fn contents_from_apk(data: &[u8]) -> Result<ApkContents, ContextError> {
+         let mut f = archive
+             .by_index(i)
+             .map_err(|e| ContextError::BadArchive(e.to_string()))?;
+-        let name = f.name().to_string();
++        let name = f
++            .name()
++            .map_err(|e| ContextError::BadArchive(e.to_string()))?
++            .into_owned();
+         if name.starts_with("classes") && name.ends_with(".dex") {
+             let mut buf = Vec::new();
+             f.read_to_end(&mut buf)
+-                .map_err(|e| ContextError::BadArchive(format!("read {}: {e}", f.name())))?;
++                .map_err(|e| ContextError::BadArchive(format!("read {name}: {e}")))?;
+             entries.push((name, buf));
+         } else if !f.is_dir() {
+             let mut buf = Vec::new();
+             f.read_to_end(&mut buf)
+-                .map_err(|e| ContextError::BadArchive(format!("read {}: {e}", f.name())))?;
++                .map_err(|e| ContextError::BadArchive(format!("read {name}: {e}")))?;
+             resources.insert(name, buf);
+         }
+     }
 diff --git a/src/dex/insn.rs b/src/dex/insn.rs
 index 302ec6f..58e1881 100644
 --- a/src/dex/insn.rs
@@ -1075,6 +1115,21 @@ index ed5e4fc..73118ec 100644
      ne!(
          "Ljava/util/concurrent/locks/ReentrantLock;",
          "<init>",
+diff --git a/src/vm/native/java/util/zip_stream.rs b/src/vm/native/java/util/zip_stream.rs
+index 2e02919..c4a99b2 100644
+--- a/src/vm/native/java/util/zip_stream.rs
++++ b/src/vm/native/java/util/zip_stream.rs
+@@ -15,7 +15,9 @@ fn zip_input_stream_init(vm: &mut Vm, args: &[JValue]) -> R {
+             let mut out = Vec::new();
+             for i in 0..archive.len() {
+                 if let Ok(mut file) = archive.by_index(i) {
+-                    let name = file.name().to_string();
++                    let Ok(name) = file.name().map(|n| n.into_owned()) else {
++                        continue;
++                    };
+                     let mut content = Vec::new();
+                     let _ = file.read_to_end(&mut content);
+                     out.push((name, content));
 diff --git a/src/vm/native/jsoup/mod.rs b/src/vm/native/jsoup/mod.rs
 index bcee35c..95dea5f 100644
 --- a/src/vm/native/jsoup/mod.rs

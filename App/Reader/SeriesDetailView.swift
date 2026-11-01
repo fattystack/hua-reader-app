@@ -65,6 +65,17 @@ struct SeriesLibraryControl {
     var action: () -> Void
     /// Nil when the source has no long-press. Otherwise the same add or remove as the tap.
     var longPress: (() -> Void)?
+    /// Asked before removing. The bookmark button presents it itself, so the prompt sits next to the button and only the
+    /// button redraws while it is up, not the page with its whole chapter list. Nil removes on tap (`action`).
+    var removal: SeriesConfirmation?
+}
+
+/// A destructive action that is confirmed first. The control that offers it presents the dialog, anchored to itself.
+struct SeriesConfirmation {
+    var title: String
+    var message: String
+    var button: String
+    var action: () -> Void
 }
 
 struct SeriesShareControl {
@@ -91,8 +102,8 @@ struct SeriesMoreMenu {
     /// The Library name Migrate searches the other sources for.
     var migrateName: String?
     var categories: SeriesCategoriesTarget?
-    /// Deletes this series' downloaded chapters. Nil when there are none, or the source keeps no downloads of its own.
-    var removeDownloads: (() -> Void)?
+    /// Deletes this series' downloaded chapters, after asking. Nil when there are none, or the source keeps no downloads of its own.
+    var removeDownloads: SeriesConfirmation?
 
     var isEmpty: Bool { share == nil && openInWebView == nil && migrateName == nil && categories == nil && removeDownloads == nil }
 }
@@ -131,6 +142,7 @@ struct SeriesDetailView: View {
     @State private var showingAbout = false
     @State private var editingCategories: SeriesCategoriesTarget?
     @State private var autoResumed = false
+    @State private var confirmingRemoveDownloads = false
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
 
@@ -364,13 +376,14 @@ struct SeriesDetailView: View {
             if let categories = more.categories {
                 Button("Edit categories", systemImage: "folder") { editingCategories = categories }
             }
-            if let removeDownloads = more.removeDownloads {
-                Button("Remove downloads", systemImage: "trash", role: .destructive, action: removeDownloads)
+            if more.removeDownloads != nil {
+                Button("Remove downloads", systemImage: "trash", role: .destructive) { confirmingRemoveDownloads = true }
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("More")
+        .seriesConfirmation(more.removeDownloads, isPresented: $confirmingRemoveDownloads)
     }
 }
 
@@ -586,11 +599,21 @@ private struct LibraryBookmarkButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @State private var taps = 0
+    @State private var confirmingRemoval = false
+
+    /// Removing asks first when the source gave a prompt; adding never does.
+    private func perform(_ action: () -> Void) {
+        if control.inLibrary, control.removal != nil {
+            confirmingRemoval = true
+        } else {
+            action()
+        }
+    }
 
     var body: some View {
         Button {
             if control.haptics { taps += 1 }
-            control.action()
+            perform(control.action)
         } label: {
             LibraryBookmarkSymbol(filled: control.inLibrary, animate: !reduceMotion)
                 .font(.system(size: 20, weight: .medium))
@@ -602,7 +625,8 @@ private struct LibraryBookmarkButton: View {
         .accessibilityLabel(control.inLibrary ? "In Library" : "Add to Library")
         .accessibilityHint(control.hint)
         .sensoryFeedback(.impact(weight: .light), trigger: taps) { _, _ in control.haptics && hapticsEnabled }
-        .modifier(LibraryLongPress(control: control))
+        .modifier(LibraryLongPress(inLibrary: control.inLibrary, action: control.longPress.map { longPress -> () -> Void in { perform(longPress) } }))
+        .seriesConfirmation(control.removal, isPresented: $confirmingRemoval)
     }
 }
 
@@ -624,12 +648,13 @@ private struct LibraryBookmarkSymbol: View {
 }
 
 private struct LibraryLongPress: ViewModifier {
-    let control: SeriesLibraryControl
+    let inLibrary: Bool
+    let action: (() -> Void)?
 
     func body(content: Content) -> some View {
-        if let longPress = control.longPress {
+        if let longPress = action {
             content.contextMenu {
-                if control.inLibrary {
+                if inLibrary {
                     Button("Remove from Library", role: .destructive, action: longPress)
                 } else {
                     Button("Add to Library", action: longPress)
@@ -637,6 +662,20 @@ private struct LibraryLongPress: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+extension View {
+    /// Presents `confirmation` as a dialog attached to this view, so on iPad and in iOS 26 popovers it points at the control
+    /// that asked instead of the corner of the screen.
+    func seriesConfirmation(_ confirmation: SeriesConfirmation?, isPresented: Binding<Bool>) -> some View {
+        confirmationDialog(confirmation?.title ?? "", isPresented: isPresented, titleVisibility: .visible) {
+            if let confirmation {
+                Button(confirmation.button, role: .destructive, action: confirmation.action)
+            }
+        } message: {
+            if let confirmation { Text(confirmation.message) }
         }
     }
 }
