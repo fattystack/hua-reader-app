@@ -59,9 +59,12 @@ enum NovelPlugins {
     /// The Update button on an installed plugin. The list is read again first, so a flag left from an earlier check never
     /// installs a version the repository no longer lists; a plugin that turns out to be current only loses its flag.
     @MainActor
-    static func update(_ record: InstalledNovelPluginRecord, in context: ModelContext) async throws {
+    /// Takes the plugin id, not the record: Update all queues several, and one uninstalled while it waits is a deleted
+    /// model by its turn. A plugin no longer installed is skipped.
+    static func update(pluginID id: String, in context: ModelContext) async throws {
+        let installed = try context.fetch(FetchDescriptor<InstalledNovelPluginRecord>(predicate: #Predicate { $0.pluginID == id }))
+        guard let record = installed.first else { return }
         // Read before any wait: the record can be uninstalled while the list loads.
-        let id = record.pluginID
         let repoURL = record.repoURL
         let installedVersion = record.version
         let repos = try context.fetch(FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == repoURL }))

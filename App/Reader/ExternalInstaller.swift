@@ -77,9 +77,12 @@ extension ExternalSources {
     /// never installs a build the repository no longer lists; a source that turns out to be current only loses its flag.
     /// The same signing-key checks as an install apply.
     @MainActor
-    static func update(_ record: InstalledExtensionRecord, in context: ModelContext) async throws {
+    /// Takes the package name, not the record: Update all queues several, and one uninstalled while it waits is a
+    /// deleted model by its turn. A source no longer installed is skipped.
+    static func update(pkg: String, in context: ModelContext) async throws {
+        let installed = try context.fetch(FetchDescriptor<InstalledExtensionRecord>(predicate: #Predicate { $0.pkg == pkg }))
+        guard let record = installed.first else { return }
         // Read before any wait: the record can be uninstalled while the repository loads.
-        let pkg = record.pkg
         let repoURL = record.repoURL
         let installedVersion = record.versionCode
         let repos = try context.fetch(FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == repoURL }))

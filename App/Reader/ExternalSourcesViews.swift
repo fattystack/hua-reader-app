@@ -128,7 +128,7 @@ struct ExternalSourcesView: View {
                         let waiting = installed.filter(\.hasUpdate)
                         if waiting.count > 1 {
                             updateAllRow(waiting.map { record in
-                                PendingUpdate(key: Self.updateKey(record), name: record.name) { try await ExternalSources.update(record, in: context) }
+                                PendingUpdate(key: Self.updateKey(record), name: record.name) { [pkg = record.pkg] in try await ExternalSources.update(pkg: pkg, in: context) }
                             })
                         }
                         ForEach(installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
@@ -142,8 +142,8 @@ struct ExternalSourcesView: View {
                                 }
                                 Spacer(minLength: 8)
                                 if item.hasUpdate {
-                                    updateButton(key: Self.updateKey(item), name: item.name) {
-                                        try await ExternalSources.update(item, in: context)
+                                    updateButton(key: Self.updateKey(item), name: item.name) { [pkg = item.pkg] in
+                                        try await ExternalSources.update(pkg: pkg, in: context)
                                     }
                                 }
                             }
@@ -162,7 +162,7 @@ struct ExternalSourcesView: View {
                         let waiting = installedNovels.filter(\.hasUpdate)
                         if waiting.count > 1 {
                             updateAllRow(waiting.map { record in
-                                PendingUpdate(key: Self.updateKey(record), name: record.name) { try await NovelPlugins.update(record, in: context) }
+                                PendingUpdate(key: Self.updateKey(record), name: record.name) { [id = record.pluginID] in try await NovelPlugins.update(pluginID: id, in: context) }
                             })
                         }
                         ForEach(installedNovels) { item in
@@ -176,8 +176,8 @@ struct ExternalSourcesView: View {
                                 }
                                 Spacer(minLength: 8)
                                 if item.hasUpdate {
-                                    updateButton(key: Self.updateKey(item), name: item.name) {
-                                        try await NovelPlugins.update(item, in: context)
+                                    updateButton(key: Self.updateKey(item), name: item.name) { [id = item.pluginID] in
+                                        try await NovelPlugins.update(pluginID: id, in: context)
                                     }
                                 }
                             }

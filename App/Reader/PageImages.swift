@@ -37,9 +37,11 @@ enum PageDecoder {
         guard urls.count > 1 else { return urls.first.flatMap { load(url: $0, box: box, crop: crop) } }
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         var pieces: [(source: CGImageSource, size: PixelSize)] = []
+        var transparent = false
         for url in urls {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions), let size = pixelSize(of: source) else { return nil }
             pieces.append((source, size))
+            transparent = transparent || hasAlpha(source)
         }
         let width = pieces.map { $0.size.width }.max() ?? 1
         let whole = PixelSize(width: width, height: pieces.reduce(0) { $0 + $1.size.height })
@@ -50,7 +52,8 @@ enum PageDecoder {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                   data: nil, width: drawnWidth, height: heights.reduce(0, +), bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                  // Clear where a piece is transparent, so the reader's background shows through as it does on a single page.
+                  bitmapInfo: (transparent ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue | CGBitmapInfo.byteOrder32Little.rawValue
               )
         else { return nil }
         context.interpolationQuality = .high
@@ -69,6 +72,11 @@ enum PageDecoder {
         }
         guard let joined = context.makeImage() else { return nil }
         return LoadedImage(image: displayReady(UIImage(cgImage: crop ? trimmed(joined) : joined)))
+    }
+
+    private nonisolated static func hasAlpha(_ source: CGImageSource) -> Bool {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return properties?[kCGImagePropertyHasAlpha] as? Bool ?? false
     }
 
     /// The bitmap in the form the screen draws, made here off the main thread. A page left as decoded (grayscale, an
