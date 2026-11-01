@@ -46,6 +46,20 @@ extension SavedSeries {
         return entry
     }
 
+    /// Saves the novel to the Library, or brings back one that was removed. The novel's page and a hold in its source's
+    /// grid both add through here.
+    @discardableResult
+    static func addNovelPlugin(_ context: ModelContext, pluginID: String, novel: NovelPluginNovel, chapterCount: Int = 0) -> SavedSeries {
+        let saved = novelPluginEntry(context, pluginID: pluginID, novel: novel)
+        saved.inLibrary = true
+        saved.addedAt = .now
+        saved.title = novel.name
+        saved.thumbnailURL = novel.cover
+        if chapterCount > 0 { saved.chapterCount = chapterCount }
+        try? context.save()
+        return saved
+    }
+
     /// Notes where the reader is on `entry` (made with `novelPluginEntry` on first use). Skipped in incognito, like
     /// every other reading record.
     func recordNovelPlugin(chapters: [NovelPluginChapter], location: NovelLocation) {
@@ -279,32 +293,40 @@ struct NovelPluginSourceView: View {
     @State private var latest = false
     @State private var generation = 0
     @State private var site: URL?
+    @State private var library = ExternalLibraryController()
     @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
 
     var body: some View {
         let package = NovelPlugins.package(route.pluginID)
-        let saved = Set(savedSeries.filter { $0.externalPkg == package }.map(\.seriesID))
+        let saved = Dictionary(
+            savedSeries.filter { $0.externalPkg == package }.map { ($0.seriesID, $0) }, uniquingKeysWith: { first, _ in first }
+        )
         ScrollView {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(items) { novel in
+                    let entry = saved[novel.path]
                     NavigationLink(value: NovelPluginNovelRoute(pluginID: route.pluginID, novel: novel)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            NovelPluginCover(pluginID: route.pluginID, url: novel.cover).libraryBadge(saved.contains(novel.path))
+                            NovelPluginCover(pluginID: route.pluginID, url: novel.cover).libraryBadge(entry != nil)
                             Text(novel.name).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
                         }
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(.coverPress)
+                    .libraryHold(saved: entry != nil, style: .coverPress) {
+                        library.toggleNovel(novel, pluginID: route.pluginID, saved: entry, context: context)
+                    }
                     .onAppear { if novel == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
             }
             .padding(.horizontal, 16)
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
+        .externalLibraryDialogs(library)
         .overlay { status }
         .themedPage()
         .navigationTitle(route.name)
@@ -626,13 +648,7 @@ struct NovelPluginNovelView: View {
     /// Removing goes through `SeriesLibraryControl.remove` and never reaches here.
     private func addToLibrary() {
         guard entry?.inLibrary != true else { return }
-        let saved = SavedSeries.novelPluginEntry(modelContext, pluginID: route.pluginID, novel: novel)
-        saved.inLibrary = true
-        saved.addedAt = .now
-        saved.title = novel.name
-        saved.thumbnailURL = novel.cover
-        if !chapters.isEmpty { saved.chapterCount = chapters.count }
-        try? modelContext.save()
+        SavedSeries.addNovelPlugin(modelContext, pluginID: route.pluginID, novel: novel, chapterCount: chapters.count)
         AccessibilityNotification.Announcement("Added to Library").post()
     }
 

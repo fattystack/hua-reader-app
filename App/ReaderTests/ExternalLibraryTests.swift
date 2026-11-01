@@ -187,4 +187,21 @@ final class ExternalLibraryTests: XCTestCase {
         XCTAssertEqual(controller.toast, "Removed from Library")
         XCTAssertNil(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"), "never read, so nothing is kept")
     }
+
+    func testHoldTogglesANovelPluginNovel() throws {
+        let context = ModelContext(try container())
+        let controller = ExternalLibraryController()
+        let novel = NovelPluginNovel(name: "N", path: "/novel/n", cover: "https://x.test/n.png")
+
+        controller.toggleNovel(novel, pluginID: "plug", saved: nil, context: context)
+        XCTAssertEqual(controller.toast, "Added to Library")
+        let entry = try XCTUnwrap(SavedSeries.findNovelPlugin(context, pluginID: "plug", path: "/novel/n"))
+        XCTAssertTrue(entry.inLibrary)
+        XCTAssertEqual(entry.contentType, .novel)
+        XCTAssertEqual(entry.thumbnailURL, "https://x.test/n.png")
+
+        controller.toggleNovel(novel, pluginID: "plug", saved: entry, context: context)
+        XCTAssertEqual(controller.toast, "Removed from Library")
+        XCTAssertNil(SavedSeries.findNovelPlugin(context, pluginID: "plug", path: "/novel/n"), "never read, so nothing is kept")
+    }
 }

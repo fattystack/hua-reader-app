@@ -143,6 +143,18 @@ final class ExternalLibraryController {
             confirm(Pending(pkg: pkg, source: source, series: series, chapterCount: 0), category: nil, context: context)
         }
     }
+
+    /// The same hold on a novel plugin's cover.
+    func toggleNovel(_ novel: NovelPluginNovel, pluginID: String, saved: SavedSeries?, context: ModelContext) {
+        if let saved {
+            remove(saved, context: context)
+            toast = "Removed from Library"
+        } else {
+            SavedSeries.addNovelPlugin(context, pluginID: pluginID, novel: novel)
+            toast = "Added to Library"
+            AccessibilityNotification.Announcement("Added to Library").post()
+        }
+    }
 }
 
 private struct ExternalLibraryDialogs: ViewModifier {
@@ -257,8 +269,9 @@ private struct HoldTrackingStyle<Look: ButtonStyle>: ButtonStyle {
 /// One button's press. A class, so timing it never redraws the button mid-press.
 @MainActor
 private final class HoldPress {
-    /// How long the button stays pressed before the hold acts, about the system long-press.
-    static let duration = Duration.milliseconds(500)
+    /// How long the button stays pressed before the hold acts. Shorter than the system long-press, so adding feels
+    /// immediate; still well past a tap, which lifts within about 150 ms.
+    static let duration = Duration.milliseconds(250)
     /// The hold already acted during this press, so its release must not also open the series.
     private var held = false
     private var onHold: (() -> Void)?
@@ -306,20 +319,23 @@ private struct ExternalLibraryActions<Look: ButtonStyle>: ViewModifier {
     @Environment(\.modelContext) private var context
 
     func body(content: Content) -> some View {
-        content
-            .buttonStyle(LibraryHoldStyle(look: look, onHold: toggle))
-            .accessibilityValue(saved == nil ? "" : "In Library")
-            .accessibilityAction(named: saved == nil ? "Add to Library" : "Remove from Library", toggle)
-    }
-
-    private func toggle() {
-        controller.toggle(series, pkg: pkg, source: source, saved: saved, context: context)
+        content.libraryHold(saved: saved != nil, style: look) {
+            controller.toggle(series, pkg: pkg, source: source, saved: saved, context: context)
+        }
     }
 }
 
 extension View {
     func externalLibraryDialogs(_ controller: ExternalLibraryController) -> some View {
         modifier(ExternalLibraryDialogs(controller: controller))
+    }
+
+    /// A hold on the button runs `toggle` (add to the Library, or take out when `saved`), with nothing to confirm; VoiceOver
+    /// gets the same as a named action. Sets the button style, so pass the look the button would otherwise have as `style`.
+    func libraryHold<Look: ButtonStyle>(saved: Bool, style: Look, toggle: @escaping () -> Void) -> some View {
+        buttonStyle(LibraryHoldStyle(look: style, onHold: toggle))
+            .accessibilityValue(saved ? "In Library" : "")
+            .accessibilityAction(named: saved ? "Remove from Library" : "Add to Library", toggle)
     }
 
     /// Holding the cover adds the series to the Library at once, or takes a saved one out; no menu, no category to pick.
@@ -331,7 +347,8 @@ extension View {
         modifier(ExternalLibraryActions(controller: controller, pkg: pkg, source: source, series: series, saved: saved, look: style))
     }
 
-    /// A saved cover is dimmed a little and carries a heart in its corner; both ease in when the series is added, no bounce.
+    /// A saved cover is dimmed a little and carries a bookmark in its corner, the series page's Library mark; both ease in
+    /// when the series is added, no bounce.
     func libraryBadge(_ saved: Bool) -> some View { modifier(LibraryBadge(saved: saved)) }
 }
 
@@ -347,7 +364,7 @@ private struct LibraryBadge: ViewModifier {
             .animation(.easeOut(duration: 0.2), value: saved)
             .overlay(alignment: .topLeading) {
                 if saved {
-                    Image(systemName: "heart.fill")
+                    Image(systemName: "bookmark.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(5)

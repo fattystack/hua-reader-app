@@ -470,7 +470,7 @@ struct LibraryView: View {
         }
         if entry.saved != nil {
             Divider()
-            Button("Remove from Library", systemImage: "heart.slash", role: .destructive) {
+            Button("Remove from Library", systemImage: "bookmark.slash", role: .destructive) {
                 entry.saved?.removeFromLibrary(modelContext)
             }
         }

@@ -379,7 +379,7 @@ struct KomgaBooksView: View {
         )
     }
 
-    /// The heart saves or unsaves the series only; a series that has been read stays behind for History.
+    /// The bookmark saves or unsaves the series only; a series that has been read stays behind for History.
     private func toggleSaved() {
         if let saved {
             if saved.inLibrary && saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary.toggle() }
