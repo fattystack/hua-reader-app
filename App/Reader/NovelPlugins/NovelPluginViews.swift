@@ -412,7 +412,14 @@ struct NovelPluginNovelView: View {
     @Namespace private var zoom
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
-    @Query(filter: #Predicate<SavedSeries> { $0.externalPkg != nil }) private var savedPlugins: [SavedSeries]
+    /// This novel's stored entries, not every saved series from every source.
+    @Query private var savedPlugins: [SavedSeries]
+
+    init(route: NovelPluginNovelRoute) {
+        self.route = route
+        let path = route.novel.path
+        _savedPlugins = Query(filter: #Predicate<SavedSeries> { $0.seriesID == path && $0.externalPkg != nil })
+    }
 
     private var entry: SavedSeries? {
         let package = NovelPlugins.package(route.pluginID)

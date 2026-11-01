@@ -114,8 +114,24 @@ public struct SeriesDescription: Equatable, Sendable {
 }
 
 public enum TitleLanguage {
+    /// Tags already worked out. The series page sorts every alternative title on each redraw, and the recognizer
+    /// takes far longer than a lookup.
+    private static let known = TagMemo()
+
     /// A language code such as "en", "ko", "ja", "zh", "vi", or "und" when it can't be told.
     public static func tag(_ title: String) -> String {
+        if let tag = known.tag(for: title) { return tag }
+        let tag = recognize(title)
+        known.store(tag, for: title)
+        return tag
+    }
+
+    /// Runs the language recognizer once in the background, so the first series page opened does not pay for loading it.
+    public static func warmUp() {
+        _ = recognize("The quick brown fox")
+    }
+
+    private static func recognize(_ title: String) -> String {
         let scalars = title.unicodeScalars
         func has(_ ranges: ClosedRange<UInt32>...) -> Bool {
             scalars.contains { scalar in ranges.contains { $0.contains(scalar.value) } }
@@ -139,6 +155,26 @@ public enum TitleLanguage {
         }
         #endif
         return ascii ? "en" : "und"
+    }
+}
+
+/// Title to language tag, safe from any thread. Emptied once it holds `limit` titles, so it stays small.
+private final class TagMemo: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tags: [String: String] = [:]
+    private let limit = 4096
+
+    func tag(for title: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return tags[title]
+    }
+
+    func store(_ tag: String, for title: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if tags.count >= limit { tags.removeAll(keepingCapacity: true) }
+        tags[title] = tag
     }
 }
 

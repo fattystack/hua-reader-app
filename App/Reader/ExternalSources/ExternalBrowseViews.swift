@@ -317,10 +317,35 @@ private struct ExternalReading: Identifiable {
 /// Series details and chapters: tap one to stream it from the source, or download it into the library.
 /// Start opens the oldest chapter. The source keeps no progress, so the last chapter and page read are saved here
 /// and Continue picks up from them.
+///
+/// The page's queries hold this one series, so opening it never fetches the whole library. Downloads are filed under
+/// the title the source gives, which can differ from the browse list's, so this view keeps that title and builds the
+/// page with it; when the source renames the series, the page's query of downloaded chapters follows.
 struct ExternalSeriesView: View {
     let route: ExternalSeriesRoute
+    @State private var title: String
+
+    init(route: ExternalSeriesRoute) {
+        self.route = route
+        let remembered = ExternalOfflineCache.rememberedUpdate(pkg: route.pkg, source: route.source, seriesURL: route.series.url)
+        _title = State(initialValue: remembered?.manga.title ?? route.series.title)
+    }
+
+    var body: some View {
+        ExternalSeriesDetail(route: route, title: title) { title = $0 }
+    }
+}
+
+private struct ExternalSeriesDetail: View {
+    let route: ExternalSeriesRoute
+    /// Hands `ExternalSeriesView` the title the source gave.
+    let retitle: (String) -> Void
     @State private var series: ExternalSeries
-    @State private var chapters: [ExternalChapter] = []
+    @State private var chapters: [ExternalChapter]
+    /// The copy saved last visit has been looked for. Until then the chapter section shows no spinner: the list is a moment away.
+    @State private var cacheChecked: Bool
+    /// The source has answered once, with chapters or with a failure.
+    @State private var answered = false
     @State private var failure: ExternalSourceError?
     @State private var oldestFirst = false
     @State private var opening: ExternalChapter?
@@ -333,22 +358,39 @@ struct ExternalSeriesView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
+    /// The downloaded chapters filed under this series' title.
     @Query private var comics: [ComicRecord]
+    /// This series' package.
     @Query private var extensions: [InstalledExtensionRecord]
-    @Query(filter: #Predicate<SavedSeries> { $0.externalPkg != nil }) private var savedExternal: [SavedSeries]
+    /// This series' stored entries: the Library entry and the reading record.
+    @Query private var savedExternal: [SavedSeries]
     @State private var library = ExternalLibraryController()
     @State private var browser: BrowserRequest?
     @State private var resolvedBase = ""
     @State private var failedChapter: ExternalChapter?
 
-    init(route: ExternalSeriesRoute) {
+    /// `title` is the one downloads are filed under. A series opened earlier this launch starts from the copy in memory,
+    /// so its chapters and Continue are there on the first frame.
+    init(route: ExternalSeriesRoute, title: String, retitle: @escaping (String) -> Void) {
         self.route = route
-        _series = State(initialValue: route.series)
+        self.retitle = retitle
+        let remembered = ExternalOfflineCache.rememberedUpdate(pkg: route.pkg, source: route.source, seriesURL: route.series.url)
+        _series = State(initialValue: remembered?.manga ?? route.series)
+        _chapters = State(initialValue: remembered?.chapters ?? [])
+        _cacheChecked = State(initialValue: remembered != nil)
+        let name: String? = title
+        _comics = Query(filter: #Predicate<ComicRecord> { $0.seriesName == name })
+        let pkg = route.pkg
+        _extensions = Query(filter: #Predicate<InstalledExtensionRecord> { $0.pkg == pkg })
+        let url = route.series.url
+        let packageID: String? = route.pkg
+        _savedExternal = Query(filter: #Predicate<SavedSeries> { $0.seriesID == url && $0.externalPkg == packageID })
     }
 
-    /// Library comics of this series, by title: how a chapter is matched to what the queue imported.
+    /// Library comics of this series, by title: how a chapter is matched to what the queue imported. The query already
+    /// holds only the comics filed under the series' title.
     private var seriesComics: [String: ComicRecord] {
-        Dictionary(comics.filter { $0.seriesName == series.title }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
+        Dictionary(comics.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     private var about: SeriesAboutInfo {
@@ -416,12 +458,30 @@ struct ExternalSeriesView: View {
         }
     }
 
-    private var headerMeta: String? {
+    private func headerMeta(_ about: SeriesAboutInfo) -> String? {
         let parts = [about.status, about.sourceName].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// While the chapter list is on its way, Continue is drawn where it will be, busy, from the saved place, so the row
+    /// does not jump when the list arrives.
+    private var waitingForChapters: Bool { chapters.isEmpty && !answered && failure == nil }
+
+    private func resumeControl(_ chapter: ExternalChapter?, verb: SeriesResumeVerb, last: LastReadChapter?, waiting: Bool) -> SeriesResumeControl? {
+        guard let chapter else {
+            guard waiting else { return nil }
+            let pendingVerb: SeriesResumeVerb = last == nil ? .start : .resume
+            let pendingTitle: String? = last?.finished == false ? last?.title : nil
+            let label = SeriesContinueLabel.text(verb: pendingVerb, chapterTitle: pendingTitle)
+            return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(series.title)", busy: true) {}
+        }
+        let label = SeriesContinueLabel.text(verb: verb, chapterTitle: chapter.name)
+        return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(chapter.name)", busy: opening != nil) { open(chapter) }
+    }
+
     var body: some View {
+        // Worked out once per redraw: each walks the chapter list, which can run to thousands of entries, and the page
+        // redraws on every download tick.
         let shown = SeriesChapterOrder.displayed(
             chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst, showNewestFirst: !oldestFirst
         )
@@ -433,10 +493,13 @@ struct ExternalSeriesView: View {
         let savedPage = record?.lastPage ?? 0
         let longPress: (() -> Void)? = SeriesDetailCapabilities.external.libraryLongPress ? { changeLibrary() } : nil
         let localComics = seriesComics
+        let statuses = downloadStatuses(library: localComics)
+        let about = self.about
+        let waiting = waitingForChapters
         SeriesDetailView(
             title: series.title,
             author: series.author.isEmpty ? nil : series.author,
-            meta: headerMeta,
+            meta: headerMeta(about),
             about: about,
             chapters: shown.map { chapter in
                 SeriesChapterItem(
@@ -445,7 +508,7 @@ struct ExternalSeriesView: View {
                     subtitle: Self.detail(of: chapter),
                     read: states[chapter.url] ?? .unread,
                     progress: states[chapter.url] == .inProgress ? SeriesDetailCopy.pageText(page: savedPage + 1, of: 0) : nil,
-                    download: downloadState(chapter, library: localComics),
+                    download: downloadState(chapter, status: statuses[chapter.url] ?? .notDownloaded, library: localComics),
                     enabled: opening == nil,
                     opening: opening == chapter,
                     open: { open(chapter) }
@@ -455,14 +518,7 @@ struct ExternalSeriesView: View {
             showsChapters: !chapters.isEmpty,
             sort: SeriesDetailCapabilities.external.sort
                 ? SeriesSortControl(newestFirst: !oldestFirst) { oldestFirst = !$0 } : nil,
-            resume: resumeChapter.map { chapter in
-                let label = SeriesContinueLabel.text(verb: resumeTarget?.verb ?? .start, chapterTitle: chapter.name)
-                return SeriesResumeControl(
-                    title: label,
-                    accessibilityLabel: "\(label) \(chapter.name)",
-                    busy: opening != nil
-                ) { open(chapter) }
-            },
+            resume: resumeControl(resumeChapter, verb: resumeTarget?.verb ?? .start, last: last, waiting: waiting),
             library: SeriesLibraryControl(
                 inLibrary: saved != nil,
                 hint: SeriesDetailCopy.libraryHint(inLibrary: saved != nil),
@@ -472,7 +528,7 @@ struct ExternalSeriesView: View {
                 remove: { if let saved { library.remove(saved, context: modelContext) } }
             ),
             tracking: nil,
-            download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics, states: states) : nil,
+            download: SeriesDetailCapabilities.external.downloads ? downloadControl(ordered, states: states, statuses: statuses) : nil,
             more: SeriesMoreMenu(
                 share: nil,
                 openInWebView: seriesBrowserURL.map { url -> () -> Void in
@@ -481,7 +537,8 @@ struct ExternalSeriesView: View {
                 migrateName: series.title,
                 categories: SeriesCategoriesTarget(seriesName: series.title, saved: saved)
             ),
-            isLoading: false,
+            // The spinner waits for the saved copy: with one there, the list follows in a moment and a spinner would only flash.
+            isLoading: waiting && cacheChecked,
             isEmpty: false,
             cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)),
             banner: AnyView(failureBanner),
@@ -492,6 +549,8 @@ struct ExternalSeriesView: View {
         )
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
+        // Downloads are filed under the source's title, so the downloaded-chapters query follows it.
+        .onChange(of: series.title) { _, title in retitle(title) }
         .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil }) { original in
@@ -558,6 +617,7 @@ struct ExternalSeriesView: View {
 
     private var externalChapterLinks: [ReaderChapterLink] {
         let library = seriesComics
+        let statuses = downloadStatuses(library: library)
         let oldestFirst = SeriesChapterOrder.readingOrder(
             chapters, storedNewestFirst: SeriesDetailCapabilities.external.storedNewestFirst
         )
@@ -566,7 +626,7 @@ struct ExternalSeriesView: View {
             return ReaderChapterLink(
                 id: chapter.url, title: chapter.name, pageCount: local?.pageCount ?? 0,
                 dateText: ChapterCatalog.uploaded(chapter.date_upload),
-                downloaded: status(of: chapter, library: library) == .downloaded,
+                downloaded: statuses[chapter.url] == .downloaded,
                 coverURL: local.flatMap { LibraryFiles.pageURL(id: $0.id, file: $0.coverFileName) }
             )
         }
@@ -635,15 +695,22 @@ struct ExternalSeriesView: View {
         }
     }
 
-    private func status(of chapter: ExternalChapter, library: [String: ComicRecord]) -> ChapterDownloadStatus {
-        let item = downloads.item(ExternalChapterDownload.id(pkg: route.pkg, source: route.source, chapter: chapter))
-        // A dictionary lookup, not a set of the whole library built again for every chapter row.
-        let stem = DownloadItem.stem(of: chapter.name)
-        return DownloadQueueState.status(of: item, stem: stem, library: library[stem] == nil ? [] : [stem])
+    /// Every chapter's download state by chapter URL, in one pass: the queue is indexed once instead of searched end to
+    /// end for each chapter, twice per redraw, and the page redraws on every download tick.
+    private func downloadStatuses(library: [String: ComicRecord]) -> [String: ChapterDownloadStatus] {
+        let queued = Dictionary(downloads.state.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var statuses: [String: ChapterDownloadStatus] = [:]
+        statuses.reserveCapacity(chapters.count)
+        for chapter in chapters {
+            let item = queued[ExternalChapterDownload.id(pkg: route.pkg, source: route.source, chapter: chapter)]
+            // A dictionary lookup, not a set of the whole library built again for every chapter row.
+            let stem = DownloadItem.stem(of: chapter.name)
+            statuses[chapter.url] = DownloadQueueState.status(of: item, stem: stem, library: library[stem] == nil ? [] : [stem])
+        }
+        return statuses
     }
 
-    private func downloadState(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> SeriesChapterDownload {
-        let status = status(of: chapter, library: library)
+    private func downloadState(_ chapter: ExternalChapter, status: ChapterDownloadStatus, library: [String: ComicRecord]) -> SeriesChapterDownload {
         let offer = SeriesDownloadOffer.offer(sourceDownloads: SeriesDetailCapabilities.external.downloads, canFetch: true, status: status)
         switch offer {
         case .hidden:
@@ -662,10 +729,11 @@ struct ExternalSeriesView: View {
     }
 
     /// Next 1, 5 and 10, All unread and All, in reading order. Read means at or before the last chapter read here.
-    private func downloadControl(library: [String: ComicRecord], states: [String: SeriesReadState]) -> SeriesDownloadControl {
-        let ordered = readingOrder
+    private func downloadControl(
+        _ ordered: [ExternalChapter], states: [String: SeriesReadState], statuses: [String: ChapterDownloadStatus]
+    ) -> SeriesDownloadControl {
         let candidates = ordered.map {
-            SeriesDownloadCandidate(id: $0.url, read: states[$0.url] ?? .unread, status: status(of: $0, library: library))
+            SeriesDownloadCandidate(id: $0.url, read: states[$0.url] ?? .unread, status: statuses[$0.url] ?? .notDownloaded)
         }
         return SeriesDownloadControl(rows: SeriesDownloadPick.availability(in: candidates)) { scope in
             let ids = Set(SeriesDownloadPick.ids(scope, in: candidates))
@@ -682,20 +750,28 @@ struct ExternalSeriesView: View {
     }
 
     /// Scanlator and upload date, whichever the source gave; nil with neither.
-    private static func detail(of chapter: ExternalChapter) -> String? {
-        let date = chapter.date_upload > 0
-            ? Date(timeIntervalSince1970: TimeInterval(chapter.date_upload) / 1000).formatted(date: .abbreviated, time: .omitted) : ""
+    @MainActor private static func detail(of chapter: ExternalChapter) -> String? {
+        let date = ChapterUploadText.text(chapter.date_upload)
         let parts = [chapter.scanlator, date].filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func load() async {
-        // What the source said last time shows straight away, and is all there is offline.
-        if chapters.isEmpty, let cached = ExternalOfflineCache.update(pkg: route.pkg, source: route.source, seriesURL: route.series.url) {
-            series = cached.manga
-            chapters = cached.chapters
+        // What the source said last time shows straight away, and is all there is offline. It is read and decoded off
+        // the main thread, so the page slides in at once; the list follows a moment later.
+        if chapters.isEmpty {
+            let (pkg, source, url) = (route.pkg, route.source, route.series.url)
+            let cached = await Task.detached(priority: .userInitiated) {
+                ExternalOfflineCache.update(pkg: pkg, source: source, seriesURL: url)
+            }.value
+            if chapters.isEmpty, let cached {
+                series = cached.manga
+                chapters = cached.chapters
+            }
         }
+        cacheChecked = true
         let adapter = await ExternalSources.adapter(route.pkg)
+        defer { answered = true }
         do {
             // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
             // Stand-ins for downloaded chapters are not the source's, so they stay behind.
@@ -715,6 +791,23 @@ struct ExternalSeriesView: View {
                 if chapters.isEmpty { chapters = downloadedChapters }
             }
         }
+    }
+}
+
+/// Upload dates as chapter rows show them. The series page labels every chapter on each redraw, and formatting a date
+/// costs far more than a lookup, so each date is formatted once.
+@MainActor
+private enum ChapterUploadText {
+    private static var known: [Int64: String] = [:]
+
+    /// "Mar 4, 2025" for a time in milliseconds; empty when the source gave none.
+    static func text(_ milliseconds: Int64) -> String {
+        guard milliseconds > 0 else { return "" }
+        if let text = known[milliseconds] { return text }
+        if known.count >= 4096 { known.removeAll(keepingCapacity: true) }
+        let text = Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000).formatted(date: .abbreviated, time: .omitted)
+        known[milliseconds] = text
+        return text
     }
 }
 

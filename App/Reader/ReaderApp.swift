@@ -1,3 +1,4 @@
+import ReaderCore
 import SwiftData
 import SwiftUI
 
@@ -17,6 +18,9 @@ struct ReaderApp: App {
         let store = ProStore()
         _pro = State(initialValue: store)
         ChapterAlerts.register(container: container, pro: store)
+        // A series page sorts its alternative titles by language. Loading the recognizer in the background now keeps
+        // that cost out of the first series opened.
+        Task.detached(priority: .utility) { TitleLanguage.warmUp() }
         #if DEBUG
         UITestSeed.applyIfRequested(to: container)
         OPDSFixture.applyIfRequested(to: container)

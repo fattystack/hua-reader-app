@@ -93,12 +93,51 @@ enum ExternalOfflineCache {
 
     // MARK: Series details and chapters
 
-    static func update(pkg: String, source: Int, seriesURL: String) -> ExternalUpdate? {
-        read(ExternalUpdate.self, at: file("series", pkg, String(source), seriesURL))
+    /// NSCache keeps classes only.
+    private final class Remembered: @unchecked Sendable {
+        let update: ExternalUpdate
+        init(_ update: ExternalUpdate) { self.update = update }
     }
 
+    /// The series pages read or saved this launch, so opening one again needs no disk read and no decode.
+    /// Each costs its chapter count, so a few long series cannot hold much memory.
+    // NSCache is thread-safe.
+    nonisolated(unsafe) private static let updates: NSCache<NSString, Remembered> = {
+        let cache = NSCache<NSString, Remembered>()
+        cache.totalCostLimit = 20_000
+        return cache
+    }()
+
+    private static func remember(_ update: ExternalUpdate, key: NSString) {
+        updates.setObject(Remembered(update), forKey: key, cost: max(1, update.chapters.count))
+    }
+
+    /// Saves are encoded and written here, one at a time and in order: a list of thousands of chapters takes a while.
+    private static let writes = DispatchQueue(label: "SourceCache.series", qos: .utility)
+
+    private static func updateKey(pkg: String, source: Int, seriesURL: String) -> NSString {
+        "\(pkg)\n\(source)\n\(seriesURL)" as NSString
+    }
+
+    /// The copy in memory, or nil. Never reads the disk, so a view can ask while it is being built.
+    static func rememberedUpdate(pkg: String, source: Int, seriesURL: String) -> ExternalUpdate? {
+        updates.object(forKey: updateKey(pkg: pkg, source: source, seriesURL: seriesURL))?.update
+    }
+
+    /// Reads and decodes the saved copy on a miss: call it off the main thread.
+    static func update(pkg: String, source: Int, seriesURL: String) -> ExternalUpdate? {
+        let key = updateKey(pkg: pkg, source: source, seriesURL: seriesURL)
+        if let hit = updates.object(forKey: key) { return hit.update }
+        guard let saved = read(ExternalUpdate.self, at: file("series", pkg, String(source), seriesURL)) else { return nil }
+        remember(saved, key: key)
+        return saved
+    }
+
+    /// Kept in memory at once; encoded and written to disk in the background.
     static func saveUpdate(_ update: ExternalUpdate, pkg: String, source: Int, seriesURL: String) {
-        store(update, at: file("series", pkg, String(source), seriesURL))
+        remember(update, key: updateKey(pkg: pkg, source: source, seriesURL: seriesURL))
+        let url = file("series", pkg, String(source), seriesURL)
+        writes.async { Self.store(update, at: url) }
     }
 
     // MARK: Chapter page lists (the streamed images themselves stay in Caches, under the reader's folder)
