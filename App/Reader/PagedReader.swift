@@ -241,12 +241,15 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var isMoving: Bool { isTracking || isDragging || isDecelerating || ignoreScroll }
 
     private func apply(_ next: Pages) {
-        // The page on screen stays on screen: the first page of the current slot, wherever the new slots put it.
-        let shown = slots.groupIndexes(inSlot: currentSlot).first.map { slots.groups[$0].lowerBound } ?? 0
+        // The page on screen stays on screen: the page this slot reported (its last), which is what the `page` binding
+        // holds, so the next update finds the pager already there. A chapter card on screen stays on screen too.
+        let shown = slots.settledPage(slot: currentSlot)
+        let card = edge(at: currentContent)
+        let old = slotViews
         // Slots whose pages are unchanged are kept with their images, so a join elsewhere doesn't flash the page on screen.
         var spare: [[[URL]]: [ZoomingPageView]] = [:]
         if next.rtl == rtl, next.fit == fit {
-            for view in slotViews { spare[view.pages, default: []].append(view) }
+            for view in old { spare[view.pages, default: []].append(view) }
         }
         rtl = next.rtl
         fit = next.fit
@@ -262,9 +265,15 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
             addSubview(view)
             return view
         }
-        spare.values.joined().forEach { $0.removeFromSuperview() }
+        // Every old slot not kept goes, with its images: a new direction or fit keeps none.
+        let kept = Set(slotViews.map { ObjectIdentifier($0) })
+        for view in old where !kept.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
         currentSlot = slots.slot(of: shown)
-        currentContent = contentSlot(forPage: currentSlot)
+        switch card {
+        case .previous?: currentContent = 0
+        case .next?: currentContent = max(0, contentCount - 1)
+        case nil: currentContent = contentSlot(forPage: currentSlot)
+        }
         placement = nil
         appliedWidth = 0
         setNeedsLayout()

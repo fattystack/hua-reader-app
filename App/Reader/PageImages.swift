@@ -82,8 +82,10 @@ enum PageDecoder {
     /// The bitmap in the form the screen draws, made here off the main thread. A page left as decoded (grayscale, an
     /// embedded colour profile, a cropped sub-image) is converted by Core Animation on the main thread the first time it
     /// is shown, which is in the middle of a page turn.
+    /// Only screen-sized pages: preparing briefly holds a second copy, which a zoom decode or a long strip can't afford.
     private nonisolated static func displayReady(_ image: UIImage) -> UIImage {
-        image.preparingForDisplay() ?? image
+        guard let cgImage = image.cgImage, cgImage.width * cgImage.height <= 8_000_000 else { return image }
+        return image.preparingForDisplay() ?? image
     }
 
     /// Decodes image bytes downsampled to `maxPixel` on its long side, never above its own pixels.

@@ -917,7 +917,7 @@ struct ReaderSettingsPage<More: View>: View {
             } header: {
                 ListHeader("Defaults for new series")
             } footer: {
-                Text("Scale, crop borders and Join split pages apply to paged reading. Join split pages shows a page that a source cut into pieces as one page.")
+                Text("Scale, crop borders and Join split pages apply to paged reading.")
             }
             Section {
                 Toggle("Night light", isOn: $nightLight)

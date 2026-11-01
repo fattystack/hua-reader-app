@@ -147,11 +147,16 @@ struct ExternalSourcesView: View {
                                     }
                                 }
                             }
+                            // Not while it updates: the install would write the record back as the uninstall removes it.
                             .swipeActions {
-                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                }
                             }
                             .contextMenu {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
+                                }
                             }
                         }
                     }
@@ -182,10 +187,14 @@ struct ExternalSourcesView: View {
                                 }
                             }
                             .swipeActions {
-                                Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                }
                             }
                             .contextMenu {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                if !updating.contains(Self.updateKey(item)) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
+                                }
                             }
                         }
                     }
