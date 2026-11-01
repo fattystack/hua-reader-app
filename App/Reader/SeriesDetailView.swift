@@ -88,10 +88,13 @@ struct SeriesTrackingControl {
     var action: () -> Void
 }
 
-/// The Download icon button: Next 5, Unread and All, each disabled when it has nothing to fetch.
+/// The Download icon button. It opens a panel below the action row listing each scope with what it would queue, then the queue.
 struct SeriesDownloadControl {
-    var counts: [SeriesDownloadScope: Int]
+    /// A missing scope reads as `.empty`, for while the chapter list is loading.
+    var rows: [SeriesDownloadScope: SeriesDownloadAvailability]
     var download: (SeriesDownloadScope) -> Void
+    /// Adds a Download queue row. Off where that page does not list this source's downloads.
+    var showsQueue = true
 }
 
 /// What the ⋯ menu in the navigation bar offers. Items the source cannot do are left nil and hidden.
@@ -143,6 +146,10 @@ struct SeriesDetailView: View {
     @State private var editingCategories: SeriesCategoriesTarget?
     @State private var autoResumed = false
     @State private var confirmingRemoveDownloads = false
+    @State private var showingDownloads = false
+    @State private var showingQueue = false
+    /// Set by the panel's Download queue row; the queue is pushed once the panel has closed.
+    @State private var queueAfterPanel = false
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
 
@@ -221,6 +228,12 @@ struct SeriesDetailView: View {
             if let name = more.migrateName { MigrateTargetView(seriesName: name) }
         }
         .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
+        .navigationDestination(isPresented: $showingQueue) { DownloadsView() }
+        .onChange(of: showingDownloads) { _, open in
+            guard !open, queueAfterPanel else { return }
+            queueAfterPanel = false
+            showingQueue = true
+        }
         .task(id: autoResumeReady) { await resumeOnArrival() }
     }
 
@@ -325,18 +338,24 @@ struct SeriesDetailView: View {
             .accessibilityValue(control.linked ? "Linked" : "")
     }
 
+    /// A popover rather than a menu: a menu grows over the row and hides Continue and the other buttons, the popover hangs below it.
     private func downloadButton(_ control: SeriesDownloadControl) -> some View {
-        Menu {
-            ForEach(SeriesDownloadScope.allCases, id: \.self) { scope in
-                let count = control.counts[scope] ?? 0
-                Button(scope.title) { control.download(scope) }
-                    .disabled(count == 0)
-            }
-        } label: {
+        Button { showingDownloads = true } label: {
             SeriesIconTile(symbol: "arrow.down.to.line", tint: Theme.label)
         }
-        .menuStyle(.button)
         .accessibilityLabel("Download chapters")
+        .popover(isPresented: $showingDownloads) {
+            SeriesDownloadPanel(control: control) { scope in
+                showingDownloads = false
+                control.download(scope)
+            } close: {
+                showingDownloads = false
+            } openQueue: {
+                queueAfterPanel = true
+                showingDownloads = false
+            }
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     // MARK: Chapters
@@ -409,6 +428,118 @@ private struct SeriesIconTile: View {
             .frame(width: 50, height: 50)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+    }
+}
+
+/// What the Download button opens: Next chapter, Next 5, Next 10, All unread and All, then Download queue.
+/// Every row says what it would do: how many chapters it queues, or that they are already downloaded, queued or read.
+/// A row with nothing to queue keeps full-strength text, so it reads as done rather than blocked; tapping it just closes the panel.
+private struct SeriesDownloadPanel: View {
+    let control: SeriesDownloadControl
+    var choose: (SeriesDownloadScope) -> Void
+    var close: () -> Void
+    var openQueue: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 290
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(SeriesDownloadScope.allCases, id: \.self) { scope in
+                row(scope, control.rows[scope] ?? .empty)
+            }
+            if control.showsQueue {
+                Rectangle()
+                    .fill(Theme.separator)
+                    .frame(height: Theme.hairline)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 20)
+                Button(action: openQueue) {
+                    line {
+                        Text("Download queue").foregroundStyle(Theme.label)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        // An accessibility size would otherwise ask for a popover wider than the phone.
+        .frame(width: min(width, 340))
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ scope: SeriesDownloadScope, _ availability: SeriesDownloadAvailability) -> some View {
+        Button {
+            if availability.count > 0 { choose(scope) } else { close() }
+        } label: {
+            line {
+                Text(scope.title)
+                    .foregroundStyle(Self.applies(availability) ? Theme.label : Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                trailing(availability)
+            }
+        }
+        .accessibilityValue(Self.spoken(availability))
+        .accessibilityHint(availability.count > 0 ? "Adds them to the download queue" : "")
+    }
+
+    @ViewBuilder private func trailing(_ availability: SeriesDownloadAvailability) -> some View {
+        switch availability {
+        case .ready(let count):
+            Text("\(count)")
+                .monospacedDigit()
+                .foregroundStyle(Theme.secondary)
+                .accessibilityHidden(true)
+        case .downloaded:
+            status("Downloaded", symbol: "checkmark.circle.fill")
+        case .queued:
+            status("Queued", symbol: "arrow.down.circle.dotted")
+        case .allRead:
+            status("All read", symbol: nil)
+        case .empty:
+            EmptyView()
+        }
+    }
+
+    private func status(_ text: String, symbol: String?) -> some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol) }
+            Text(text)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.secondary)
+        .accessibilityHidden(true)
+    }
+
+    private func line<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 12, content: content)
+            .font(.body)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+    }
+
+    /// False once every chapter is read or before the list is in: there is no next chapter to talk about.
+    private static func applies(_ availability: SeriesDownloadAvailability) -> Bool {
+        switch availability {
+        case .ready, .downloaded, .queued: true
+        case .allRead, .empty: false
+        }
+    }
+
+    private static func spoken(_ availability: SeriesDownloadAvailability) -> String {
+        switch availability {
+        case .ready(let count): "\(count) \(count == 1 ? "chapter" : "chapters")"
+        case .downloaded: "Downloaded"
+        case .queued: "Queued"
+        case .allRead: "All read"
+        case .empty: "Loading"
+        }
     }
 }
 

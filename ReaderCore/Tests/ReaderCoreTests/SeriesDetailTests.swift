@@ -165,13 +165,98 @@ import Testing
             chapter("9", .unread),
             chapter("10", .unread),
         ]
-        #expect(SeriesDownloadPick.ids(.next, in: chapters) == ["3", "5", "6", "7", "8"])
+        #expect(SeriesDownloadPick.ids(.nextOne, in: chapters) == ["3"])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: chapters) == ["3", "5", "6", "7", "8"])
+        #expect(SeriesDownloadPick.ids(.nextTen, in: chapters) == ["3", "5", "6", "7", "8", "9", "10"])
         #expect(SeriesDownloadPick.ids(.unread, in: chapters) == ["3", "5", "6", "7", "8", "9", "10"])
         #expect(SeriesDownloadPick.ids(.all, in: chapters) == ["2", "3", "5", "6", "7", "8", "9", "10"])
-        #expect(SeriesDownloadPick.ids(.next, in: [chapter("1", .read), chapter("2", .read)]) == [])
-        #expect(SeriesDownloadPick.ids(.next, in: [chapter("1", .unread), chapter("2", .unread)]) == ["1", "2"])
-        #expect(SeriesDownloadScope.next.title == "Next 5")
-        #expect(SeriesDownloadScope.allCases.map(\.title) == ["Next 5", "Unread", "All"])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: [chapter("1", .read), chapter("2", .read)]) == [])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: [chapter("1", .unread), chapter("2", .unread)]) == ["1", "2"])
+        #expect(SeriesDownloadScope.allCases.map(\.title) == [
+            "Next chapter", "Next 5 chapters", "Next 10 chapters", "All unread chapters", "All chapters",
+        ])
+    }
+
+    /// Next skips chapters already on the device: with 1 to 3 downloaded, Next 5 is 4 to 8, not 1 to 5.
+    @Test func nextSkipsPastChaptersAlreadyDownloaded() {
+        func chapters(readThrough last: Int, downloaded: ClosedRange<Int>) -> [SeriesDownloadCandidate] {
+            (1...12).map { number in
+                SeriesDownloadCandidate(id: "\(number)", read: number <= last ? .read : .unread, downloaded: downloaded.contains(number))
+            }
+        }
+        let fresh = chapters(readThrough: 0, downloaded: 1...3)
+        #expect(SeriesDownloadPick.ids(.nextOne, in: fresh) == ["4"])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: fresh) == ["4", "5", "6", "7", "8"])
+        #expect(SeriesDownloadPick.ids(.nextTen, in: fresh) == ["4", "5", "6", "7", "8", "9", "10", "11", "12"])
+        let freshRows = SeriesDownloadPick.availability(in: fresh)
+        #expect(freshRows[.nextOne] == .ready(1))
+        #expect(freshRows[.nextFive] == .ready(5))
+        #expect(freshRows[.nextTen] == .ready(9))
+
+        // Reading position still counts: chapters 1 and 2 are read, so Next starts at 3 and reaches past 3 to 7.
+        let reading = chapters(readThrough: 2, downloaded: 3...7)
+        #expect(SeriesDownloadPick.ids(.nextOne, in: reading) == ["8"])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: reading) == ["8", "9", "10", "11", "12"])
+        let rows = SeriesDownloadPick.availability(in: reading)
+        #expect(rows[.nextOne] == .ready(1))
+        #expect(rows[.nextFive] == .ready(5))
+        #expect(rows[.nextTen] == .ready(5))
+        #expect(rows[.unread] == .ready(5))
+        #expect(rows[.all] == .ready(7))
+    }
+
+    /// The case from the screenshot: the last chapter is in progress and on the device, older ones are not.
+    @Test func rowsSayDownloadedInsteadOfGoingBlank() {
+        let chapters = [
+            SeriesDownloadCandidate(id: "221", read: .read, status: .notDownloaded),
+            SeriesDownloadCandidate(id: "222", read: .read, status: .downloaded),
+            SeriesDownloadCandidate(id: "223", read: .inProgress, status: .downloaded),
+        ]
+        let rows = SeriesDownloadPick.availability(in: chapters)
+        #expect(rows[.nextOne] == .downloaded)
+        #expect(rows[.nextFive] == .downloaded)
+        #expect(rows[.unread] == .downloaded)
+        #expect(rows[.all] == .ready(1))
+        #expect(SeriesDownloadPick.ids(.nextFive, in: chapters) == [])
+    }
+
+    @Test func rowsTellQueuedFromDownloadedAndAllRead() {
+        let queued = [
+            SeriesDownloadCandidate(id: "1", read: .read, status: .downloaded),
+            SeriesDownloadCandidate(id: "2", read: .unread, status: .downloaded),
+            SeriesDownloadCandidate(id: "3", read: .unread, status: .inProgress),
+        ]
+        let rows = SeriesDownloadPick.availability(in: queued)
+        #expect(rows[.nextOne] == .queued, "nothing left to add, and chapter 3 is still coming")
+        #expect(rows[.nextFive] == .queued)
+        #expect(rows[.unread] == .queued)
+        #expect(rows[.all] == .queued)
+
+        let finished = [
+            SeriesDownloadCandidate(id: "1", read: .read, status: .notDownloaded),
+            SeriesDownloadCandidate(id: "2", read: .read, status: .downloaded),
+        ]
+        let done = SeriesDownloadPick.availability(in: finished)
+        #expect(done[.nextOne] == .allRead)
+        #expect(done[.unread] == .allRead)
+        #expect(done[.all] == .ready(1))
+
+        #expect(SeriesDownloadPick.availability(in: [])[.nextFive] == .empty)
+        #expect(SeriesDownloadAvailability.ready(3).count == 3)
+        #expect(SeriesDownloadAvailability.downloaded.count == 0)
+    }
+
+    @Test func tallyMatchesPickCounts() {
+        let reads: [SeriesReadState] = [.read, .read, .inProgress, .unread, .unread, .unread, .unread, .unread, .unread]
+        let statuses: [ChapterDownloadStatus] = [.notDownloaded, .downloaded, .notDownloaded, .inProgress, .notDownloaded,
+                                                 .downloaded, .notDownloaded, .notDownloaded, .notDownloaded]
+        let chapters = zip(reads, statuses).enumerated().map { index, pair in
+            SeriesDownloadCandidate(id: "\(index)", read: pair.0, status: pair.1)
+        }
+        let rows = SeriesDownloadPick.availability(in: chapters)
+        for scope in SeriesDownloadScope.allCases {
+            #expect(rows[scope]?.count == SeriesDownloadPick.ids(scope, in: chapters).count, "\(scope)")
+        }
     }
 
     @Test func markPreviousSkipsChaptersAlreadyRead() {

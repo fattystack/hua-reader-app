@@ -480,7 +480,7 @@ struct NovelPluginNovelView: View {
             tracking: nil,
             // While the list loads the button stays, with nothing to pick, so the row does not jump when it arrives.
             download: chapters.isEmpty
-                ? (failure == nil ? SeriesDownloadControl(counts: [:]) { _ in } : nil)
+                ? (failure == nil ? SeriesDownloadControl(rows: [:], download: { _ in }, showsQueue: false) : nil)
                 : downloadControl(current: current, key: key),
             more: SeriesMoreMenu(
                 openInWebView: { Task { if let url = await NovelPluginRuntime.shared.webURL(route.pluginID, path: route.novel.path, isNovel: true) { openURL(url) } } },
@@ -585,24 +585,21 @@ struct NovelPluginNovelView: View {
         }
     }
 
-    /// Next 5, Unread and All, in reading order. Read means before the chapter Continue opens.
-    /// Only the counts are worked out on a redraw, in one pass; the chapters themselves are picked when a scope is chosen.
+    /// Next 1, 5 and 10, All unread and All, in reading order. Read means before the chapter Continue opens.
+    /// Only the rows are worked out on a redraw, in one pass; the chapters themselves are picked when a scope is chosen.
+    /// No Download queue row: that page lists comic downloads, not these.
     private func downloadControl(current: Int?, key: String) -> SeriesDownloadControl {
         let start = current ?? 0
-        var all = 0
-        var unread = 0
-        var next = 0
-        for (index, chapter) in chapters.enumerated()
-        where downloads.status(novelKey: key, chapterPath: chapter.path) == .notDownloaded {
-            all += 1
-            if index >= start {
-                unread += 1
-                if next < SeriesDownloadScope.nextCount { next += 1 }
-            }
+        var tally = SeriesDownloadTally()
+        for (index, chapter) in chapters.enumerated() {
+            // The chapter in progress is not read, so it counts as unread like the ones after it.
+            tally.add(
+                read: state(index, current: current),
+                status: downloads.status(novelKey: key, chapterPath: chapter.path),
+                ahead: index >= start
+            )
         }
-        // The chapter in progress is not read, so it counts as unread like the ones after it.
-        let counts: [SeriesDownloadScope: Int] = [.next: next, .unread: unread, .all: all]
-        return SeriesDownloadControl(counts: counts) { scope in
+        return SeriesDownloadControl(rows: tally.rows, download: { scope in
             let candidates = chapters.enumerated().map { index, chapter in
                 SeriesDownloadCandidate(
                     id: chapter.path, read: state(index, current: current),
@@ -611,7 +608,7 @@ struct NovelPluginNovelView: View {
             }
             let ids = Set(SeriesDownloadPick.ids(scope, in: candidates))
             download(chapters.filter { ids.contains($0.path) }, key: key)
-        }
+        }, showsQueue: false)
     }
 
     /// Removing goes through `SeriesLibraryControl.remove` and never reaches here.
