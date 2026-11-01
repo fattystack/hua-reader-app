@@ -78,7 +78,7 @@ struct SeriesConfirmation {
     var action: () -> Void
 }
 
-struct SeriesShareControl {
+struct SeriesShareControl: Equatable {
     var title: String
     var url: URL?
 }
@@ -145,7 +145,7 @@ struct SeriesDetailView: View {
     @State private var showingAbout = false
     @State private var editingCategories: SeriesCategoriesTarget?
     @State private var autoResumed = false
-    @State private var confirmingRemoveDownloads = false
+    @State private var moreActions = SeriesMoreActions()
     @State private var showingDownloads = false
     @State private var showingQueue = false
     /// Set by the panel's Download queue row; the queue is pushed once the panel has closed.
@@ -217,7 +217,10 @@ struct SeriesDetailView: View {
         .contentMargins(.bottom, 24, for: .scrollContent)
         .toolbar {
             if !more.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) { moreMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    SeriesMoreButton(menu: more, actions: moreActions, migrating: $migrating, editingCategories: $editingCategories)
+                        .equatable()
+                }
             }
         }
         .sheet(isPresented: $showingSortFilter) {
@@ -384,35 +387,98 @@ struct SeriesDetailView: View {
         .padding(.top, Theme.sectionGap)
         .padding(.bottom, 6)
     }
+}
 
-    // MARK: More
+// MARK: More
 
-    private var moreMenu: some View {
-        Menu {
-            if let share = more.share {
+/// What the ⋯ menu shows, without its actions.
+private struct SeriesMoreItems: Equatable {
+    struct Prompt: Equatable {
+        var title: String
+        var message: String
+        var button: String
+    }
+
+    var share: SeriesShareControl?
+    var openInWebView: Bool
+    var migrate: Bool
+    var categories: Bool
+    var removeDownloads: Prompt?
+
+    init(_ menu: SeriesMoreMenu) {
+        share = menu.share
+        openInWebView = menu.openInWebView != nil
+        migrate = menu.migrateName != nil
+        categories = menu.categories != nil
+        removeDownloads = menu.removeDownloads.map { Prompt(title: $0.title, message: $0.message, button: $0.button) }
+    }
+}
+
+/// The page's newest ⋯ menu. A reference, so the button runs the current actions without being redrawn for them.
+@MainActor
+private final class SeriesMoreActions {
+    var menu = SeriesMoreMenu()
+}
+
+/// The ⋯ button in the navigation bar. A menu that is open there closes as soon as its toolbar item is redrawn, and the
+/// series page redraws for its own reasons while the menu is up: the chapter list arriving, a save, each page a download
+/// fetches. So the button redraws only when what the menu shows changes, and reads its actions from `actions` when one is picked.
+private struct SeriesMoreButton: View, Equatable {
+    private let items: SeriesMoreItems
+    private let actions: SeriesMoreActions
+    @Binding private var migrating: Bool
+    @Binding private var editingCategories: SeriesCategoriesTarget?
+    @State private var confirmingRemoveDownloads = false
+
+    init(menu: SeriesMoreMenu, actions: SeriesMoreActions, migrating: Binding<Bool>, editingCategories: Binding<SeriesCategoriesTarget?>) {
+        items = SeriesMoreItems(menu)
+        // Every page redraw builds this value, so the newest actions land here even when the button itself is not redrawn.
+        actions.menu = menu
+        self.actions = actions
+        _migrating = migrating
+        _editingCategories = editingCategories
+    }
+
+    nonisolated static func == (lhs: SeriesMoreButton, rhs: SeriesMoreButton) -> Bool {
+        lhs.items == rhs.items && lhs.actions === rhs.actions
+    }
+
+    var body: some View {
+        let menu = Menu {
+            if let share = items.share {
                 if let url = share.url {
                     ShareLink(item: url, subject: Text(share.title)) { Label("Share", systemImage: "square.and.arrow.up") }
                 } else {
                     ShareLink(item: share.title) { Label("Share", systemImage: "square.and.arrow.up") }
                 }
             }
-            if let openInWebView = more.openInWebView {
-                Button("Open in browser", systemImage: "globe", action: openInWebView)
+            if items.openInWebView {
+                Button("Open in browser", systemImage: "globe") { actions.menu.openInWebView?() }
             }
-            if more.migrateName != nil {
+            if items.migrate {
                 Button("Migrate", systemImage: "arrow.triangle.swap") { migrating = true }
             }
-            if let categories = more.categories {
-                Button("Edit categories", systemImage: "folder") { editingCategories = categories }
+            if items.categories {
+                Button("Edit categories", systemImage: "folder") { editingCategories = actions.menu.categories }
             }
-            if more.removeDownloads != nil {
+            if items.removeDownloads != nil {
                 Button("Remove downloads", systemImage: "trash", role: .destructive) { confirmingRemoveDownloads = true }
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("More")
-        .seriesConfirmation(more.removeDownloads, isPresented: $confirmingRemoveDownloads)
+        // The prompt hangs off the button only when the menu offers Remove downloads; otherwise nothing else is attached to it.
+        if let prompt = items.removeDownloads {
+            menu.seriesConfirmation(
+                SeriesConfirmation(title: prompt.title, message: prompt.message, button: prompt.button) {
+                    actions.menu.removeDownloads?.action()
+                },
+                isPresented: $confirmingRemoveDownloads
+            )
+        } else {
+            menu
+        }
     }
 }
 
