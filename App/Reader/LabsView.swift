@@ -11,7 +11,7 @@ struct LabsView: View {
                 Toggle("Light novels", isOn: $novels)
                     .accessibilityIdentifier("labs-novels")
             } footer: {
-                Text("Import EPUB files from Files, iCloud Drive, Komga and Kavita, and read them in a text reader with themes, fonts and sizes. Adds a Manga / Novels filter to the Library. Extensions can also add novel source lists in the LNReader plugin format.")
+                Text("Import EPUB files from Files, iCloud Drive, Komga and Kavita, and read them in a text reader with themes, fonts and sizes. Splits the Library into Manga and Novels, with a switch at the top. Extensions can also add novel source lists in the LNReader plugin format.")
             }
             Section {
                 Text("Labs features are early. They may change, and progress recorded in them may not carry over.")

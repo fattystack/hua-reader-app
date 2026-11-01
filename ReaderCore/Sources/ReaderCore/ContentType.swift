@@ -1,13 +1,13 @@
 import Foundation
 
-/// What a library item holds: manga (pages of images) or a novel (chapters of text). Both sit in one library.
+/// What a library item holds: manga (pages of images) or a novel (chapters of text). The Library shows one side at a time.
 public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
     case manga
     case novel
 
     public var id: String { rawValue }
 
-    /// Filter chip wording.
+    /// The Library switch's wording.
     public var label: String {
         switch self {
         case .manga: "Manga"
@@ -26,7 +26,7 @@ public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
 
 /// Experimental features, each behind a switch under More > Labs. Off by default, so a build ships with them hidden.
 public enum Labs {
-    /// EPUB novels: import, the text reader, and the Manga/Novels library filter.
+    /// EPUB novels: import, the text reader, and the Library's Manga / Novels switch.
     public static let novelsKey = "labs.novels"
 
     public static func novelsEnabled(_ defaults: UserDefaults = .standard) -> Bool {
