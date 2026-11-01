@@ -18,10 +18,10 @@ final class BrowseCatalogTests: XCTestCase {
         ]
 
         let sections = BrowseCatalog.sections(entries, matching: "")
-        XCTAssertEqual(sections.map(\.title), ["Pinned", "All sources"])
+        XCTAssertEqual(sections.map(\.title), ["Pinned", "Manga sources"])
         XCTAssertEqual(sections.map(\.group), [.pinned, .all])
         XCTAssertEqual(ids(sections, "Pinned"), ["paper", "k-home"])
-        XCTAssertEqual(ids(sections, "All sources"), ["local", "catalog", "lantern", "k-other", "shelf"])
+        XCTAssertEqual(ids(sections, "Manga sources"), ["local", "catalog", "lantern", "k-other", "shelf"])
         XCTAssertEqual(sections.flatMap(\.entries).map(\.id).count, entries.count)
     }
 
@@ -36,8 +36,8 @@ final class BrowseCatalogTests: XCTestCase {
             entry("ka", "Shelf", .kavita),
         ]
         let sections = BrowseCatalog.sections(entries, matching: " ")
-        XCTAssertEqual(sections.map(\.title), ["All sources"])
-        XCTAssertEqual(ids(sections, "All sources"), ["local", "k1", "o2", "o", "e2", "ka", "k2"])
+        XCTAssertEqual(sections.map(\.title), ["Manga sources"])
+        XCTAssertEqual(ids(sections, "Manga sources"), ["local", "k1", "o2", "o", "e2", "ka", "k2"])
     }
 
     func testNoPinnedSectionWithoutPins() {
@@ -61,13 +61,13 @@ final class BrowseCatalogTests: XCTestCase {
 
         XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "komga"), "Pinned"), ["home"])
         XCTAssertEqual(BrowseCatalog.sections(entries, matching: "Komga").map(\.title), ["Pinned"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "kavita"), "All sources"), ["shelf"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "opds"), "All sources"), ["catalog"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "external"), "All sources"), ["lantern"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "local"), "All sources"), ["local"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "device"), "All sources"), ["local"])
-        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "english"), "All sources"), ["lantern"])
-        XCTAssertEqual(BrowseCatalog.sections(entries, matching: "shelf").map(\.title), ["All sources"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "kavita"), "Manga sources"), ["shelf"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "opds"), "Manga sources"), ["catalog"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "external"), "Manga sources"), ["lantern"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "local"), "Manga sources"), ["local"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "device"), "Manga sources"), ["local"])
+        XCTAssertEqual(ids(BrowseCatalog.sections(entries, matching: "english"), "Manga sources"), ["lantern"])
+        XCTAssertEqual(BrowseCatalog.sections(entries, matching: "shelf").map(\.title), ["Manga sources"])
         XCTAssertTrue(BrowseCatalog.sections(entries, matching: "nothing like it").isEmpty)
     }
 

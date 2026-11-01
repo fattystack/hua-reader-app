@@ -12,7 +12,7 @@ final class BrowseSearchTests: ReaderUITestCase {
     func testSearchAllSourcesGroupsResultsByServer() {
         launchFixtures()
         snap("50-browse-sources")
-        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["extensions-row"].exists)
         XCTAssertTrue(app.buttons["Fixture Komga, komga.test"].exists)
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].exists)
@@ -67,7 +67,7 @@ final class BrowseSearchTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 5))
         app.buttons["Pin"].tap()
         XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["All sources"].exists)
+        XCTAssertTrue(app.staticTexts["Manga sources"].exists)
         XCTAssertLessThan(komga.frame.minY, files.frame.minY)
 
         komga.press(forDuration: 1.2)
@@ -92,7 +92,7 @@ final class BrowseSearchTests: ReaderUITestCase {
         let confirm = app.sheets.firstMatch.buttons["Delete server"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
         XCTAssertFalse(komga.waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].exists)
     }

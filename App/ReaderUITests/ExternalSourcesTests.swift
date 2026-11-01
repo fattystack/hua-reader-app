@@ -110,7 +110,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
         tab("Browse").tap()
-        XCTAssertTrue(app.staticTexts["All sources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snap("97-external-browse")
