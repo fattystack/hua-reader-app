@@ -476,7 +476,9 @@ private struct NovelChaptersSheet: View {
                     }
                     .id(item.index)
                     .accessibilityAddTraits(item.index == current ? .isSelected : [])
+                    .listRowBackground(Theme.groupedRow)
                 }
+                .themedList()
                 .onAppear { proxy.scrollTo(current, anchor: .center) }
             }
             .searchable(text: $query, prompt: "Search chapters")

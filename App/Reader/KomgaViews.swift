@@ -95,7 +95,9 @@ struct KomgaLibrariesView: View {
             NavigationLink(value: KomgaSeriesRoute(server: server, library: library)) {
                 Label(library.name, systemImage: "books.vertical")
             }
+            .listRowBackground(Theme.groupedRow)
         }
+        .themedList()
         .overlay {
             if !loaded {
                 ProgressView()
@@ -132,7 +134,7 @@ private struct KomgaList<Item: Codable & Hashable & Identifiable & Sendable, Row
     @State private var errorMessage: String?
 
     var body: some View {
-        List {
+        ThemedList {
             ForEach(items) { row($0) }
             if !last && !items.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).onAppear { Task { await fetch(from: pages, count: 1) } }

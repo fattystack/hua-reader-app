@@ -312,7 +312,7 @@ struct LibraryOptionsSheet: View {
     }
 
     /// White (dark gray in dark mode) cards on the grouped sheet background.
-    private var groupFill: Color { Color(.secondarySystemGroupedBackground) }
+    private var groupFill: Color { Theme.groupedRow }
 
     private func binding<T>(_ keyPath: WritableKeyPath<LibraryScreenState, T>) -> Binding<T> {
         Binding(
@@ -449,7 +449,7 @@ private struct ChipWrap: Layout {
 struct LibrarySheetChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .presentationBackground(Color(.systemGroupedBackground))
+            .presentationBackground(Theme.groupedBackground)
             .presentationCornerRadius(Theme.usesGlass ? 38 : 12)
     }
 }

@@ -28,6 +28,7 @@ struct FileImage: View {
                     .fill(Color.secondary.opacity(0.15))
             }
         }
+        .publishesCover(shown)
         .task(id: "\(url?.path ?? "")|\(decodeBox.key)") {
             guard let url else {
                 image = nil

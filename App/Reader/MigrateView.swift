@@ -40,8 +40,10 @@ struct MigrateView: View {
                 } footer: {
                     Text("Pick a series to move it to another source. Your reading progress is kept.")
                 }
+                .listRowBackground(Theme.groupedRow)
             }
         }
+        .themedList()
         .navigationTitle("Migrate")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: MigrateSeries.self) { MigrateTargetView(seriesName: $0.name) }
@@ -61,7 +63,7 @@ struct MigrateTargetView: View {
     @State private var succeeded = false
 
     var body: some View {
-        List {
+        ThemedList {
             ForEach(groups ?? [], id: \.id) { group in
                 Section(group.name) {
                     if let error = group.error {

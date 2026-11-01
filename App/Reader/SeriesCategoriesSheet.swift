@@ -31,7 +31,7 @@ struct SeriesCategoriesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 Section {
                     row("None", selected: currentID == nil) { assign(nil) }
                     ForEach(categories) { category in

@@ -48,6 +48,7 @@ struct BrowseView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+            .themedPage()
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {

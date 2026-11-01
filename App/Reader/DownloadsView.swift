@@ -15,7 +15,7 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        List {
+        ThemedList {
             if !queue.state.items.isEmpty {
                 Section("Queue") {
                     ForEach(queue.state.items) { item in

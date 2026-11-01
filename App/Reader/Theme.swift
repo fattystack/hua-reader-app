@@ -1,39 +1,50 @@
 import SwiftUI
 
-/// v4 tokens. The dark values are the design's; each maps to a semantic color so light mode follows.
+/// v4 tokens. Light mode follows iOS's own colours. Dark mode is a charcoal ramp on #222831 instead of iOS's pure black:
+/// every step shares the page's hue, and each text colour reads at 4.5:1 or better on the page and on cards.
 enum Theme {
-    static let background = Color(.systemBackground)
+    /// The charcoal page in Dark. Cover accents are measured against it.
+    static let darkPageHex: UInt32 = 0x222831
+    /// The page behind every screen. iOS draws pure black behind lists and pages in Dark, so each page sets this itself
+    /// (`themedPage()`, `themedList()`).
+    static let background = charcoal(darkPageHex, light: .background)
     /// Inset grouped cards, search field, segmented track.
-    static let surface = Color(.secondarySystemBackground)
+    static let surface = charcoal(0x2E343D, light: .secondaryBackground)
     /// Icon tiles, selected pills, sheet cards.
-    static let raised = Color(.systemGray5)
-    static let separator = Color(.opaqueSeparator)
+    static let raised = charcoal(0x3B4149, light: .gray5)
+    static let separator = charcoal(0x454A51, light: .opaqueSeparator)
+    /// The page behind a grouped list or form. Light keeps iOS's grey page under white rows; Dark is the charcoal page.
+    static let groupedBackground = charcoal(darkPageHex, light: .groupedBackground)
+    /// A row in a grouped list or form: white in Light, the card colour in Dark.
+    static let groupedRow = charcoal(0x2E343D, light: .secondaryGroupedBackground)
     static let label = Color(.label)
-    /// Captions, read items, unselected pills.
-    static let secondary = Color(.systemGray)
+    /// Captions, read items, unselected pills. iOS's grey reads below 4.5:1 on a charcoal card, so Dark uses a lighter one.
+    static let secondary = charcoal(0x999DA3, light: .gray)
     /// Authors and sub-titles in bars.
-    static let tertiary = adaptive(dark: 0xAEAEB2, light: 0x636366)
+    static let tertiary = adaptive(dark: 0xB6B9BE, light: 0x636366)
     /// Long body copy such as a synopsis: lighter than a label, brighter than a caption.
-    static let bodyText = adaptive(dark: 0xC7C7CC, light: 0x3A3A3C)
-    static let chevron = adaptive(dark: 0x636366, light: 0xC7C7CC)
+    static let bodyText = adaptive(dark: 0xD1D3D7, light: 0x3A3A3C)
+    static let chevron = adaptive(dark: 0x666A70, light: 0xC7C7CC)
     /// One primary action per screen, progress, unread dots. Keep it in step with the AccentColor asset.
-    /// The light value keeps 4.5:1 against a white page and against `onAccent` text.
-    static let accent = adaptive(dark: 0xFF7A45, light: 0xCC4A0C)
-    static let onAccent = Color.black
+    /// Amber; the light value keeps 4.5:1 against a white page and against black `onAccent` text.
+    /// A series page swaps in its cover's colour through `seriesAccent`.
+    static let accent = adaptive(dark: 0xFFB547, light: 0xA86500)
+    /// Text and glyphs on the accent: the page colour in Dark, black in Light.
+    static let onAccent = adaptive(dark: darkPageHex, light: 0x000000)
     /// The dark-appearance accent as a fixed colour, for chrome that always sits on black: the chapter-end ring and the tap-zone hint.
-    static let accentFixed = fixed(0xFF7A45)
+    static let accentFixed = fixed(0xFFB547)
 
-    static let tabBarFill = adaptive(dark: 0x242426, light: 0xFFFFFF, alpha: 0.82)
-    /// The Library header's glass pill: rgba(44,44,46,0.88) over a blur (UX 16).
-    static let headerMenuFill = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF, alpha: 0.88)
+    static let tabBarFill = adaptive(dark: 0x353A43, light: 0xFFFFFF, alpha: 0.82)
+    /// The Library header's glass pill: the raised charcoal at 88% over a blur (UX 16).
+    static let headerMenuFill = adaptive(dark: 0x3B4149, light: 0xFFFFFF, alpha: 0.88)
     /// The ring that lifts the badge dot off the header pill.
-    static let headerBadgeRing = adaptive(dark: 0x2C2C2E, light: 0xFFFFFF)
-    /// The chosen segment of an in-content segmented control (Updates): #3A3A3C on dark, white on light.
-    static let segmentSelected = adaptive(dark: 0x3A3A3C, light: 0xFFFFFF)
+    static let headerBadgeRing = adaptive(dark: 0x3B4149, light: 0xFFFFFF)
+    /// The chosen segment of an in-content segmented control (Updates): one step above raised on dark, white on light.
+    static let segmentSelected = adaptive(dark: 0x484E56, light: 0xFFFFFF)
     /// The unread pill on a Library cover: rgba(0,0,0,0.72), always over artwork.
     static let coverBadgeFill = Color.black.opacity(0.72)
     static let tabBarBorder = label.opacity(0.08)
-    static let tabBarItem = adaptive(dark: 0xE5E5EA, light: 0x2C2C2E)
+    static let tabBarItem = adaptive(dark: 0xE4E5E7, light: 0x2C2C2E)
     static let tabBarPill = label.opacity(0.10)
     /// The fill is translucent, so the design's 50% would show through it on a light page.
     static let tabBarShadow = Color(UIColor { .black.withAlphaComponent($0.userInterfaceStyle == .dark ? 0.5 : 0.14) })
@@ -104,11 +115,36 @@ enum Theme {
 
     private static func adaptive(dark: UInt32, light: UInt32, alpha: CGFloat = 1) -> Color {
         Color(UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha
-            )
+            rgb(traits.userInterfaceStyle == .dark ? dark : light, alpha: alpha)
         })
+    }
+
+    /// iOS colours that Light keeps, so Light looks as it did before the charcoal ramp.
+    enum SystemColor: Sendable {
+        case background, secondaryBackground, groupedBackground, secondaryGroupedBackground, gray5, opaqueSeparator, gray
+
+        var color: UIColor {
+            switch self {
+            case .background: .systemBackground
+            case .secondaryBackground: .secondarySystemBackground
+            case .groupedBackground: .systemGroupedBackground
+            case .secondaryGroupedBackground: .secondarySystemGroupedBackground
+            case .gray5: .systemGray5
+            case .opaqueSeparator: .opaqueSeparator
+            case .gray: .systemGray
+            }
+        }
+    }
+
+    /// A charcoal value in Dark and iOS's own colour in Light.
+    private static func charcoal(_ dark: UInt32, light: SystemColor) -> Color {
+        Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark ? rgb(dark) : light.color.resolvedColor(with: traits)
+        })
+    }
+
+    static func rgb(_ hex: UInt32, alpha: CGFloat = 1) -> UIColor {
+        UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 
     /// Liquid Glass is on from iOS 26 unless the app opts out with `UIDesignRequiresCompatibility`.
@@ -120,11 +156,44 @@ enum Theme {
 }
 
 extension View {
+    /// A page on the theme's background. iOS puts pure black behind a page in Dark unless the page draws its own.
+    func themedPage() -> some View {
+        background(Theme.background)
+    }
+
+    /// A grouped List or Form on the theme's page. Its rows take their colour from `.listRowBackground`:
+    /// `Theme.groupedRow`, or clear where a row draws itself.
+    func themedList() -> some View {
+        scrollContentBackground(.hidden).background(Theme.groupedBackground)
+    }
+
     /// The one accent-filled control a screen may have.
     func accentButton() -> some View {
         buttonStyle(.borderedProminent)
             .foregroundStyle(Theme.onAccent)
             .buttonBorderShape(.roundedRectangle(radius: Theme.buttonRadius))
+    }
+}
+
+/// A List on the theme: the grouped page behind it and every row on `Theme.groupedRow`, where iOS would draw black and
+/// grey in Dark. For lists whose rows all sit on cards. A list that clears some of its rows uses `themedList()` and sets
+/// `.listRowBackground(Theme.groupedRow)` on the sections that keep cards.
+struct ThemedList<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        List { content.listRowBackground(Theme.groupedRow) }
+            .themedList()
+    }
+}
+
+/// `ThemedList` for forms.
+struct ThemedForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { content.listRowBackground(Theme.groupedRow) }
+            .themedList()
     }
 }
 

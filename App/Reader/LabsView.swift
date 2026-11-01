@@ -6,7 +6,7 @@ struct LabsView: View {
     @AppStorage(Labs.novelsKey) private var novels = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Toggle("Light novels", isOn: $novels)
                     .accessibilityIdentifier("labs-novels")

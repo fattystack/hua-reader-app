@@ -98,6 +98,7 @@ struct SeriesAboutSection: View {
     let openAbout: () -> Void
     @AppStorage(TitleLanguages.languagesKey) private var languages = ""
     @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+    @Environment(\.seriesAccent) private var accent
 
     var body: some View {
         let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
@@ -159,7 +160,7 @@ struct SeriesAboutSection: View {
                     Text("Also known as").font(.caption).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         Text(first.joined(separator: " · ")).lineLimit(1)
-                        if more > 0 { Text("+\(more)").foregroundStyle(Theme.accent).layoutPriority(1) }
+                        if more > 0 { Text("+\(more)").foregroundStyle(accent).layoutPriority(1) }
                     }
                     .font(.subheadline)
                 }
@@ -194,6 +195,7 @@ private struct SummaryText: View {
     @State private var expanded = false
     @State private var heights = Heights()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.seriesAccent) private var accent
 
     private var canToggle: Bool { expanded || heights.full > heights.clamped + 1 }
 
@@ -220,7 +222,7 @@ private struct SummaryText: View {
             if canToggle {
                 Button(expanded ? "Less" : "More", action: toggle)
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(accent)
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
@@ -266,6 +268,7 @@ struct SeriesAboutView: View {
                         LabeledContent(detail.0, value: detail.1)
                     }
                 }
+                .listRowBackground(Theme.groupedRow)
             }
             if !info.genres.isEmpty {
                 Section("Genres") {
@@ -273,14 +276,17 @@ struct SeriesAboutView: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Genres: " + info.genres.joined(separator: ", "))
                 }
+                .listRowBackground(Theme.groupedRow)
             }
             if !info.alternativeTitles.isEmpty {
                 Section("Also known as") {
                     ForEach(shown, id: \.self) { TitleRow(title: $0, showLanguage: true) }
                     NavigationLink("Show all \(info.alternativeTitles.count) titles") { AllTitlesView(info: info) }
                 }
+                .listRowBackground(Theme.groupedRow)
             }
         }
+        .themedList()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -335,8 +341,10 @@ struct AllTitlesView: View {
                 Section(TitleLanguages.name(tag)) {
                     ForEach(groups[tag] ?? [], id: \.self) { TitleRow(title: $0, showLanguage: false) }
                 }
+                .listRowBackground(Theme.groupedRow)
             }
         }
+        .themedList()
         .navigationTitle("All titles")
         .navigationBarTitleDisplayMode(.inline)
     }
