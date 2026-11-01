@@ -34,7 +34,11 @@ enum ExternalChapterDownload {
     /// Writes every page as p0001.jpg, p0002.png… into a folder named `title` (what the importer calls the comic) and returns it.
     /// `title` must be a safe path component (`DownloadItem.stem(of:)`), and is checked again here.
     // shortcut: the temp folder is left for the system to purge, like the queue's server downloads.
-    static func fetch(pkg: String, source: Int, chapter: ExternalChapter, title: String) async throws -> URL {
+    /// `progress` hears (pages saved, page count) once the page list is in and after every page.
+    static func fetch(
+        pkg: String, source: Int, chapter: ExternalChapter, title: String,
+        progress: @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in }
+    ) async throws -> URL {
         guard DownloadItem.stem(of: title) == title else { throw ExternalSourceError(message: "This chapter has an unusable name.") }
         let pages = try await pages(pkg: pkg, source: source, chapter: chapter)
         let adapter = await ExternalSources.adapter(pkg)
@@ -42,6 +46,7 @@ enum ExternalChapterDownload {
             .appendingPathComponent("external-\(UUID().uuidString)", isDirectory: true)
             .appendingPathComponent(title, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        progress(0, pages.count)
         for (number, page) in pages.enumerated() {
             try Task.checkCancellation()
             let data = try await adapter.image(source: source, page: page)
@@ -49,6 +54,7 @@ enum ExternalChapterDownload {
                 throw ExternalSourceError(message: "Page \(number + 1) isn't an image.", detail: "The source answered with something else, such as a bot check page.")
             }
             try data.write(to: folder.appendingPathComponent(String(format: "p%04d.", number + 1) + ext), options: .atomic)
+            progress(number + 1, pages.count)
         }
         return folder
     }

@@ -41,6 +41,25 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(queue.items[1].state, .waiting)
     }
 
+    func testProgressOnlyForRunningItem() {
+        var queue = DownloadQueueState()
+        queue.add([item("a"), item("b")])
+        queue.progress("a", done: 1, total: 4)
+        XCTAssertNil(queue.items[0].progress)
+        _ = queue.startNext()
+        queue.progress("a", done: 3, total: 4)
+        XCTAssertEqual(queue.items[0].progress, .init(done: 3, total: 4))
+        XCTAssertEqual(queue.items[0].progress?.fraction, 0.75)
+        queue.progress("a", done: 9, total: 4)
+        XCTAssertEqual(queue.items[0].progress?.done, 4)
+        queue.progress("b", done: 1, total: 2)
+        XCTAssertNil(queue.items[1].progress)
+        queue.pause()
+        XCTAssertNil(queue.items[0].progress)
+        queue.progress("a", done: 2, total: 4)
+        XCTAssertNil(queue.items[0].progress)
+    }
+
     func testPauseReturnsRunningItemAndResumeContinues() {
         var queue = DownloadQueueState()
         queue.add([item("a")])

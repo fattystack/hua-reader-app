@@ -68,11 +68,26 @@ struct DownloadsView: View {
                 if case .failed(let message) = item.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }
+                if item.state == .downloading, let progress = item.progress {
+                    ProgressView(value: progress.fraction)
+                        .tint(.accentColor)
+                        .padding(.top, 4)
+                        .accessibilityLabel("Pages downloaded")
+                        .accessibilityValue("\(progress.done) of \(progress.total)")
+                }
             }
             Spacer()
             switch item.state {
             case .waiting: Text(queue.state.isPaused ? "Paused" : "Waiting").foregroundStyle(.secondary)
-            case .downloading: ProgressView()
+            case .downloading:
+                if let progress = item.progress {
+                    Text("\(progress.done) / \(progress.total)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView()
+                }
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityLabel("Done")
             case .failed: Button("Try again") { queue.retry(item.id) }.buttonStyle(.borderless)
             }

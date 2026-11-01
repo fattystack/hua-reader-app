@@ -15,8 +15,10 @@ extension OPDSEntry {
 @MainActor
 @Observable
 final class DownloadQueue {
-    /// Produces the file or folder the importer gets for one item.
-    typealias Fetch = @Sendable () async throws -> URL
+    /// Tells the queue how many pages of the running item are saved, out of how many.
+    typealias Report = @Sendable (_ done: Int, _ total: Int) -> Void
+    /// Produces the file or folder the importer gets for one item, reporting page progress where it can.
+    typealias Fetch = @Sendable (_ report: @escaping Report) async throws -> URL
 
     private(set) var state = DownloadQueueState()
     private var fetchers: [String: Fetch] = [:]
@@ -55,13 +57,16 @@ final class DownloadQueue {
         let items = chapters.map { chapter -> (DownloadItem, Fetch) in
             let item = DownloadItem(id: ExternalChapterDownload.id(pkg: pkg, source: source, chapter: chapter),
                                     title: chapter.name, series: series, fileExtension: "")
-            return (item, { try await ExternalChapterDownload.fetch(pkg: pkg, source: source, chapter: chapter, title: item.fileStem) })
+            return (item, { report in
+                try await ExternalChapterDownload.fetch(pkg: pkg, source: source, chapter: chapter, title: item.fileStem, progress: report)
+            })
         }
         enqueue(items, importer: importer, context: context)
     }
 
     private static func serverFetch(_ url: URL, source: ServerSource, item: DownloadItem) -> Fetch {
-        { try await ServerClient.download(url, source: source, name: item.fileStem + "." + item.fileExtension) }
+        // shortcut: a single file has no pages to count, so its row keeps the spinner.
+        { _ in try await ServerClient.download(url, source: source, name: item.fileStem + "." + item.fileExtension) }
     }
 
     private func enqueue(_ items: [(DownloadItem, Fetch)], importer: ImportController, context: ModelContext) {
@@ -123,8 +128,13 @@ final class DownloadQueue {
                     state.fail(item.id, "Missing download address.")
                     continue
                 }
+                let id = item.id
+                // The queue lives as long as the app, so holding it here is fine.
+                let report: Report = { done, total in
+                    Task { @MainActor in self.state.progress(id, done: done, total: total) }
+                }
                 do {
-                    let file = try await fetch()
+                    let file = try await fetch(report)
                     try Task.checkCancellation()
                     // shortcut: the temp file is left for the system to purge.
                     let added = await importer.importFiles([SecurityScope(file)], context: context, series: item.series)
