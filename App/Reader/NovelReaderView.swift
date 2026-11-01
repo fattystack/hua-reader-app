@@ -54,8 +54,10 @@ struct NovelReaderView: View {
             content: EPUBContent(archive: archive),
             start: comic.novelLocation.clamped(chapterCount: manifest.chapters.count),
             record: { location in
-                comic.novelLocation = location
-                comic.lastReadAt = .now
+                // Only what changed is written: each write redraws the views watching this comic.
+                if comic.lastPage != location.chapter { comic.lastPage = location.chapter }
+                if comic.lastProgression != location.progression { comic.lastProgression = location.progression }
+                if comic.lastReadAt.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { comic.lastReadAt = .now }
             },
             finished: {
                 let title = comic.title
@@ -92,6 +94,8 @@ struct NovelBookReader: View {
     @State private var pages = 1
     /// Where the chapter opens once its page script reports ready.
     @State private var pendingProgression = 0.0
+    /// Neighbouring chapters are fetched once the chapter on screen reports ready.
+    @State private var prefetchPending = false
     @State private var loadToken = 0
     @State private var chrome = false
     @State private var showSettings = false
@@ -270,7 +274,7 @@ struct NovelBookReader: View {
             notedFinish = false
             book = loaded
             loadToken += 1
-            prefetch(around: location.chapter)
+            prefetchPending = true
         } catch {
             failure = error.localizedDescription
         }
@@ -282,6 +286,11 @@ struct NovelBookReader: View {
             controller.apply(css: settings.css(), paged: settings.paged)
             controller.setNext(title: nextTitle)
             controller.goTo(pendingProgression)
+            // Neighbours are fetched once this chapter is in, so they don't compete with it for the source.
+            if prefetchPending {
+                prefetchPending = false
+                prefetch(around: chapter)
+            }
         case .progress(let value, let atEnd, let newPage, let count):
             position.progression = value
             // Only a new page or page count redraws the reader; the fraction changes on every frame.
@@ -377,9 +386,10 @@ struct NovelBookReader: View {
         page = 0
         pages = 1
         if Privacy.recordsProgress { book?.record(NovelLocation(chapter: index, progression: progression)) }
-        book?.save()
+        // Not saved here: a save mid-turn redraws every screen behind the reader while the chapter loads. The
+        // context saves on its own, and the reader saves when it closes or the app goes to the background.
         loadToken += 1
-        prefetch(around: index)
+        prefetchPending = true
     }
 
     private func openNext() {
@@ -424,18 +434,24 @@ private struct NovelChaptersSheet: View {
     let select: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    /// Every line, with its title worked out once: a web novel can have thousands of chapters.
+    @State private var lines: [Line] = []
+    /// The lines matching the search, worked out shortly after typing stops; nil shows all.
+    @State private var matches: [Line]?
 
     private struct Line: Identifiable {
         var index: Int
-        var chapter: NovelChapter
+        var title: String
         var id: Int { index }
     }
 
-    private var shown: [Line] {
-        let all = chapters.enumerated().map { Line(index: $0.offset, chapter: $0.element) }
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return all }
-        return all.filter { $0.chapter.displayTitle(index: $0.index).localizedCaseInsensitiveContains(term) }
+    private var shown: [Line] { matches ?? lines }
+
+    init(chapters: [NovelChapter], current: Int, select: @escaping (Int) -> Void) {
+        self.chapters = chapters
+        self.current = current
+        self.select = select
+        _lines = State(initialValue: chapters.enumerated().map { Line(index: $0.offset, title: $0.element.displayTitle(index: $0.offset)) })
     }
 
     var body: some View {
@@ -447,7 +463,7 @@ private struct NovelChaptersSheet: View {
                         dismiss()
                     } label: {
                         HStack {
-                            Text(item.chapter.displayTitle(index: item.index))
+                            Text(item.title)
                                 .foregroundStyle(item.index == current ? Theme.accent : .primary)
                                 .lineLimit(2)
                             Spacer()
@@ -463,6 +479,13 @@ private struct NovelChaptersSheet: View {
                 .onAppear { proxy.scrollTo(current, anchor: .center) }
             }
             .searchable(text: $query, prompt: "Search chapters")
+            .task(id: query) {
+                let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !term.isEmpty else { matches = nil; return }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                matches = lines.filter { $0.title.localizedCaseInsensitiveContains(term) }
+            }
             .navigationTitle("Chapters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -23,7 +23,14 @@ struct LibraryView: View {
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
     @Query private var novelPlugins: [InstalledNovelPluginRecord]
-    @Query(sort: \UpdateRecord.foundAt, order: .reverse) private var updates: [UpdateRecord]
+    /// Only the newest update is needed (for the dot on Updates), so only it is fetched.
+    @Query(LibraryView.newestUpdate) private var updates: [UpdateRecord]
+
+    private static var newestUpdate: FetchDescriptor<UpdateRecord> {
+        var descriptor = FetchDescriptor<UpdateRecord>(sortBy: [SortDescriptor(\.foundAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
     @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
 
@@ -857,7 +864,14 @@ enum LibraryDestination {
 
 struct ReaderCover: ViewModifier {
     @Binding var comicID: UUID?
-    @Query private var comics: [ComicRecord]
+    @Environment(\.modelContext) private var modelContext
+
+    /// The one record, fetched by id. A query of every comic here would be refetched on each save behind the reader.
+    private func comic(_ id: UUID) -> ComicRecord? {
+        var descriptor = FetchDescriptor<ComicRecord>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? modelContext.fetch(descriptor).first
+    }
 
     func body(content: Content) -> some View {
         content.fullScreenCover(
@@ -866,7 +880,7 @@ struct ReaderCover: ViewModifier {
                 set: { if !$0 { comicID = nil } }
             )
         ) {
-            if let comicID, let comic = comics.first(where: { $0.id == comicID }) {
+            if let comicID, let comic = comic(comicID) {
                 LibraryReaderView(comic: comic)
             } else {
                 ContentUnavailableView("Comic not found", systemImage: "book.closed")
@@ -884,7 +898,7 @@ struct LocalSeriesView: View {
         let matched = ids.isEmpty
             ? comics.filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == route.name }
             : comics.filter { ids.contains($0.id) }
-        return matched.sorted { naturalCompare($0.title, $1.title) < 0 }
+        return naturalSort(matched, by: \.title)
     }
 
     var body: some View {

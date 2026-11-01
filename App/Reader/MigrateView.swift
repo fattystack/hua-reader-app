@@ -15,6 +15,8 @@ struct MigrateView: View {
     }
 
     var body: some View {
+        // Grouped once per redraw; it was worked out twice.
+        let series = series
         List {
             if series.isEmpty {
                 ContentUnavailableView(

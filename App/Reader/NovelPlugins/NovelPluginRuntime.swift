@@ -468,12 +468,15 @@ enum NovelPluginFetch {
             guard let http = response as? HTTPURLResponse else { return Reply(error: "The site sent no HTTP answer.") }
             let tooLarge = Reply(error: "The page is too large.")
             guard http.expectedContentLength <= Int64(maxBytes) else { return tooLarge }
-            var data = Data()
-            if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+            // Bytes go into an array (cheap per byte) and become Data once; Data.append per byte cost tens of
+            // milliseconds on a large chapter page.
+            var buffer: [UInt8] = []
+            if http.expectedContentLength > 0 { buffer.reserveCapacity(Int(http.expectedContentLength)) }
             for try await byte in bytes {
-                data.append(byte)
-                if data.count > maxBytes { return tooLarge }
+                buffer.append(byte)
+                if buffer.count > maxBytes { return tooLarge }
             }
+            let data = Data(buffer)
             let headers = http.allHeaderFields.compactMap { key, value -> [String]? in
                 guard let name = key as? String, !hiddenHeaders.contains(name.lowercased()) else { return nil }
                 return [name, "\(value)"]

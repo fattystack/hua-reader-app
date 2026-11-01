@@ -38,11 +38,8 @@ struct FileImage: View {
                 image = cached
                 return
             }
-            let loaded = await Task.detached {
-                PageDecoder.load(url: url, box: box)
-            }.value
+            let loaded = await PageImageCache.shared.decoded(url, box: box)
             guard !Task.isCancelled, let loaded else { return }
-            PageImageCache.shared.store(loaded.image, for: url, box: box)
             image = loaded.image
         }
     }

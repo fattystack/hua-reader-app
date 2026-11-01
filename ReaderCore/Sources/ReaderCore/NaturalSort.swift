@@ -8,8 +8,10 @@ import Foundation
 /// case-insensitive, then falls back to the original strings so equal folds
 /// stay stable.
 public func naturalCompare(_ lhs: String, _ rhs: String) -> Int {
-    let left = splitChunks(lhs.lowercased())
-    let right = splitChunks(rhs.lowercased())
+    compareChunks(splitChunks(lhs.lowercased()), splitChunks(rhs.lowercased()), lhs, rhs)
+}
+
+private func compareChunks(_ left: [String], _ right: [String], _ lhs: String, _ rhs: String) -> Int {
     let count = min(left.count, right.count)
     for index in 0..<count {
         let x = left[index]
@@ -32,8 +34,16 @@ public func naturalCompare(_ lhs: String, _ rhs: String) -> Int {
     return lhs < rhs ? -1 : 1
 }
 
+/// Same order as comparing with `naturalCompare`, but each key is lowercased and split once rather than on every
+/// comparison (thousands of chapter titles sort with tens of thousands of comparisons).
 public func naturalSort<T>(_ items: [T], by key: (T) -> String) -> [T] {
-    items.sorted { naturalCompare(key($0), key($1)) < 0 }
+    let decorated = items.map { item -> (item: T, key: String, chunks: [String]) in
+        let text = key(item)
+        return (item, text, splitChunks(text.lowercased()))
+    }
+    return decorated
+        .sorted { compareChunks($0.chunks, $1.chunks, $0.key, $1.key) < 0 }
+        .map(\.item)
 }
 
 private func splitChunks(_ value: String) -> [String] {

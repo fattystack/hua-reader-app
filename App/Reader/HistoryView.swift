@@ -17,6 +17,8 @@ struct HistorySegment: View {
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
+    /// Series and files by trimmed name, so each row's cover and destination is a lookup, not a pass over the library.
+    @State private var names = HistoryNames()
     @State private var confirmClear = false
 
     /// A local comic or a streamed series, merged into one list.
@@ -55,6 +57,9 @@ struct HistorySegment: View {
     }
 
     var body: some View {
+        // Names can change without any count changing (Migrate renames comics in place), so the index is rebuilt on
+        // the first lookup of each redraw: one pass per redraw rather than one per row.
+        let _ = names.invalidate()
         let recent = recent
         List {
             UpdatesListHeader(segment: $segment)
@@ -161,8 +166,8 @@ struct HistorySegment: View {
             if !page.isBlocked { return page }
         }
         if let name = comic.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            let files = comics.filter { ($0.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == name }
-            if files.count > 1 { return .local(LocalSeriesRoute(name: name, chapterIDs: files.map(\.id))) }
+            let files = names.index(comics: comics, saved: savedSeries).files[name] ?? []
+            if files.count > 1 { return .local(LocalSeriesRoute(name: name, chapterIDs: files)) }
         }
         return .comic(comic.id)
     }
@@ -171,7 +176,7 @@ struct HistorySegment: View {
     /// first page. Same rule as the Library grid: the series name matches exactly one Library series title.
     private func owningSeries(_ comic: ComicRecord) -> SavedSeries? {
         guard let name = comic.seriesName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-        let matches = savedSeries.filter { $0.inLibrary && $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == name }
+        let matches = names.index(comics: comics, saved: savedSeries).library[name] ?? []
         return matches.count == 1 ? matches[0] : nil
     }
 
@@ -234,5 +239,36 @@ private struct HistoryRow<Cover: View>: View {
             .accessibilityAddTraits(.isButton)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// History's name lookups, built once per redraw (see `invalidate`). Rows used to filter every comic and every saved
+/// series for each row on each redraw.
+@MainActor
+final class HistoryNames {
+    struct Index {
+        /// Comic ids by trimmed series name, in the query's order.
+        var files: [String: [UUID]] = [:]
+        /// Library series by trimmed title.
+        var library: [String: [SavedSeries]] = [:]
+    }
+
+    private var built: Index?
+
+    /// Drops the index; the next lookup builds it from the records as they are now.
+    func invalidate() { built = nil }
+
+    func index(comics: [ComicRecord], saved: [SavedSeries]) -> Index {
+        if let built { return built }
+        var index = Index()
+        for comic in comics {
+            let name = (comic.seriesName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { index.files[name, default: []].append(comic.id) }
+        }
+        for series in saved where series.inLibrary {
+            index.library[series.title.trimmingCharacters(in: .whitespacesAndNewlines), default: []].append(series)
+        }
+        built = index
+        return index
     }
 }

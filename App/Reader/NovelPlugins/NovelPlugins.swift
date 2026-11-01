@@ -47,6 +47,7 @@ enum NovelPlugins {
         try? top.setResourceValues(values)
         try? folder.setResourceValues(values)
         try data.write(to: codeURL(item.id), options: .atomic)
+        InstalledFileCheck.forget()
         let id = item.id
         let existing = try context.fetch(FetchDescriptor<InstalledNovelPluginRecord>(predicate: #Predicate { $0.pluginID == id })).first
         let record = existing ?? InstalledNovelPluginRecord(pluginID: id)
@@ -59,6 +60,7 @@ enum NovelPlugins {
     @MainActor
     static func uninstall(_ record: InstalledNovelPluginRecord, in context: ModelContext) {
         if NovelPluginRepo.isValidID(record.pluginID) { try? FileManager.default.removeItem(at: folder(record.pluginID)) }
+        InstalledFileCheck.forget()
         NovelPluginRuntime.shared.forget(record.pluginID)
         context.delete(record)
         try? context.save()

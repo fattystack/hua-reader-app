@@ -2,10 +2,13 @@ import Foundation
 import ReaderCore
 
 enum LibraryFiles {
-    static func root() -> URL {
+    /// Looked up once: page URLs are built for every chapter of a series on each reader redraw.
+    private static let rootURL: URL = {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return documents.appendingPathComponent("Library", isDirectory: true)
-    }
+    }()
+
+    static func root() -> URL { rootURL }
 
     static func directory(id: UUID, root: URL? = nil) -> URL {
         (root ?? self.root()).appendingPathComponent(id.uuidString, isDirectory: true)

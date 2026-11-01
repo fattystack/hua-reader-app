@@ -234,6 +234,8 @@ private struct KavitaSeriesScreen: View {
     @Query private var comics: [ComicRecord]
     @Query private var servers: [ServerRecord]
     @Query private var savedSeries: [SavedSeries]
+    /// The library's titles, built once per change in the library rather than once per chapter row.
+    @State private var libraryTitles = LibraryTitles()
     @State private var newestFirst = false
     @State private var opened: OPDSBook?
     @State private var browser: BrowserRequest?
@@ -279,6 +281,9 @@ private struct KavitaSeriesScreen: View {
     }
 
     var body: some View {
+        // Titles can change without the count changing (Migrate renames comics), so they are gathered again on the
+        // first lookup of each redraw: one pass per redraw rather than one per chapter row.
+        let _ = libraryTitles.invalidate()
         let shown = SeriesChapterOrder.displayed(
             entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst, showNewestFirst: newestFirst
         )
@@ -290,14 +295,20 @@ private struct KavitaSeriesScreen: View {
         let canMarkRead = location.source.kavita != nil
         let readingOrder = SeriesChapterOrder.readingOrder(chapters, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst)
             .map { SeriesChapterState(id: $0.chapterID, read: $0.seriesReadState) }
+        // Looked up per row; built once rather than scanning every chapter for each one.
+        let readStates = Dictionary(readingOrder.map { ($0.id, $0.read) }, uniquingKeysWith: { first, _ in first })
+        let position = Dictionary(readingOrder.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let firstUnread = readingOrder.firstIndex { $0.read != .read } ?? readingOrder.count
         SeriesDetailView(
             title: location.title,
             author: about.author,
             meta: server?.name,
             about: about,
             chapters: shown.map { entry in
-                let state = chapters.first { $0.chapterID == entry.id }?.seriesReadState ?? .unread
-                let previous = canMarkRead ? SeriesMarkRead.previous(of: entry.id, in: readingOrder) : []
+                let state = readStates[entry.id] ?? .unread
+                // Whether anything before this chapter is unread, from one pass over the order; the chapters
+                // themselves are listed only when Mark previous is chosen.
+                let hasPrevious = canMarkRead && (position[entry.id].map { $0 > firstUnread } ?? false)
                 return SeriesChapterItem(
                     id: entry.id,
                     title: entry.title,
@@ -312,7 +323,10 @@ private struct KavitaSeriesScreen: View {
                         }
                     },
                     markRead: canMarkRead && entry.stream != nil && state != .read ? { markRead([entry]) } : nil,
-                    markPreviousRead: previous.isEmpty ? nil : { markRead(entries.filter { previous.contains($0.id) }) }
+                    markPreviousRead: hasPrevious ? {
+                        let previous = Set(SeriesMarkRead.previous(of: entry.id, in: readingOrder))
+                        markRead(entries.filter { previous.contains($0.id) })
+                    } : nil
                 )
             },
             heading: SeriesDetailCopy.heading(count: entries.count),
@@ -408,7 +422,8 @@ private struct KavitaSeriesScreen: View {
 
     private func status(of entry: OPDSEntry) -> ChapterDownloadStatus {
         let item = entry.downloadAcquisition.flatMap { downloads.item($0.url) }
-        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: entry.title), library: Set(comics.map(\.title)))
+        let stem = DownloadItem.stem(of: entry.title)
+        return DownloadQueueState.status(of: item, stem: stem, library: libraryTitles.cached(comics).contains(stem) ? [stem] : [])
     }
 
     private func downloadState(_ entry: OPDSEntry) -> SeriesChapterDownload {
@@ -436,9 +451,10 @@ private struct KavitaSeriesScreen: View {
     private var downloadControl: SeriesDownloadControl {
         let ordered = SeriesChapterOrder.readingOrder(entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst)
             .filter { $0.downloadAcquisition != nil }
+        let states = Dictionary(chapters.map { ($0.chapterID, $0.seriesReadState) }, uniquingKeysWith: { first, _ in first })
         let candidates = ordered.map { entry in
             SeriesDownloadCandidate(
-                id: entry.id, read: chapters.first { $0.chapterID == entry.id }?.seriesReadState ?? .unread,
+                id: entry.id, read: states[entry.id] ?? .unread,
                 downloaded: status(of: entry) != .notDownloaded
             )
         }
@@ -949,5 +965,22 @@ private struct BookButtonStyle: ButtonStyle {
             .tint(filled ? Theme.onAccent : Theme.label)
             .background(filled ? Theme.accent : Theme.raised, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
+    }
+}
+
+/// The titles of every comic in the library, gathered once per redraw (see `invalidate`); chapter rows ask for it
+/// hundreds of times per redraw.
+@MainActor
+final class LibraryTitles {
+    private var titles: Set<String>?
+
+    /// Drops the set; the next lookup gathers the titles as they are now.
+    func invalidate() { titles = nil }
+
+    func cached(_ comics: [ComicRecord]) -> Set<String> {
+        if let titles { return titles }
+        let gathered = Set(comics.map(\.title))
+        titles = gathered
+        return gathered
     }
 }

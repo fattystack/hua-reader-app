@@ -300,10 +300,20 @@ enum NovelPageScript {
         if (offset() >= l - 2) { return pageCount() - 1; }
         return Math.min(pageCount() - 1, Math.round(offset() / screen()));
       }
+      // The last place sent. A report that changes nothing the app shows (same page, page count and end, and the
+      // fraction moved by less than 0.2%) is not sent: each one crosses to the app and runs on its main thread.
+      var lastSent = null;
+      var lastSentAt = 0;
+      var trailing = null;
       function report() {
         if (restoring !== null) { return; }
         var l = length();
-        post({ type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2, page: pageIndex(), pages: pageCount() });
+        var m = { type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2, page: pageIndex(), pages: pageCount() };
+        if (lastSent && lastSent.page === m.page && lastSent.pages === m.pages && lastSent.atEnd === m.atEnd
+            && Math.abs(lastSent.value - m.value) < 0.002) { return; }
+        lastSent = m;
+        lastSentAt = Date.now();
+        post(m);
       }
       function scrollTo(target) {
         var max = length();
@@ -338,9 +348,12 @@ enum NovelPageScript {
         }
         attempt();
       }
+      // While scrolling, at most one report every 150 ms, and one more once scrolling stops, rather than one a frame.
       window.addEventListener('scroll', function () {
         if (turnTarget !== null && Math.abs(offset() - turnTarget) < 2) { turnTarget = null; }
-        if (ticking) { return; }
+        if (trailing !== null) { window.clearTimeout(trailing); }
+        trailing = window.setTimeout(function () { trailing = null; report(); }, 120);
+        if (ticking || Date.now() - lastSentAt < 150) { return; }
         ticking = true;
         window.requestAnimationFrame(function () { ticking = false; report(); });
       }, { passive: true });

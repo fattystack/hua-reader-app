@@ -21,7 +21,8 @@ private final class Worker: @unchecked Sendable {
         while true {
             lock.lock()
             while jobs.isEmpty && background.isEmpty { lock.wait() }
-            let j = jobs.isEmpty ? background.removeFirst() : jobs.removeFirst()
+            // Newest background job first: the covers just scrolled into view, not ones requested a screen ago.
+            let j = jobs.isEmpty ? background.removeLast() : jobs.removeFirst()
             lock.unlock()
             j()
         }
@@ -110,6 +111,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
 
     private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let job = Once<String>()
+        let timedOut = OSAllocatedUnfairLock(initialState: false)
         let raw = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 job.wait(cont)
@@ -120,6 +122,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                     self.bridge.trace.begin()
                     Task {
                         try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
+                        if !job.isFinished { timedOut.withLock { $0 = true } }
                         job.finish(.failure(ExternalSourceError.timeout))
                     }
                     var answer = self.ask(f)
@@ -134,8 +137,10 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                         // Only the bridge saw the URLError, so only it can tell "no connection" from "site down".
                         answer = .failure(.offline(detail: Self.errorText(answer)))
                     }
-                    // The limit fired or the caller left while the source was still running: the call has now finished, so start clean.
-                    let abandoned = job.isFinished
+                    // The time limit fired while the source was still running: the call has now finished, so start clean.
+                    // A caller that only left (backed out of a screen) is not a reason: reopening the APK made the
+                    // next screen wait for it.
+                    let abandoned = timedOut.withLock { $0 }
                     job.finish(answer.mapError { $0 as Error })
                     if abandoned && !background { self.reset() }
                 }

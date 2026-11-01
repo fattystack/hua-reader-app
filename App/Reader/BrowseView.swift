@@ -147,7 +147,9 @@ struct BrowseView: View {
 
     private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // Lazy: global search can return hundreds of results across sources, and each row starts loading its
+            // cover as soon as it is built.
+            LazyVStack(alignment: .leading, spacing: 0) {
                 BrowseSearchField(text: $query) { Task { await search() } }
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)

@@ -1,5 +1,6 @@
 import Foundation
 import ReaderCore
+import os
 import SwiftData
 import SwiftUI
 
@@ -323,7 +324,7 @@ final class InstalledNovelPluginRecord {
     var hasUpdate: Bool { !updateVersion.isEmpty && NovelPluginRepo.isNewer(updateVersion, than: version) }
 
     /// False after a device restore: the store comes back but the script is excluded from backups.
-    var hasFile: Bool { FileManager.default.fileExists(atPath: NovelPlugins.codeURL(pluginID).path) }
+    var hasFile: Bool { InstalledFileCheck.exists(NovelPlugins.codeURL(pluginID).path) }
 
     func apply(_ item: NovelPluginItem, repoURL: String) {
         name = item.name
@@ -371,7 +372,7 @@ final class InstalledExtensionRecord {
 
     /// False after a device restore: the store comes back but the APK is excluded from backups.
     var hasFile: Bool {
-        FileManager.default.fileExists(atPath: ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
+        InstalledFileCheck.exists(ExternalSources.root.appending(path: "\(pkg)/\(pkg).apk").path)
     }
 
     func apply(_ source: ExternalSource, repoURL: String, fingerprint: String) {
@@ -388,4 +389,23 @@ final class InstalledExtensionRecord {
         updateVersionCode = 0
         updateVersionName = ""
     }
+}
+
+/// Whether an installed source's file is on disk, remembered for a few seconds. The Library and History ask for every
+/// online series on each redraw (a file system call each, thousands per redraw on a big library); the answer only
+/// changes on install, uninstall or a device restore.
+enum InstalledFileCheck {
+    private static let answers = OSAllocatedUnfairLock(initialState: [String: (exists: Bool, at: ContinuousClock.Instant)]())
+    private static let lifetime: Duration = .seconds(5)
+
+    static func exists(_ path: String) -> Bool {
+        let now = ContinuousClock.now
+        if let known = answers.withLock({ $0[path] }), now - known.at < lifetime { return known.exists }
+        let exists = FileManager.default.fileExists(atPath: path)
+        answers.withLock { $0[path] = (exists, now) }
+        return exists
+    }
+
+    /// Call after installing or removing a source file, so the next check sees it at once.
+    static func forget() { answers.withLock { $0.removeAll() } }
 }

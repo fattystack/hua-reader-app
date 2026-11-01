@@ -216,12 +216,16 @@ struct PageSlider: View {
 
     private static let thumb = CGSize(width: 30, height: 18)
     private var last: Int { max(count - 1, 1) }
+    /// Where the finger is while dragging. The thumb follows it at once; the reader is moved at most every 80 ms
+    /// (each move redraws and decodes pages), and to the final page when the finger lifts.
+    @State private var dragPage: Int?
+    @State private var sent: (page: Int, at: ContinuousClock.Instant)?
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
             let travel = max(width - Self.thumb.width, 1)
-            let fraction = CGFloat(min(max(page, 0), last)) / CGFloat(last)
+            let fraction = CGFloat(min(max(dragPage ?? page, 0), last)) / CGFloat(last)
             let thumbX = (rtl ? 1 - fraction : fraction) * travel
             let center = thumbX + Self.thumb.width / 2
             ZStack(alignment: .leading) {
@@ -246,7 +250,17 @@ struct PageSlider: View {
                     var f = min(max((drag.location.x - Self.thumb.width / 2) / travel, 0), 1)
                     if rtl { f = 1 - f }
                     let target = Int((f * CGFloat(last)).rounded())
-                    if target != page { goTo(target) }
+                    dragPage = target
+                    let now = ContinuousClock.now
+                    if target != (sent?.page ?? page), sent.map({ now - $0.at > .milliseconds(80) }) ?? true {
+                        sent = (target, now)
+                        goTo(target)
+                    }
+                }
+                .onEnded { _ in
+                    if let dragPage, dragPage != (sent?.page ?? page) { goTo(dragPage) }
+                    dragPage = nil
+                    sent = nil
                 }
             )
             // The offsets and drag math are absolute, so a right-to-left system language must not mirror them again.

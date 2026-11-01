@@ -229,6 +229,8 @@ struct ExternalSourceView: View {
         .onChange(of: selected) { Task { await load(reset: true) } }
         .onChange(of: feed) { _, _ in Task { await load(reset: true) } }
         .task {
+            // Coming back from a series keeps the list, its pages and the scroll place instead of loading page 1 again.
+            guard items.isEmpty else { return }
             let adapter = await ExternalSources.adapter(route.pkg)
             sources = (try? await adapter.sources()) ?? []
             await load(reset: true)
@@ -639,7 +641,9 @@ struct ExternalSeriesView: View {
 
     private func status(of chapter: ExternalChapter, library: [String: ComicRecord]) -> ChapterDownloadStatus {
         let item = downloads.item(ExternalChapterDownload.id(pkg: route.pkg, source: route.source, chapter: chapter))
-        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: chapter.name), library: Set(library.keys))
+        // A dictionary lookup, not a set of the whole library built again for every chapter row.
+        let stem = DownloadItem.stem(of: chapter.name)
+        return DownloadQueueState.status(of: item, stem: stem, library: library[stem] == nil ? [] : [stem])
     }
 
     private func downloadState(_ chapter: ExternalChapter, library: [String: ComicRecord]) -> SeriesChapterDownload {

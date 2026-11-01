@@ -52,6 +52,7 @@ extension ExternalSources {
         folder.append(path: source.packageName, directoryHint: .isDirectory)
         try folder.setResourceValues(values)
         try data.write(to: folder.appending(path: "\(source.packageName).apk"), options: .atomic)
+        InstalledFileCheck.forget()
         if let png = APKIcon.extract(from: data) { try? png.write(to: folder.appending(path: "icon.png"), options: .atomic) }
     }
 
@@ -82,6 +83,7 @@ extension ExternalSources {
     @MainActor
     static func uninstall(_ record: InstalledExtensionRecord, in context: ModelContext) {
         try? FileManager.default.removeItem(at: root.appending(path: record.pkg))
+        InstalledFileCheck.forget()
         let pkg = record.pkg
         context.delete(record)
         try? context.save()
