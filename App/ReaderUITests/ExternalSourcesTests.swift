@@ -246,6 +246,35 @@ final class ExternalSourcesTests: ReaderUITestCase {
         chapter.tap()
     }
 
+    /// The ⋯ menu stays open while the series page redraws under it. Each page a download fetches redraws the page, and a
+    /// redraw used to rebuild the menu's toolbar item and close it a moment after it opened.
+    func testMoreMenuStaysOpenWhileThePageRedraws() {
+        openFixtureRepo(["-UITestSlowPages"])
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        tab("Browse").tap()
+        app.buttons["external-source-fixture.a"].tap()
+        app.buttons["Fixture Popular One"].tap()
+        let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+
+        // Two chapters of eight pages at 0.4 s a page: the page redraws every 0.4 s for about six seconds.
+        app.buttons["Download chapters"].tap()
+        let all = app.buttons["All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+
+        app.navigationBars.buttons["More"].tap()
+        let migrate = app.buttons["Migrate"]
+        XCTAssertTrue(migrate.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(migrate.exists, "the menu closed while the chapters were downloading")
+        snap("107-external-more-menu-downloading")
+        app.buttons["Edit categories"].tap()
+        XCTAssertTrue(app.navigationBars["Categories"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+    }
+
     private var downloadBanner: XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't download more pages")).firstMatch
     }
