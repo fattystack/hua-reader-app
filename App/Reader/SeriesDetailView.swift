@@ -182,7 +182,7 @@ struct SeriesDetailView: View {
                 }
             }
             // Only the chapter list waits on the source; the rest of the page is drawn from what is already known.
-            if !showsChapters, isLoading || isEmpty {
+            if chapters.isEmpty, isLoading || isEmpty {
                 Group {
                     if isLoading {
                         ProgressView()
@@ -343,7 +343,7 @@ struct SeriesDetailView: View {
 
     private var chapterHeader: some View {
         HStack(spacing: 0) {
-            Text(showsChapters || !isLoading ? heading : "Chapters")
+            Text(chapters.isEmpty && isLoading ? "Chapters" : heading)
                 .font(Theme.sectionHeader)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)

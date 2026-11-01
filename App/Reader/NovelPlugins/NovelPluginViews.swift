@@ -653,7 +653,7 @@ struct NovelPluginNovelView: View {
         // The page as last seen shows at once; the source is asked again behind it.
         if detail == nil, let cached = await Task.detached(priority: .userInitiated, operation: {
             NovelChapterStore.readCachedDetail(novelKey: key)
-        }).value, detail == nil {
+        }).value, detail == nil, !cached.chapters.isEmpty {
             detail = cached
             chapters = cached.chapters
             showingCached = true
@@ -699,11 +699,6 @@ struct NovelPluginNovelView: View {
             finishLoading()
         } catch {
             failure = error.localizedDescription
-            // Offline: the list kept with the downloads, so downloaded chapters still open.
-            if chapters.isEmpty, let saved = NovelChapterStore.readCachedDetail(novelKey: key) {
-                detail = saved
-                chapters = saved.chapters
-            }
         }
     }
 
