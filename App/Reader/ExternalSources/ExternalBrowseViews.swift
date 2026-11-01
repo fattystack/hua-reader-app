@@ -32,7 +32,6 @@ struct SourceIcon: View {
     /// 32pt and r8 by default, the Browse source row size.
     var size: CGFloat = 32
     private static let maxBytes = 2 << 20
-    private static let cache = NSCache<NSURL, UIImage>()
     @State private var image: UIImage?
 
     var body: some View {
@@ -51,16 +50,21 @@ struct SourceIcon: View {
         .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
         .accessibilityHidden(true)
         .task(id: [file, url]) {
-            if let file, let local = UIImage(contentsOfFile: file.path) { image = local; return }
+            if let file {
+                let key = "icon-file:\(file.path)"
+                if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
+                let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+                if let data, let local = await RemoteCoverCache.decode(data, key: key) { image = local; return }
+            }
             guard let url, ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-            if let cached = Self.cache.object(forKey: url as NSURL) { image = cached; return }
-            guard let loaded = await Self.fetch(url) else { return }
-            Self.cache.setObject(loaded, forKey: url as NSURL)
+            let key = "icon:\(url.absoluteString)"
+            if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
+            guard let data = await Self.fetch(url), let loaded = await RemoteCoverCache.decode(data, key: key) else { return }
             image = loaded
         }
     }
 
-    private static func fetch(_ url: URL) async -> UIImage? {
+    private static func fetch(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         guard let (bytes, response) = try? await URLSession.shared.bytes(for: request),
@@ -72,7 +76,7 @@ struct SourceIcon: View {
                 if body.count > maxBytes { return nil }
             }
         } catch { return nil }
-        return UIImage(data: body)
+        return body
     }
 }
 
@@ -95,23 +99,29 @@ struct ExternalCover: View {
                 guard !url.isEmpty else { return }
                 // A cover saved once shows from disk, with or without a connection.
                 let pkg = pkg, url = url, keep = keep
+                let key = memoryKey
+                if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
                 let saved = await Task.detached(priority: .userInitiated) { ExternalOfflineCache.cover(pkg: pkg, url: url, keep: keep) }.value
-                if let saved, let cached = UIImage(data: saved) {
+                if let saved, let cached = await RemoteCoverCache.decode(saved, key: key) {
                     image = cached
                     return
                 }
                 let adapter = await ExternalSources.adapter(pkg)
                 guard let data = try? await adapter.image(source: source, page: ExternalPage(index: 0, name: "", url: "", image_url: url)),
-                      let fetched = UIImage(data: data) else { return }
+                      let fetched = await RemoteCoverCache.decode(data, key: key) else { return }
                 image = fetched
                 Task.detached(priority: .utility) { ExternalOfflineCache.saveCover(data, pkg: pkg, url: url, keep: keep) }
             }
             .accessibilityHidden(true)
     }
 
+    private var memoryKey: String { "external:\(pkg):\(url)" }
+
     private var coverShape: some View {
+        // A cover already in memory draws on the first frame, so scrolling back never flashes the placeholder.
+        let shown = image ?? (url.isEmpty ? nil : RemoteCoverCache.image(for: memoryKey))
         let tile = Rectangle().fill(.quaternary)
-            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .overlay { if let shown { Image(uiImage: shown).resizable().scaledToFill() } }
         return Group {
             if fills {
                 tile.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -328,7 +338,6 @@ struct ExternalSeriesView: View {
     @State private var browser: BrowserRequest?
     @State private var resolvedBase = ""
     @State private var failedChapter: ExternalChapter?
-    @State private var confirmingRemove = false
 
     init(route: ExternalSeriesRoute) {
         self.route = route
@@ -399,7 +408,8 @@ struct ExternalSeriesView: View {
     }
 
     private func changeLibrary() {
-        if saved != nil { confirmingRemove = true } else {
+        // Removing is confirmed by the bookmark button (`SeriesLibraryControl.removal`) before it gets here.
+        if saved == nil {
             library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
         }
     }
@@ -456,7 +466,12 @@ struct ExternalSeriesView: View {
                 hint: SeriesDetailCopy.libraryHint(inLibrary: saved != nil),
                 haptics: true,
                 action: changeLibrary,
-                longPress: longPress
+                longPress: longPress,
+                removal: SeriesConfirmation(
+                    title: "Remove from Library?",
+                    message: "“\(series.title)” will no longer be in your Library. Downloaded chapters stay on this device.",
+                    button: "Remove from Library"
+                ) { if let saved { library.remove(saved, context: modelContext) } }
             ),
             tracking: nil,
             download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics, states: states) : nil,
@@ -477,13 +492,6 @@ struct ExternalSeriesView: View {
             // without it would fall back to another chapter, and opening that would overwrite the saved place.
             autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true
         )
-        .confirmationDialog("Remove from Library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove from Library", role: .destructive) {
-                if let saved { library.remove(saved, context: modelContext) }
-            }
-        } message: {
-            Text("“\(series.title)” will no longer be in your Library. Downloaded chapters stay on this device.")
-        }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
         .externalLibraryDialogs(library)

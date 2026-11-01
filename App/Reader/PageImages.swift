@@ -30,6 +30,22 @@ enum PageDecoder {
         return LoadedImage(image: UIImage(cgImage: crop ? trimmed(image) : image))
     }
 
+    /// Decodes image bytes downsampled to `maxPixel` on its long side, never above its own pixels.
+    nonisolated static func load(data: Data, maxPixel: CGFloat) -> LoadedImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let native = pixelSize(of: source)
+        let longSide = native.map { CGFloat(max($0.width, $0.height)) } ?? maxPixel
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxPixel, longSide)),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return LoadedImage(image: UIImage(cgImage: image))
+    }
+
     /// Cuts plain scan margins. The margins are found on a small grayscale copy so the scan stays cheap.
     private nonisolated static func trimmed(_ image: CGImage) -> CGImage {
         let scale = min(1, 256 / CGFloat(max(image.width, image.height)))
@@ -143,5 +159,31 @@ final class PageImageCache: @unchecked Sendable {
 
     private func key(_ url: URL, _ box: DecodeBox, _ crop: Bool) -> NSString {
         "\(url.path)|\(box.key)\(crop ? "|crop" : "")" as NSString
+    }
+}
+
+/// Covers and icons fetched from sources and servers. `UIImage(data:)` defers decoding to the first draw, which then
+/// happens on the main thread at full size, so a scrolling grid of web covers stutters. These are decoded off the main
+/// thread, at no more than the size a cover is drawn (a 116 pt cover at 3x), and kept in memory by link.
+@MainActor
+enum RemoteCoverCache {
+    /// Long side in pixels: the series page cover (174 pt tall) at 3x.
+    static let maxPixel: CGFloat = 540
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 400
+        return cache
+    }()
+
+    static func image(for key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+
+    /// Decodes `data` off the main thread and remembers it under `key`.
+    static func decode(_ data: Data, key: String) async -> UIImage? {
+        let maxPixel = maxPixel
+        guard let loaded = await Task.detached(priority: .userInitiated, operation: {
+            PageDecoder.load(data: data, maxPixel: maxPixel)
+        }).value else { return nil }
+        cache.setObject(loaded.image, forKey: key as NSString)
+        return loaded.image
     }
 }

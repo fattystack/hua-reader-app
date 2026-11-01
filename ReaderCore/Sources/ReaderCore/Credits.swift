@@ -109,7 +109,7 @@ public enum Credits {
             url: "https://github.com/paulmillr/noble-ciphers", copyright: "Copyright (c) 2022 Paul Miller"
         ),
         DependencyCredit(
-            name: "protobufjs", version: "7.5.4", license: "BSD-3-Clause",
+            name: "protobufjs", version: "7.6.6", license: "BSD-3-Clause",
             url: "https://github.com/protobufjs/protobuf.js", copyright: "Copyright (c) 2016, Daniel Wirtz"
         ),
     ]

@@ -70,7 +70,7 @@ while More → Labs → Light novels is on. It bundles these JavaScript librarie
 | htmlparser2 | 9.1.0 | MIT | Copyright 2010, 2011, Chris Winberry |
 | dayjs | 1.11.21 | MIT | Copyright (c) 2018-present, iamkun |
 | @noble/ciphers | 2.2.0 | MIT | Copyright (c) 2022 Paul Miller |
-| protobufjs | 7.5.4 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz |
+| protobufjs | 7.6.6 | BSD-3-Clause | Copyright (c) 2016, Daniel Wirtz |
 
 Their own dependencies (parse5, css-select, domutils, entities, the
 `@protobufjs` helpers and others) are bundled too. `build.mjs` writes the
