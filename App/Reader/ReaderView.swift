@@ -238,6 +238,7 @@ struct ReaderView: View {
             writeBookmarks()
             try? modelContext.save()
         }
+        .fullScreenReader()
     }
 
     /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which

@@ -203,6 +203,7 @@ struct NovelBookReader: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .fullScreenReader()
     }
 
     private func missing(_ message: String) -> some View {

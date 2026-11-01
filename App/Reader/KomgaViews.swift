@@ -762,6 +762,7 @@ struct RemoteReaderView: View {
             botCheckURL = nil
             Task { await open() }
         }
+        .fullScreenReader()
     }
 
     /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which

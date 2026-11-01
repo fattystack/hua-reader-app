@@ -2,7 +2,7 @@ import ReaderCore
 import SwiftUI
 
 /// Where a Library cover comes from. Shared by the grid, the list and the Continue card.
-enum LibraryCover {
+enum LibraryCover: Equatable {
     case file(UUID, String)
     case remote(URL?, ServerSource)
     case external(String, Int, String)

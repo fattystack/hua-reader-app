@@ -75,6 +75,26 @@ final class LibraryTests: ReaderUITestCase {
         XCTAssertEqual(libraryMenuButton.label, "History, updates, search and filter")
     }
 
+    /// The Library stops fetching while a full-screen reader covers it, and catches up once the reader closes: the
+    /// comic opened there is the one the Continue card offers.
+    func testLibraryCatchesUpWhenTheReaderCloses() {
+        launch(.seeded)
+        let card = comicCard("Sample Manga")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["continue-card"].exists)
+        card.tap()
+        tapRead()
+        XCTAssertTrue(page(1, of: 8).waitForExistence(timeout: 10))
+        revealReaderChrome()
+        XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
+        app.buttons["Back to library"].tap()
+        XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        let resume = app.buttons["continue-card"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertEqual(resume.label, "Resume Sample Manga")
+    }
+
     /// Categories only show as pills once the user has made one, and the pills carry no counts.
     func testCategoryPillsAppearWithACategory() {
         launch(.seeded)
