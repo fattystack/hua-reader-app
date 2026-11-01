@@ -107,6 +107,20 @@ import Testing
         #expect(!document.contains("script"))
     }
 
+    @Test func chapterPagesDropTheSiteNotice() {
+        let notice = "If you find any errors ( Ads popup, ads redirect, broken links, non-standard content, etc.. ), Please let us know &lt;<a href=\"/report\">report chapter</a>&gt; so we can fix it as soon as possible."
+        let page = NovelPluginChapterPage.html(title: "T", body: "<p>The end.</p><div class=\"n\"><p><i>\(notice)</i></p></div><p>Last line.</p>")
+        #expect(page.contains("<body><p>The end.</p><p>Last line.</p></body>"))
+        let inline = NovelPluginChapterPage.html(title: "T", body: "<p>Kept. \(notice.replacingOccurrences(of: "If", with: "if"))</p>")
+        #expect(inline.contains("<body><p>Kept. </p></body>"))
+        let story = NovelPluginChapterPage.html(title: "T", body: "<p>If you find any errors, tell her.</p><p>She did, as soon as possible.</p>")
+        #expect(story.contains("tell her.</p><p>She did"))
+        let line = "<p>\"If you find any errors, fix them as soon as possible,\" she said.</p>"
+        #expect(NovelPluginChapterPage.html(title: "T", body: line).contains(line))
+        let bold = NovelPluginChapterPage.html(title: "T", body: "<p><strong>If you find any errors</strong> let us know as soon as possible.</p>")
+        #expect(bold.contains("<strong>If you find any errors</strong>"))
+    }
+
     @Test func backupKeepsTheRepositoryKind() throws {
         let repo = BackupExternalRepo(url: "https://x.test/plugins.min.json", name: "N", website: "", fingerprint: "", addedAt: Date(timeIntervalSince1970: 0), kind: "lnreader")
         let decoded = try JSONDecoder().decode(BackupExternalRepo.self, from: try JSONEncoder().encode(repo))

@@ -268,6 +268,37 @@ public enum NovelPluginChapterPage {
         } else {
             content = body
         }
-        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>\(escaped)</title></head><body>\(content)</body></html>"
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>\(escaped)</title></head><body>\(removingSiteNotices(content))</body></html>"
     }
+
+    /// Sites put their own notices inside the chapter text, e.g. "If you find any errors ( Ads popup, ads redirect,
+    /// broken links, non-standard content, etc.. ), Please let us know <report chapter> so we can fix it as soon as
+    /// possible." They are not part of the story, so they go, together with the paragraph that held nothing else.
+    static func removingSiteNotices(_ html: String) -> String {
+        let marker = "\u{FFFC}"
+        var text = html
+        for notice in notices {
+            text = notice.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: marker)
+        }
+        guard text.contains(marker) else { return html }
+        // Drop the elements left holding only the marker, innermost first.
+        while true {
+            let unwrapped = emptyWrapper.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: marker)
+            if unwrapped == text { break }
+            text = unwrapped
+        }
+        return text.replacingOccurrences(of: marker, with: "")
+    }
+
+    /// The notice runs from its first words through "let us know" to "as soon as possible". Between them it crosses no
+    /// tag but a link (the "<report chapter>" may be one, or escaped text), so it stays in one paragraph and never
+    /// leaves an inline tag half removed.
+    private static let notices: [NSRegularExpression] = [
+        #"If you find any errors(?:[^<]|</?a\b[^>]*>){0,300}?let us know(?:[^<]|</?a\b[^>]*>){0,200}?as soon as possible\.?"#,
+    ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
+    private static let emptyWrapper = try! NSRegularExpression(
+        pattern: #"<(p|div|span|em|i|strong|b|center|small)\b[^>]*>(?:\s|&nbsp;|<br\s*/?>)*\x{FFFC}(?:\s|&nbsp;|<br\s*/?>)*</\1\s*>"#,
+        options: [.caseInsensitive]
+    )
 }
