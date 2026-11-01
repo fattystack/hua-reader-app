@@ -25,6 +25,7 @@ struct ReaderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(Trackers.self) private var tracking
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
@@ -42,6 +43,11 @@ struct ReaderView: View {
     @State private var page = 0
     /// The progress save waiting for page turns to settle; see `.onChange(of: page)`.
     @State private var pendingSave: Task<Void, Never>?
+    /// Bookmark taps not yet on the record. A tap changes only this, never the record: changing a record wakes every
+    /// query in the app, and the Library and History behind the reader redraw for it. The taps are written once,
+    /// when they stop, on a chapter change, when the reader closes and when the app leaves the foreground.
+    @State private var pendingBookmarks: PendingBookmarks?
+    @State private var bookmarkSave: Task<Void, Never>?
     @State private var seekToken = 0
     @State private var chrome = false
     @State private var showDisplay = false
@@ -53,6 +59,8 @@ struct ReaderView: View {
     @State private var chapterMotion = ChapterMotion.forward
     @State private var notedFinish = false
     @State private var chapterCache = ChapterLinkCache()
+    /// The open chapter's series, or just the chapter when it has none: the chapter list and the chapter switch only
+    /// ever need those. A query of the whole library would refetch it on every save made while reading.
     @Query private var library: [ComicRecord]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderTapHint.seenKey) private var tapHintSeen = false
@@ -62,11 +70,27 @@ struct ReaderView: View {
     init(comic: ComicRecord) {
         _comic = Bindable(wrappedValue: comic)
         _settings = State(initialValue: ReaderSessionSettings.load(from: .standard, scope: Self.scope(comic)))
+        let id = comic.id
+        if let series = comic.seriesName, !series.isEmpty {
+            let name: String? = series
+            _library = Query(filter: #Predicate<ComicRecord> { $0.seriesName == name })
+        } else {
+            _library = Query(filter: #Predicate<ComicRecord> { $0.id == id })
+        }
     }
 
     private var current: ComicRecord {
-        let id = readingID ?? comic.id
-        return library.first { $0.id == id } ?? comic
+        record(readingID ?? comic.id) ?? comic
+    }
+
+    private func record(_ id: UUID) -> ComicRecord? {
+        library.first { $0.id == id } ?? (id == comic.id ? comic : nil)
+    }
+
+    /// The open chapter's bookmarks, with the taps not yet written.
+    private var bookmarks: [Int] {
+        let current = self.current
+        return PendingBookmarks.shown(pendingBookmarks, chapterID: current.id, saved: current.bookmarks)
     }
 
     /// Mode, scale, background and crop are kept per series; a comic with no series keeps its own.
@@ -166,7 +190,7 @@ struct ReaderView: View {
                 cropBorders: readerOverrideBinding($settings, scope: scope, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
                 scopeTitle: seriesTitle ?? current.title,
-                bookmarks: current.bookmarks,
+                bookmarks: bookmarks,
                 jump: { goTo($0); showDisplay = false },
                 chapters: sequence.ordered,
                 currentChapterID: current.id.uuidString,
@@ -204,6 +228,14 @@ struct ReaderView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             pendingSave?.cancel()
+            writeBookmarks()
+            try? modelContext.save()
+        }
+        // Leaving the app skips onDisappear, and a force quit from the app switcher would lose what is held back.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            pendingSave?.cancel()
+            writeBookmarks()
             try? modelContext.save()
         }
     }
@@ -280,11 +312,8 @@ struct ReaderView: View {
                     page: page,
                     count: pages.count,
                     rtl: current.mode == .rtl,
-                    bookmarked: current.bookmarks.contains(page),
-                    toggleBookmark: {
-                        current.bookmarks = Bookmarks.toggled(current.bookmarks, page: page)
-                        try? modelContext.save()
-                    },
+                    bookmarked: bookmarks.contains(page),
+                    toggleBookmark: toggleBookmark,
                     goTo: goTo,
                     previousChapter: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
                     nextChapter: nextChapter.map { link in { openChapter(link.id, motion: .forward) } },
@@ -299,6 +328,33 @@ struct ReaderView: View {
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .tint(Theme.accent)
+    }
+
+    /// Shows the change at once and writes it once the taps stop; see `pendingBookmarks`.
+    private func toggleBookmark() {
+        let chapter = current
+        // Taps held for another chapter go to it first; a chapter change normally writes them already.
+        if let pendingBookmarks, pendingBookmarks.chapterID != chapter.id { writeBookmarks() }
+        pendingBookmarks = PendingBookmarks.toggled(pendingBookmarks, chapterID: chapter.id, saved: chapter.bookmarks, page: page)
+        bookmarkSave?.cancel()
+        bookmarkSave = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            if writeBookmarks() { try? modelContext.save() }
+        }
+    }
+
+    /// Puts the taps not yet written onto the record of the chapter they were made on, which may no longer be the
+    /// open one. Returns whether the record changed; the caller saves.
+    @discardableResult
+    private func writeBookmarks() -> Bool {
+        bookmarkSave?.cancel()
+        bookmarkSave = nil
+        guard let pending = pendingBookmarks else { return false }
+        pendingBookmarks = nil
+        guard let chapter = record(pending.chapterID), let pages = pending.write(over: chapter.bookmarks) else { return false }
+        chapter.bookmarks = pages
+        return true
     }
 
     private func goTo(_ newPage: Int) {
@@ -459,7 +515,9 @@ struct ReaderView: View {
 
     private func openChapter(_ id: String, motion: ChapterMotion) {
         guard let uuid = UUID(uuidString: id), uuid != current.id else { return }
-        guard let next = library.first(where: { $0.id == uuid }) ?? (uuid == comic.id ? comic : nil) else { return }
+        guard let next = record(uuid) else { return }
+        // The taps belong to the chapter being left; `load` below saves them with it.
+        writeBookmarks()
         var reset = Transaction()
         reset.disablesAnimations = true
         withTransaction(reset) {

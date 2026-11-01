@@ -7,6 +7,35 @@ public enum Bookmarks {
     }
 }
 
+/// Bookmark taps the reader has not written to the chapter's record yet. Only the reader shows bookmarks, so it keeps
+/// a burst of taps here and writes the result once, instead of saving on every tap.
+public struct PendingBookmarks: Equatable, Sendable {
+    /// The chapter the taps were on. Written to that chapter even after the reader has moved to another.
+    public let chapterID: UUID
+    public let pages: [Int]
+
+    public init(chapterID: UUID, pages: [Int]) {
+        self.chapterID = chapterID
+        self.pages = pages
+    }
+
+    /// What the reader shows for `chapterID`: the taps not yet written when they are that chapter's, else `saved`.
+    public static func shown(_ pending: PendingBookmarks?, chapterID: UUID, saved: [Int]) -> [Int] {
+        guard let pending, pending.chapterID == chapterID else { return saved }
+        return pending.pages
+    }
+
+    /// Toggles `page` on top of what is shown for `chapterID`.
+    public static func toggled(_ pending: PendingBookmarks?, chapterID: UUID, saved: [Int], page: Int) -> PendingBookmarks {
+        PendingBookmarks(chapterID: chapterID, pages: Bookmarks.toggled(shown(pending, chapterID: chapterID, saved: saved), page: page))
+    }
+
+    /// The list to write over `saved`, or nil when the taps cancelled out and there is nothing to save.
+    public func write(over saved: [Int]) -> [Int]? {
+        pages == saved ? nil : pages
+    }
+}
+
 /// The chapter/volume line shown under the title in the reader.
 public enum ChapterSubtitle {
     /// A downloaded book (series known) reads "Series / book title"; otherwise "Vol. 3" / "Ch. 12" tokens are parsed from the title.
