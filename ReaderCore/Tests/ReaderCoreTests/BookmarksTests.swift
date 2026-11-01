@@ -8,34 +8,44 @@ import Testing
         #expect(Bookmarks.toggled([2, 5], page: 2) == [5])
     }
 
-    @Test func pendingTapsBuildOnEachOtherAndShowBeforeTheyAreWritten() {
+    @Test func heldTapsBuildOnEachOtherAndShowBeforeTheyAreWritten() {
         let chapter = UUID()
-        var pending = PendingBookmarks.toggled(nil, chapterID: chapter, saved: [5], page: 2)
-        #expect(pending.pages == [2, 5])
-        pending = PendingBookmarks.toggled(pending, chapterID: chapter, saved: [5], page: 7)
-        #expect(pending.pages == [2, 5, 7])
-        pending = PendingBookmarks.toggled(pending, chapterID: chapter, saved: [5], page: 5)
-        #expect(PendingBookmarks.shown(pending, chapterID: chapter, saved: [5]) == [2, 7])
-        #expect(pending.write(over: [5]) == [2, 7])
+        var hold = HeldBookmarks()
+        #expect(hold.shown(chapterID: chapter, saved: [5]) == [5])
+        hold.toggle(page: 2, chapterID: chapter, saved: [5])
+        hold.toggle(page: 7, chapterID: chapter, saved: [5])
+        hold.toggle(page: 5, chapterID: chapter, saved: [5])
+        #expect(hold.shown(chapterID: chapter, saved: [5]) == [2, 7])
+        let written = hold.take(saved: { _ in [5] })
+        #expect(written == [chapter: [2, 7]])
+        #expect(hold.isEmpty)
+        #expect(hold.shown(chapterID: chapter, saved: [2, 7]) == [2, 7])
     }
 
-    @Test func pendingTapsBelongToTheirChapter() {
+    @Test func eachChapterKeepsItsOwnTaps() {
         let first = UUID()
         let second = UUID()
-        let pending = PendingBookmarks.toggled(nil, chapterID: first, saved: [], page: 3)
+        var hold = HeldBookmarks()
+        hold.toggle(page: 3, chapterID: first, saved: [])
         // Another chapter shows its own saved list, and a tap there starts from it.
-        #expect(PendingBookmarks.shown(pending, chapterID: second, saved: [1]) == [1])
-        #expect(PendingBookmarks.toggled(pending, chapterID: second, saved: [1], page: 4) == PendingBookmarks(chapterID: second, pages: [1, 4]))
-        #expect(pending.chapterID == first)
-        #expect(PendingBookmarks.shown(nil, chapterID: first, saved: [8]) == [8])
+        #expect(hold.shown(chapterID: second, saved: [1]) == [1])
+        hold.toggle(page: 4, chapterID: second, saved: [1])
+        let saved: [UUID: [Int]] = [first: [], second: [1]]
+        let written = hold.take(saved: { saved[$0] })
+        #expect(written == [first: [3], second: [1, 4]])
     }
 
-    @Test func tapsThatCancelOutWriteNothing() {
-        let chapter = UUID()
-        let on = PendingBookmarks.toggled(nil, chapterID: chapter, saved: [1], page: 6)
-        let off = PendingBookmarks.toggled(on, chapterID: chapter, saved: [1], page: 6)
-        #expect(off.pages == [1])
-        #expect(off.write(over: [1]) == nil)
+    @Test func tapsThatCancelOutOrLostTheirChapterWriteNothing() {
+        let kept = UUID()
+        let gone = UUID()
+        var hold = HeldBookmarks()
+        hold.toggle(page: 6, chapterID: kept, saved: [1])
+        hold.toggle(page: 6, chapterID: kept, saved: [1])
+        hold.toggle(page: 2, chapterID: gone, saved: [])
+        #expect(!hold.isEmpty)
+        let written = hold.take(saved: { $0 == kept ? [1] : nil })
+        #expect(written.isEmpty)
+        #expect(hold.isEmpty)
     }
 
     @Test func parse() {

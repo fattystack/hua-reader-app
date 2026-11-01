@@ -7,32 +7,32 @@ public enum Bookmarks {
     }
 }
 
-/// Bookmark taps the reader has not written to the chapter's record yet. Only the reader shows bookmarks, so it keeps
-/// a burst of taps here and writes the result once, instead of saving on every tap.
-public struct PendingBookmarks: Equatable, Sendable {
-    /// The chapter the taps were on. Written to that chapter even after the reader has moved to another.
-    public let chapterID: UUID
-    public let pages: [Int]
+/// Bookmark taps the reader holds until it leaves the chapter. Only the reader shows bookmarks, so a tap changes just
+/// this, and the reader writes the result to each chapter's record once: on a chapter change, when it closes and when
+/// the app leaves the foreground.
+public struct HeldBookmarks: Equatable, Sendable {
+    /// Each chapter's bookmarks as the taps left them, by chapter id.
+    private var held: [UUID: [Int]] = [:]
 
-    public init(chapterID: UUID, pages: [Int]) {
-        self.chapterID = chapterID
-        self.pages = pages
-    }
+    public init() {}
 
-    /// What the reader shows for `chapterID`: the taps not yet written when they are that chapter's, else `saved`.
-    public static func shown(_ pending: PendingBookmarks?, chapterID: UUID, saved: [Int]) -> [Int] {
-        guard let pending, pending.chapterID == chapterID else { return saved }
-        return pending.pages
+    public var isEmpty: Bool { held.isEmpty }
+
+    /// What the reader shows for `chapterID`: the held list once a tap has changed it, else `saved`.
+    public func shown(chapterID: UUID, saved: [Int]) -> [Int] {
+        held[chapterID] ?? saved
     }
 
     /// Toggles `page` on top of what is shown for `chapterID`.
-    public static func toggled(_ pending: PendingBookmarks?, chapterID: UUID, saved: [Int], page: Int) -> PendingBookmarks {
-        PendingBookmarks(chapterID: chapterID, pages: Bookmarks.toggled(shown(pending, chapterID: chapterID, saved: saved), page: page))
+    public mutating func toggle(page: Int, chapterID: UUID, saved: [Int]) {
+        held[chapterID] = Bookmarks.toggled(shown(chapterID: chapterID, saved: saved), page: page)
     }
 
-    /// The list to write over `saved`, or nil when the taps cancelled out and there is nothing to save.
-    public func write(over saved: [Int]) -> [Int]? {
-        pages == saved ? nil : pages
+    /// Empties the hold and returns what to write, chapter by chapter. `saved` gives a chapter's stored list; a
+    /// chapter whose taps cancelled out (or that `saved` no longer knows) is left out.
+    public mutating func take(saved: (UUID) -> [Int]?) -> [UUID: [Int]] {
+        defer { held = [:] }
+        return held.filter { id, pages in saved(id).map { $0 != pages } ?? false }
     }
 }
 

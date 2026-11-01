@@ -129,8 +129,8 @@ struct ReaderBottomBar: View {
     let page: Int
     let count: Int
     let rtl: Bool
-    var bookmarked = false
-    var toggleBookmark: (() -> Void)? = nil
+    /// The bookmark disc. It keeps its own state, so a tap redraws only the disc, not this bar or the reader.
+    var bookmark: ReaderBookmarkButton? = nil
     let goTo: (Int) -> Void
     var previousChapter: (() -> Void)? = nil
     var nextChapter: (() -> Void)? = nil
@@ -140,17 +140,7 @@ struct ReaderBottomBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let toggleBookmark {
-                ChromeIconButton(
-                    symbol: bookmarked ? "bookmark.fill" : "bookmark",
-                    label: bookmarked ? "Remove bookmark" : "Bookmark page",
-                    tint: bookmarked ? Theme.accent : .white,
-                    bare: true,
-                    action: toggleBookmark
-                )
-                .padding(8)
-                .readerBarSurface(Circle())
-            }
+            if let bookmark { bookmark }
             HStack(spacing: showsChapterArrows ? 6 : 14) {
                 if showsChapterArrows {
                     rtl ? chapterArrow(next: true) : chapterArrow(next: false)

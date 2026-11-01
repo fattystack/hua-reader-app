@@ -43,11 +43,10 @@ struct ReaderView: View {
     @State private var page = 0
     /// The progress save waiting for page turns to settle; see `.onChange(of: page)`.
     @State private var pendingSave: Task<Void, Never>?
-    /// Bookmark taps not yet on the record. A tap changes only this, never the record: changing a record wakes every
-    /// query in the app, and the Library and History behind the reader redraw for it. The taps are written once,
-    /// when they stop, on a chapter change, when the reader closes and when the app leaves the foreground.
-    @State private var pendingBookmarks: PendingBookmarks?
-    @State private var bookmarkSave: Task<Void, Never>?
+    /// Bookmark taps not yet on the record. A tap changes only this and the bookmark button, never the record or
+    /// anything this view reads: changing a record wakes every query in the app, and redrawing the reader redraws its
+    /// pages. The taps are written on a chapter change, when the reader closes and when the app leaves the foreground.
+    @State private var bookmarkHold = BookmarkHold()
     @State private var seekToken = 0
     @State private var chrome = false
     @State private var showDisplay = false
@@ -85,12 +84,6 @@ struct ReaderView: View {
 
     private func record(_ id: UUID) -> ComicRecord? {
         library.first { $0.id == id } ?? (id == comic.id ? comic : nil)
-    }
-
-    /// The open chapter's bookmarks, with the taps not yet written.
-    private var bookmarks: [Int] {
-        let current = self.current
-        return PendingBookmarks.shown(pendingBookmarks, chapterID: current.id, saved: current.bookmarks)
     }
 
     /// Mode, scale, background and crop are kept per series; a comic with no series keeps its own.
@@ -190,7 +183,7 @@ struct ReaderView: View {
                 cropBorders: readerOverrideBinding($settings, scope: scope, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
                 scopeTitle: seriesTitle ?? current.title,
-                bookmarks: bookmarks,
+                bookmarks: bookmarkHold.shown(chapterID: current.id, saved: current.bookmarks),
                 jump: { goTo($0); showDisplay = false },
                 chapters: sequence.ordered,
                 currentChapterID: current.id.uuidString,
@@ -313,8 +306,7 @@ struct ReaderView: View {
                     page: page,
                     count: pages.count,
                     rtl: current.mode == .rtl,
-                    bookmarked: bookmarks.contains(page),
-                    toggleBookmark: toggleBookmark,
+                    bookmark: ReaderBookmarkButton(hold: bookmarkHold, chapterID: current.id, saved: current.bookmarks, page: page),
                     goTo: goTo,
                     previousChapter: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
                     nextChapter: nextChapter.map { link in { openChapter(link.id, motion: .forward) } },
@@ -331,31 +323,13 @@ struct ReaderView: View {
         .tint(Theme.accent)
     }
 
-    /// Shows the change at once and writes it once the taps stop; see `pendingBookmarks`.
-    private func toggleBookmark() {
-        let chapter = current
-        // Taps held for another chapter go to it first; a chapter change normally writes them already.
-        if let pendingBookmarks, pendingBookmarks.chapterID != chapter.id { writeBookmarks() }
-        pendingBookmarks = PendingBookmarks.toggled(pendingBookmarks, chapterID: chapter.id, saved: chapter.bookmarks, page: page)
-        bookmarkSave?.cancel()
-        bookmarkSave = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            if writeBookmarks() { try? modelContext.save() }
-        }
-    }
-
-    /// Puts the taps not yet written onto the record of the chapter they were made on, which may no longer be the
-    /// open one. Returns whether the record changed; the caller saves.
+    /// Puts the held taps onto the records of the chapters they were made on, which may no longer be the open one.
+    /// Returns whether a record changed; the caller saves.
     @discardableResult
     private func writeBookmarks() -> Bool {
-        bookmarkSave?.cancel()
-        bookmarkSave = nil
-        guard let pending = pendingBookmarks else { return false }
-        pendingBookmarks = nil
-        guard let chapter = record(pending.chapterID), let pages = pending.write(over: chapter.bookmarks) else { return false }
-        chapter.bookmarks = pages
-        return true
+        let written = bookmarkHold.take { record($0)?.bookmarks }
+        for (id, pages) in written { record(id)?.bookmarks = pages }
+        return !written.isEmpty
     }
 
     private func goTo(_ newPage: Int) {

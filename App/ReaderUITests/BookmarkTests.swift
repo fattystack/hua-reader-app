@@ -1,7 +1,7 @@
 import XCTest
 
-/// A bookmark tap shows at once but is written to the store later: when the taps stop, on a chapter change, when the
-/// reader closes and when the app leaves the foreground. Each test relaunches without a reset, so it checks the store.
+/// A bookmark tap shows at once but is written to the store only on the way out: on a chapter change, when the reader
+/// closes and when the app leaves the foreground. Each test relaunches without a reset, so it checks the store.
 @MainActor
 final class BookmarkTests: ReaderUITestCase {
     private let language = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -105,7 +105,7 @@ final class BookmarkTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
     }
 
-    func testRapidTapsShowAtOnceAndAreWrittenWhenTheyStop() {
+    func testRapidTapsShowAtOnceAndAreWrittenOnClose() {
         app.launchArguments = ["-UITestSeedLibrary", "-UITestSeries"] + language
         XCUIDevice.shared.orientation = .portrait
         app.launch()
@@ -116,10 +116,14 @@ final class BookmarkTests: ReaderUITestCase {
         // taken from the button would look it up again and find nothing after the first.
         let frame = button.frame
         let spot = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        spot.tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5), "on at once")
+        spot.tap()
+        XCTAssertTrue(app.buttons["Bookmark page"].waitForExistence(timeout: 5), "off at once")
         for _ in 0..<5 { spot.tap() }
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
-        // Past the pause the reader waits for after the last tap, then a kill with the reader still open.
-        sleep(4)
+        app.buttons["Back to library"].tap()
+        XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 10))
 
         relaunchKeepingLibrary()
         openSampleChrome()
