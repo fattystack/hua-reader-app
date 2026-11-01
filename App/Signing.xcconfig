@@ -1,0 +1,4 @@
+// The signing team lives here rather than in project.yml, so regenerating the project never clears it.
+// App/Local.xcconfig is not committed: it holds one line, `DEVELOPMENT_TEAM = ABCDE12345` (your Team ID).
+// scripts/update.sh writes it from the Team last picked in Xcode's Signing & Capabilities; you can also write it yourself.
+#include? "Local.xcconfig"
