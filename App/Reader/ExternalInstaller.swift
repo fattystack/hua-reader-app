@@ -3,13 +3,14 @@ import ReaderCore
 import SwiftData
 
 enum ExternalInstallError: LocalizedError, Equatable {
-    case download, otherRepository, keyChanged
+    case download, otherRepository, keyChanged, repositoryRemoved
 
     var errorDescription: String? {
         switch self {
         case .download: "Couldn’t download this source. Check your connection and try again."
         case .otherRepository: "This source is installed from another repository or signing key. Uninstall it first to switch."
         case .keyChanged: "This repository’s signing key changed. Remove and add the repository again to trust the new key."
+        case .repositoryRemoved: "The repository this source came from was removed. Add it again to update the source."
         }
     }
 }
@@ -70,6 +71,28 @@ extension ExternalSources {
         record.apply(source, repoURL: repo.url, fingerprint: repo.fingerprint)
         try context.save()
         await ExternalSourceRegistry.shared.forget(pkg)
+    }
+
+    /// The Update button on an installed source. The repository is read again first, so a flag left from an earlier check
+    /// never installs a build the repository no longer lists; a source that turns out to be current only loses its flag.
+    /// The same signing-key checks as an install apply.
+    @MainActor
+    static func update(_ record: InstalledExtensionRecord, in context: ModelContext) async throws {
+        // Read before any wait: the record can be uninstalled while the repository loads.
+        let pkg = record.pkg
+        let repoURL = record.repoURL
+        let installedVersion = record.versionCode
+        let repos = try context.fetch(FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == repoURL }))
+        guard let repo = repos.first(where: { !$0.isNovelPlugins }), let url = URL(string: repo.url) else {
+            throw ExternalInstallError.repositoryRemoved
+        }
+        let fresh = try await load(url)
+        repo.apply(fresh)
+        guard let source = fresh.sources.first(where: { $0.packageName == pkg }), source.isUpdate(over: installedVersion) else {
+            noteUpdates(from: fresh, in: context)
+            return
+        }
+        try await install(source, from: repo, in: context)
     }
 
     /// Drops records whose APK is missing, as after a device restore (APKs are excluded from backups).

@@ -888,6 +888,7 @@ struct ReaderSettingsPage<More: View>: View {
     @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var background = ReaderBackground.black
     @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
+    @AppStorage(PageJoin.enabledKey) private var joinPages = true
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
@@ -908,6 +909,7 @@ struct ReaderSettingsPage<More: View>: View {
                 ReaderMenuRow(title: "Side padding", selection: $sidePadding, options: PageLayoutSettings.sidePaddingOptions) { "\($0)%" }
                 ReaderMenuRow(title: "Background", selection: $background, options: ReaderBackground.allCases) { $0.label }
                 Toggle("Crop borders", isOn: $cropBorders)
+                Toggle("Join split pages", isOn: $joinPages)
                 Toggle("Keep screen on", isOn: $keepAwake)
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     Toggle("Two-page spreads in landscape", isOn: $spreads)
@@ -915,7 +917,7 @@ struct ReaderSettingsPage<More: View>: View {
             } header: {
                 ListHeader("Defaults for new series")
             } footer: {
-                Text("Scale and crop borders apply to paged reading.")
+                Text("Scale, crop borders and Join split pages apply to paged reading. Join split pages shows a page that a source cut into pieces as one page.")
             }
             Section {
                 Toggle("Night light", isOn: $nightLight)

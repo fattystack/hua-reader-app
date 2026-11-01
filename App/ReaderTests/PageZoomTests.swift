@@ -16,7 +16,7 @@ final class PageZoomTests: XCTestCase {
         }
         try XCTUnwrap(page.pngData()).write(to: url)
 
-        let view = ZoomingPageView(urls: [url], rtl: false)
+        let view = ZoomingPageView(pages: [[url]], rtl: false)
         view.frame = CGRect(x: 0, y: 0, width: 200, height: 400)
         view.layoutIfNeeded()
         let imageView = try XCTUnwrap(view.subviews.flatMap(\.subviews).compactMap { $0 as? UIImageView }.first)

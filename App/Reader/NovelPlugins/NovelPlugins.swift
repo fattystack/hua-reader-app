@@ -56,6 +56,27 @@ enum NovelPlugins {
         try context.save()
     }
 
+    /// The Update button on an installed plugin. The list is read again first, so a flag left from an earlier check never
+    /// installs a version the repository no longer lists; a plugin that turns out to be current only loses its flag.
+    @MainActor
+    static func update(_ record: InstalledNovelPluginRecord, in context: ModelContext) async throws {
+        // Read before any wait: the record can be uninstalled while the list loads.
+        let id = record.pluginID
+        let repoURL = record.repoURL
+        let installedVersion = record.version
+        let repos = try context.fetch(FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == repoURL }))
+        guard let repo = repos.first(where: \.isNovelPlugins), let url = URL(string: repo.url) else {
+            throw ExternalInstallError.repositoryRemoved
+        }
+        let items = try await loadRepo(url)
+        repo.apply(novelPlugins: items)
+        guard let item = items.first(where: { $0.id == id }), item.isUpdate(over: installedVersion) else {
+            noteUpdates(from: items, repoURL: repo.url, in: context)
+            return
+        }
+        try await install(item, from: repo, in: context)
+    }
+
     /// Removes the script and the plugin's stored values. Library entries from it stay and show as not installed.
     @MainActor
     static func uninstall(_ record: InstalledNovelPluginRecord, in context: ModelContext) {
