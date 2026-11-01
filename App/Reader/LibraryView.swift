@@ -73,7 +73,8 @@ struct LibraryView: View {
             }
             .themedPage()
             .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.large)
+            // Large type on the same row as the ☰ pill; `.large` would put the title on its own row under the bar.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
