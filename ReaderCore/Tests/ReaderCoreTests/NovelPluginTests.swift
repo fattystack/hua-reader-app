@@ -115,6 +115,10 @@ import Testing
         #expect(inline.contains("<body><p>Kept. </p></body>"))
         let story = NovelPluginChapterPage.html(title: "T", body: "<p>If you find any errors, tell her.</p><p>She did, as soon as possible.</p>")
         #expect(story.contains("tell her.</p><p>She did"))
+        let line = "<p>\"If you find any errors, fix them as soon as possible,\" she said.</p>"
+        #expect(NovelPluginChapterPage.html(title: "T", body: line).contains(line))
+        let bold = NovelPluginChapterPage.html(title: "T", body: "<p><strong>If you find any errors</strong> let us know as soon as possible.</p>")
+        #expect(bold.contains("<strong>If you find any errors</strong>"))
     }
 
     @Test func backupKeepsTheRepositoryKind() throws {

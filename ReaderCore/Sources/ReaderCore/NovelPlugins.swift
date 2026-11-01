@@ -290,10 +290,11 @@ public enum NovelPluginChapterPage {
         return text.replacingOccurrences(of: marker, with: "")
     }
 
-    /// The notice runs from its first words to "as soon as possible", inside one paragraph (the "<report chapter>" in
-    /// the middle may be a link or escaped text).
+    /// The notice runs from its first words through "let us know" to "as soon as possible". Between them it crosses no
+    /// tag but a link (the "<report chapter>" may be one, or escaped text), so it stays in one paragraph and never
+    /// leaves an inline tag half removed.
     private static let notices: [NSRegularExpression] = [
-        #"If you find any errors(?:(?!</(?:p|div)\b)[\s\S]){0,400}?as soon as possible\.?"#,
+        #"If you find any errors(?:[^<]|</?a\b[^>]*>){0,300}?let us know(?:[^<]|</?a\b[^>]*>){0,200}?as soon as possible\.?"#,
     ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
     private static let emptyWrapper = try! NSRegularExpression(
