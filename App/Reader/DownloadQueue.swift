@@ -137,7 +137,7 @@ final class DownloadQueue {
                     let file = try await fetch(report)
                     try Task.checkCancellation()
                     // shortcut: the temp file is left for the system to purge.
-                    let added = await importer.importFiles([SecurityScope(file)], context: context, series: item.series)
+                    let added = await importer.importFiles([SecurityScope(file)], context: context, series: item.series, quiet: true)
                     if Task.isCancelled { break }
                     if added { state.finish(item.id) } else { state.fail(item.id, "Couldn't import this file.") }
                 } catch {

@@ -105,7 +105,7 @@ struct RootTabView: View {
             Task { await importer.importOpenedFile(token, context: modelContext) }
         }
         .overlay {
-            if importer.isImporting {
+            if importer.showsProgress {
                 ImportProgressOverlay(controller: importer)
             }
         }
