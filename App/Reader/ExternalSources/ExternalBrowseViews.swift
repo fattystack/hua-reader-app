@@ -173,8 +173,7 @@ struct ExternalSourceView: View {
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(.coverPress)
-                    .externalLibraryActions(library, pkg: route.pkg, source: selected, series: series, saved: entry)
+                    .externalLibraryActions(library, pkg: route.pkg, source: selected, series: series, saved: entry, style: .coverPress)
                     .onAppear { if series == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
             }

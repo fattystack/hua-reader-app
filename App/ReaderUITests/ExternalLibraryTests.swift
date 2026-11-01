@@ -1,6 +1,6 @@
 import XCTest
 
-/// Saving a series from an installed source: the series page button, the long-press menu in Browse, the badge, the Library tab
+/// Saving a series from an installed source: the series page button, a hold on a Browse cover, the badge, the Library tab
 /// and what happens after a relaunch or an uninstall. The fixture source answers; no real package runs.
 @MainActor
 final class ExternalLibraryTests: ReaderUITestCase {
@@ -78,44 +78,33 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 10), "opens the series page again")
     }
 
-    func testLongPressMenuInBrowseAddsAndRemoves() {
+    func testHoldInBrowseAddsAndRemovesWithoutAMenu() {
         installFixtureSource()
         openFixtureGrid()
         snap("10-browse-grid")
 
         let cover = app.buttons["Fixture Popular Two"]
         cover.press(forDuration: 1.0)
-        let add = app.buttons["Add to Library"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5), "long-press opens the system context menu")
-        add.tap()
-        XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5), "a hold adds at once")
         snap("11-browse-added-toast")
         XCTAssertEqual(cover.value as? String, "In Library")
+        XCTAssertFalse(app.buttons["Add to Library"].exists, "no menu to pick from")
+        XCTAssertFalse(app.buttons["In Library"].waitForExistence(timeout: 2), "the release that ends the hold does not open the series")
 
         cover.press(forDuration: 1.0)
-        let remove = app.buttons["Remove from Library"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Open"].exists)
-        snap("12-browse-context-menu")
-
-        app.buttons["Open"].tap()
-        XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 10), "Open goes to the series page, which knows it is saved")
-        app.navigationBars.buttons.firstMatch.tap()
-
-        cover.press(forDuration: 1.0)
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
+        XCTAssertTrue(app.staticTexts["Removed from Library"].waitForExistence(timeout: 5), "holding again takes it out")
+        XCTAssertFalse(app.buttons["Remove from Library"].exists, "nothing to confirm")
         XCTAssertNotEqual(cover.value as? String, "In Library")
-        snap("13-browse-removed")
+        snap("12-browse-removed-toast")
+
+        cover.tap()
+        XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10), "a plain tap still opens the series page")
     }
 
     func testUninstalledSourceStaysListedAsNotInstalled() {
         installFixtureSource()
         openFixtureGrid()
         app.buttons["Fixture Popular One"].press(forDuration: 1.0)
-        let add = app.buttons["Add to Library"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
-        add.tap()
         XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
 
         openExtensions()

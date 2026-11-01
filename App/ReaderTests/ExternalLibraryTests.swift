@@ -170,4 +170,21 @@ final class ExternalLibraryTests: XCTestCase {
         let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/b"))
         XCTAssertEqual(entry.categoryID, category.id.uuidString)
     }
+
+    func testHoldTogglesWithoutAskingForACategory() throws {
+        let context = ModelContext(try container())
+        let controller = ExternalLibraryController()
+        context.insert(CategoryRecord(name: "Reading"))
+
+        controller.toggle(series("/series/a"), pkg: pkg, source: 0, saved: nil, context: context)
+        XCTAssertNil(controller.pending, "a hold never asks, even with categories")
+        XCTAssertEqual(controller.toast, "Added to Library")
+        let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertTrue(entry.inLibrary)
+        XCTAssertNil(entry.categoryID)
+
+        controller.toggle(series("/series/a"), pkg: pkg, source: 0, saved: entry, context: context)
+        XCTAssertEqual(controller.toast, "Removed from Library")
+        XCTAssertNil(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"), "never read, so nothing is kept")
+    }
 }

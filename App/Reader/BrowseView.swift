@@ -468,8 +468,9 @@ struct BrowseView: View {
                     .browseRow(hairline: index > 0 || group.failure != nil, inset: BrowseRow.padding + 44 + BrowseRow.gap)
                     .accessibilityElement(children: .combine)
                 }
-                .buttonStyle(.browseRow)
-                .externalLibraryActions(library, pkg: group.package.pkg, source: group.source, series: series, saved: entry)
+                .externalLibraryActions(
+                    library, pkg: group.package.pkg, source: group.source, series: series, saved: entry, style: .browseRow
+                )
             }
         }
     }
