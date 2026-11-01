@@ -17,22 +17,6 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(ImportController.self) private var importer
-    @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
-    @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
-    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
-    @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
-    @Query private var extensions: [InstalledExtensionRecord]
-    @Query private var novelPlugins: [InstalledNovelPluginRecord]
-    /// Only the newest update is needed (for the dot on Updates), so only it is fetched.
-    @Query(LibraryView.newestUpdate) private var updates: [UpdateRecord]
-
-    private static var newestUpdate: FetchDescriptor<UpdateRecord> {
-        var descriptor = FetchDescriptor<UpdateRecord>(sortBy: [SortDescriptor(\.foundAt, order: .reverse)])
-        descriptor.fetchLimit = 1
-        return descriptor
-    }
-    @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
@@ -50,6 +34,9 @@ struct LibraryView: View {
     @State private var resumeID: UUID?
     @State private var pendingDeleteID: String?
     @State private var path = NavigationPath()
+    /// What the screen shows, built from the store by `LibraryFeed`; nil until the first build lands. While a
+    /// full-screen reader is open the feed is paused and this is kept, so the list keeps its items and scroll position.
+    @State private var feed: LibraryFeedData?
 
     /// Legacy keys are read only when the combined state is missing, so a later edit is not overwritten by them.
     private var screen: LibraryScreenState {
@@ -60,18 +47,6 @@ struct LibraryView: View {
 
     private var filter: CategoryFilter { CategoryFilter.from(storageKey: filterRaw) }
 
-    /// The pills are All plus the user's categories; a stored Default or deleted-category choice falls back to All.
-    private var resolvedFilter: CategoryFilter {
-        switch filter {
-        case .uncategorized:
-            return .all
-        case .category(let id) where !categories.contains(where: { $0.id.uuidString == id }):
-            return .all
-        default:
-            return filter
-        }
-    }
-
     /// Three columns on iPhone; iPad keeps a flowing grid of about the same cover size.
     private var columns: [GridItem] {
         if sizeClass == .compact {
@@ -80,24 +55,20 @@ struct LibraryView: View {
         return [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: Theme.gridColumnGap)]
     }
 
-    private var hasUnreadUpdates: Bool {
-        UpdateFeed.hasUnseen(
-            newestFoundAt: updates.first?.foundAt,
-            seenAt: updatesSeenAt > 0 ? Date(timeIntervalSince1970: updatesSeenAt) : nil
-        )
-    }
-
     var body: some View {
         let state = screen
-        let snapshot = snapshot(state)
-        let pendingEntry = snapshot.entries.first { $0.id == pendingDeleteID }
+        let data = feed ?? LibraryFeedData()
+        let pendingEntry = data.entries.first { $0.id == pendingDeleteID }
         let pending = pendingEntry?.comics ?? []
         NavigationStack(path: $path) {
             Group {
-                if snapshot.all.isEmpty {
+                if feed == nil {
+                    // The first build has not landed yet; the empty-library message would flash here.
+                    Color.clear
+                } else if data.all.isEmpty {
                     emptyLibrary
                 } else {
-                    content(snapshot, state: state)
+                    content(data, state: state)
                 }
             }
             .navigationTitle("Library")
@@ -108,7 +79,7 @@ struct LibraryView: View {
                 UpdatesView(segment: page == .history ? .history : .newChapters) { open($0) }
             }
             .navigationDestination(for: UUID.self) { id in
-                if let comic = comics.first(where: { $0.id == id }) { ComicDetailView(comic: comic) }
+                if let comic = data.comicsByID[id] { ComicDetailView(comic: comic) }
             }
             .navigationDestination(for: LocalSeriesRoute.self) { LocalSeriesView(route: $0) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
@@ -145,71 +116,29 @@ struct LibraryView: View {
             .onDisappear { menuOpen = false }
             .onChange(of: path.count) { _, _ in menuOpen = false }
         }
-    }
-
-    private func snapshot(_ state: LibraryScreenState) -> LibrarySnapshot {
-        let known = Set(categories.map { $0.id.uuidString })
-        let chapters = comics.map { comic in
-            LibraryChapterInput(
-                id: comic.id.uuidString,
-                title: comic.title,
-                seriesName: comic.seriesName,
-                addedAt: comic.addedAt,
-                lastReadAt: comic.lastReadAt,
-                categoryID: comic.category?.id.uuidString,
-                // Manga keeps the exact last-page rule; the percentage rounds up and would finish a long file one page early.
-                finished: comic.isNovel ? comic.progress == .finished : comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
-                onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold,
-                contentType: comic.contentType
-            )
+        .background {
+            // Left out while a full-screen reader covers the Library: its queries would refetch, and this screen
+            // rebuild, on every save made while reading. It comes back, and fetches once, when the reader closes.
+            if !ReaderPresence.shared.isOpen {
+                LibraryFeed(state: state, filter: filter, query: query, feed: $feed).equatable()
+            }
         }
-        let savedInputs = savedSeries.map { series in
-            LibrarySavedInput(
-                id: stableID(series),
-                title: series.title,
-                alternativeTitles: series.alternativeTitles,
-                addedAt: series.addedAt,
-                lastReadAt: series.lastReadAt,
-                categoryID: series.categoryID.flatMap { known.contains($0) ? $0 : nil },
-                source: sourceKind(series),
-                lastChapter: series.lastChapter,
-                chapterCount: series.chapterCount,
-                onHold: series.statusRaw == SeriesStatus.storedOnHold,
-                contentType: series.contentType
-            )
-        }
-        let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
-        let shown = LibraryCatalog.sorted(
-            LibraryCatalog.filtered(all, category: resolvedFilter, filters: state.filters, query: query),
-            by: state.ordering
-        )
-        // Default (uncategorised) is not a pill in v4; those series are under All.
-        let tabs = LibraryCatalog.tabs(
-            series: all,
-            categories: categories.map { ($0.id.uuidString, $0.name) },
-            filters: state.filters,
-            query: query
-        ).filter { $0.filter != .uncategorized }
-        let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
-        let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        let entries = shown.map { entry(for: $0, comicsByID: comicsByID, savedByID: savedByID) }
-        return LibrarySnapshot(all: all, entries: entries, tabs: tabs)
     }
 
     @ViewBuilder
-    private func content(_ snapshot: LibrarySnapshot, state: LibraryScreenState) -> some View {
+    private func content(_ data: LibraryFeedData, state: LibraryScreenState) -> some View {
         let display = state.display
         // The pills are the user's categories; with none there is nothing to pick, so the row goes.
-        let showPills = !categories.isEmpty
-        let resume = continueTarget(snapshot)
+        let showPills = !data.categories.isEmpty
+        let resume = data.resume
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if showPills {
                     // The 44pt tap targets add 6pt above the 32pt pills, so 14 here reads as 20 from the title.
-                    categoryPills(snapshot.tabs).padding(.top, 14)
+                    categoryPills(data.tabs, selected: data.filter).padding(.top, 14)
                 }
                 if let resume {
-                    LibraryContinueCard(target: resume)
+                    LibraryContinueCard(target: continueTarget(resume))
                         .padding(.horizontal, Theme.margin)
                         .padding(.top, showPills ? 24 : 20)
                 }
@@ -232,7 +161,7 @@ struct LibraryView: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 20)
                 }
-                if snapshot.entries.isEmpty {
+                if data.entries.isEmpty {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView {
                             Label("No series match", systemImage: "line.3.horizontal.decrease")
@@ -248,7 +177,7 @@ struct LibraryView: View {
                     }
                 } else if display.grid {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.gridRowGap) {
-                        ForEach(snapshot.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
+                        ForEach(data.entries) { entry in seriesLink(entry) { gridCard(entry, display: display) } }
                     }
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, showPills || resume != nil ? 28 : 20)
@@ -256,7 +185,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library-grid")
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(snapshot.entries) { entry in seriesLink(entry) { listRow(entry) } }
+                        ForEach(data.entries) { entry in seriesLink(entry) { listRow(entry) } }
                     }
                     .padding(.top, showPills || resume != nil ? 20 : 8)
                     .padding(.bottom, 24)
@@ -267,11 +196,11 @@ struct LibraryView: View {
     }
 
     /// Quiet pills: the selected one on the raised surface, the rest plain grey. No counts; those live in the filter sheet.
-    private func categoryPills(_ tabs: [LibraryTab]) -> some View {
+    private func categoryPills(_ tabs: [LibraryTab], selected filter: CategoryFilter) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(tabs) { tab in
-                    let selected = tab.filter == resolvedFilter
+                    let selected = tab.filter == filter
                     Button { filterRaw = tab.filter.storageKey } label: {
                         Text(tab.title)
                             .font(.system(size: 15, weight: selected ? .semibold : .medium))
@@ -291,69 +220,21 @@ struct LibraryView: View {
         }
     }
 
-    /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
-    /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
-    private func continueTarget(_ snapshot: LibrarySnapshot) -> LibraryContinueTarget? {
-        let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
-        let savedByID = Dictionary(savedSeries.map { ("saved:" + stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        var candidates = comics.map { comic in
-            ContinueCandidate(
-                id: comic.id.uuidString, lastReadAt: comic.lastReadAt, finished: comic.progress == .finished,
-                hiddenAt: comic.hiddenFromHistoryAt
-            )
-        }
-        candidates += savedSeries.map { series in
-            ContinueCandidate(
-                id: "saved:" + stableID(series), lastReadAt: series.lastReadAt,
-                // The series record only knows the last chapter opened; reaching the last one counts as finished.
-                finished: series.chapterCount > 0 && series.lastChapter >= series.chapterCount,
-                hiddenAt: series.hiddenFromHistoryAt
-            )
-        }
-        guard let pick = LibraryContinue.pick(candidates) else { return nil }
-        if let comic = comicsByID[pick.id] {
-            let left = LibraryContinue.pagesLeftText(comic.libraryItem().pagesLeft)
-                ?? SeriesDetailCopy.pageText(page: comic.lastPage + 1, of: comic.pageCount)
-            let chapter = comic.seriesName.flatMap { $0.isEmpty ? nil : comic.title }
-            return LibraryContinueTarget(
-                title: comic.seriesName.flatMap { $0.isEmpty ? nil : $0 } ?? comic.title,
-                detail: [chapter, left].compactMap { $0 }.joined(separator: " · "),
-                fraction: comic.progress.fraction,
-                cover: seriesCover(for: comic, snapshot: snapshot, comicsByID: comicsByID),
-                hint: "Opens the reader at the saved page",
-                open: { resumeID = comic.id }
-            )
-        }
-        guard let series = savedByID[pick.id],
-              let library = snapshot.all.first(where: { $0.origin == .saved(stableID(series)) }) else { return nil }
-        let files = library.chapterIDs.compactMap { comicsByID[$0] }
-        let target = destination(library, files: files, saved: series)
-        // A card that could not open anything would be a dead button.
-        if case .blocked = target { return nil }
-        return LibraryContinueTarget(
-            title: series.title,
-            detail: [series.lastChapterTitle, "Page \(series.lastPage + 1)"].compactMap { $0 }.joined(separator: " · "),
-            fraction: series.chapterCount > 0 ? Double(series.lastChapter) / Double(series.chapterCount) : nil,
-            cover: cover(saved: series, file: library.coverChapterID.flatMap { comicsByID[$0] } ?? files.first),
-            hint: "Opens the series",
-            open: { open(target) }
+    /// The Continue card for what the feed picked: a comic opens the reader, a saved series its page.
+    private func continueTarget(_ resume: LibraryResume) -> LibraryContinueTarget {
+        LibraryContinueTarget(
+            title: resume.title,
+            detail: resume.detail,
+            fraction: resume.fraction,
+            cover: resume.cover,
+            hint: resume.hint,
+            open: {
+                switch resume.action {
+                case .reader(let id): resumeID = id
+                case .series(let destination): open(destination)
+                }
+            }
         )
-    }
-
-    /// The cover the Library grid shows for the series a file belongs to, so the Continue card
-    /// shows the series cover rather than the first page of the chapter being read.
-    private func seriesCover(
-        for comic: ComicRecord,
-        snapshot: LibrarySnapshot,
-        comicsByID: [String: ComicRecord]
-    ) -> LibraryCover {
-        let id = comic.id.uuidString
-        guard let series = snapshot.all.first(where: { $0.chapterIDs.contains(id) }) else {
-            return .file(comic.id, comic.coverFileName)
-        }
-        // Keyed like `snapshot(_:)`: `entry(for:)` looks saved series up by their bare stable ID.
-        let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
-        return entry(for: series, comicsByID: comicsByID, savedByID: savedByID).cover
     }
 
     /// Pushes a series destination from somewhere other than a row.
@@ -544,7 +425,7 @@ struct LibraryView: View {
     private func headerMenu(_ state: LibraryScreenState) -> some View {
         LibraryHeaderMenu(
             isOpen: $menuOpen,
-            hasNewChapters: hasUnreadUpdates,
+            hasNewChapters: feed?.hasUnreadUpdates ?? false,
             filterCount: state.filters.activeCount,
             history: { openPage(.history) },
             updates: { openPage(.updates) },
@@ -577,8 +458,8 @@ struct LibraryView: View {
         Button("Mark as unread", systemImage: "circle") { markUnread(entry) }
         Menu("Category", systemImage: "folder") {
             Button("None") { assign(entry, category: nil) }
-            ForEach(categories) { category in
-                Button(category.name) { assign(entry, category: category) }
+            ForEach(feed?.categories ?? []) { category in
+                Button(category.name) { assign(entry, category: category.record) }
             }
         }
         if entry.saved != nil, !entry.comics.isEmpty {
@@ -600,7 +481,7 @@ struct LibraryView: View {
 
     /// Opens the files already on this device, including when the card itself opens the server.
     private func openDownloaded(_ entry: LibraryEntry) {
-        switch filesDestination(name: entry.series.title, files: entry.comics) {
+        switch LibraryFeedBuilder.filesDestination(name: entry.series.title, files: entry.comics) {
         case .comic(let id): path.append(id)
         case .local(let route): path.append(route)
         default: break
@@ -683,80 +564,6 @@ struct LibraryView: View {
         pendingDeleteID = nil
     }
 
-    private func entry(
-        for series: LibrarySeries,
-        comicsByID: [String: ComicRecord],
-        savedByID: [String: SavedSeries]
-    ) -> LibraryEntry {
-        let files = series.chapterIDs.compactMap { comicsByID[$0] }
-        let saved: SavedSeries? = {
-            if case .saved(let id) = series.origin { return savedByID[id] }
-            return nil
-        }()
-        let coverComic = series.coverChapterID.flatMap { comicsByID[$0] } ?? files.first
-        return LibraryEntry(
-            series: series,
-            comics: files,
-            saved: saved,
-            destination: destination(series, files: files, saved: saved),
-            cover: cover(saved: saved, file: coverComic)
-        )
-    }
-
-    private func destination(_ series: LibrarySeries, files: [ComicRecord], saved: SavedSeries?) -> LibraryDestination {
-        switch series.origin {
-        case .comic(let id):
-            guard let uuid = UUID(uuidString: id) else { return .blocked("Missing comic") }
-            return .comic(uuid)
-        case .local(let name):
-            return filesDestination(name: name, files: files)
-        case .saved:
-            guard let saved else {
-                return files.isEmpty ? .blocked("Missing series") : filesDestination(name: series.title, files: files)
-            }
-            let remote = destination(saved)
-            // Downloaded only, a missing server, or an uninstalled source: the files on this device are the series.
-            if !files.isEmpty, downloadedOnly || isBlocked(remote) {
-                return filesDestination(name: series.title, files: files)
-            }
-            return remote
-        }
-    }
-
-    private func filesDestination(name: String, files: [ComicRecord]) -> LibraryDestination {
-        if files.count == 1, let only = files.first { return .comic(only.id) }
-        return .local(LocalSeriesRoute(name: name, chapterIDs: files.map(\.id)))
-    }
-
-    private func isBlocked(_ destination: LibraryDestination) -> Bool {
-        if case .blocked = destination { return true }
-        return false
-    }
-
-    private func destination(_ saved: SavedSeries) -> LibraryDestination {
-        .of(saved, servers: servers, extensions: extensions, novelPlugins: novelPlugins)
-    }
-
-    private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
-        LibraryCover.of(
-            saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions, novelPlugins: novelPlugins
-        )
-    }
-
-    private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
-        if series.isExternal { return .external }
-        return switch servers.first(where: { $0.id == series.serverID })?.kind {
-        case .komga: .komga
-        case .kavita: .kavita
-        case .opds, .none: .opds
-        }
-    }
-
-    private func stableID(_ series: SavedSeries) -> String {
-        if let key = series.externalKey { return key }
-        return "\(series.serverID?.uuidString ?? "none")|\(series.seriesID)"
-    }
-
     private func gridLabel(_ series: LibrarySeries, blocked: String?) -> String {
         let progress: String
         if series.total <= 0 {
@@ -792,13 +599,324 @@ struct LibraryView: View {
     }
 }
 
-private struct LibrarySnapshot {
-    var all: [LibrarySeries]
-    var entries: [LibraryEntry]
-    var tabs: [LibraryTab]
+/// Everything the Library screen draws, built from the store by `LibraryFeed`. Equatable, so the screen redraws when
+/// something it shows changes rather than on every save.
+private struct LibraryFeedData: Equatable {
+    var all: [LibrarySeries] = []
+    var entries: [LibraryEntry] = []
+    var tabs: [LibraryTab] = []
+    /// The selected pill: the stored choice, or All when it is Default or a deleted category.
+    var filter: CategoryFilter = .all
+    var categories: [LibraryCategoryChoice] = []
+    var resume: LibraryResume?
+    var hasUnreadUpdates = false
+    /// Every comic, for the detail page pushed by id.
+    var comicsByID: [UUID: ComicRecord] = [:]
 }
 
-private struct LibraryEntry: Identifiable {
+/// A category as a pill or a menu item. The name is copied so drawing it reads no record.
+private struct LibraryCategoryChoice: Equatable, Identifiable {
+    var id: String
+    var name: String
+    var record: CategoryRecord
+}
+
+/// What the Continue card shows. The tap is a value rather than a closure, so the feed can compare it.
+private struct LibraryResume: Equatable {
+    enum Action: Equatable {
+        case reader(UUID)
+        case series(LibraryDestination)
+    }
+
+    var title: String
+    var detail: String
+    var fraction: Double?
+    var cover: LibraryCover
+    var hint: String
+    var action: Action
+}
+
+/// The Library's queries, in a view that draws nothing. It builds `LibraryFeedData` from them and hands it to the
+/// screen when it changes, so the screen's own body does no fetching or sorting. The screen leaves it out while a
+/// full-screen reader is open.
+private struct LibraryFeed: View, Equatable {
+    let state: LibraryScreenState
+    let filter: CategoryFilter
+    let query: String
+    @Binding var feed: LibraryFeedData?
+
+    @Query(sort: \ComicRecord.addedAt, order: .reverse) private var comics: [ComicRecord]
+    @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary }, sort: \SavedSeries.addedAt, order: .reverse) private var savedSeries: [SavedSeries]
+    @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
+    @Query private var extensions: [InstalledExtensionRecord]
+    @Query private var novelPlugins: [InstalledNovelPluginRecord]
+    /// Only the newest update is needed (for the dot on Updates), so only it is fetched.
+    @Query(LibraryFeed.newestUpdate) private var updates: [UpdateRecord]
+    @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
+    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
+
+    private static var newestUpdate: FetchDescriptor<UpdateRecord> {
+        var descriptor = FetchDescriptor<UpdateRecord>(sortBy: [SortDescriptor(\.foundAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
+
+    /// The screen redraws for its own reasons (the header menu, sheets, navigation). Only these inputs change what
+    /// the feed builds; the queries and settings above redraw it by themselves.
+    nonisolated static func == (lhs: LibraryFeed, rhs: LibraryFeed) -> Bool {
+        lhs.state == rhs.state && lhs.filter == rhs.filter && lhs.query == rhs.query
+    }
+
+    var body: some View {
+        // Each query is read once per build and handed over as an array: reading one is a fetch.
+        let built = LibraryFeedBuilder(
+            comics: comics, categories: categories, savedSeries: savedSeries, servers: servers,
+            extensions: extensions, novelPlugins: novelPlugins, downloadedOnly: downloadedOnly
+        ).build(
+            state: state,
+            filter: filter,
+            query: query,
+            hasUnreadUpdates: UpdateFeed.hasUnseen(
+                newestFoundAt: updates.first?.foundAt,
+                seenAt: updatesSeenAt > 0 ? Date(timeIntervalSince1970: updatesSeenAt) : nil
+            )
+        )
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: built, initial: true) { _, new in
+                if feed != new { feed = new }
+            }
+    }
+}
+
+/// Builds what the Library shows from records already fetched. The servers, extensions and plugins are plain arrays
+/// here; the screen used to read those queries again for every row.
+@MainActor
+private struct LibraryFeedBuilder {
+    let comics: [ComicRecord]
+    let categories: [CategoryRecord]
+    let savedSeries: [SavedSeries]
+    let servers: [ServerRecord]
+    let extensions: [InstalledExtensionRecord]
+    let novelPlugins: [InstalledNovelPluginRecord]
+    let downloadedOnly: Bool
+
+    func build(state: LibraryScreenState, filter: CategoryFilter, query: String, hasUnreadUpdates: Bool) -> LibraryFeedData {
+        let known = Set(categories.map { $0.id.uuidString })
+        let resolved = Self.resolved(filter, known: known)
+        let chapters = comics.map { comic in
+            LibraryChapterInput(
+                id: comic.id.uuidString,
+                title: comic.title,
+                seriesName: comic.seriesName,
+                addedAt: comic.addedAt,
+                lastReadAt: comic.lastReadAt,
+                categoryID: comic.category?.id.uuidString,
+                // Manga keeps the exact last-page rule; the percentage rounds up and would finish a long file one page early.
+                finished: comic.isNovel ? comic.progress == .finished : comic.lastReadAt != nil && comic.libraryItem().pagesLeft == 0,
+                onHold: comic.seriesStatusRaw == SeriesStatus.storedOnHold,
+                contentType: comic.contentType
+            )
+        }
+        let savedInputs = savedSeries.map { series in
+            LibrarySavedInput(
+                id: stableID(series),
+                title: series.title,
+                alternativeTitles: series.alternativeTitles,
+                addedAt: series.addedAt,
+                lastReadAt: series.lastReadAt,
+                categoryID: series.categoryID.flatMap { known.contains($0) ? $0 : nil },
+                source: sourceKind(series),
+                lastChapter: series.lastChapter,
+                chapterCount: series.chapterCount,
+                onHold: series.statusRaw == SeriesStatus.storedOnHold,
+                contentType: series.contentType
+            )
+        }
+        let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
+        let shown = LibraryCatalog.sorted(
+            LibraryCatalog.filtered(all, category: resolved, filters: state.filters, query: query),
+            by: state.ordering
+        )
+        // Default (uncategorised) is not a pill in v4; those series are under All.
+        let tabs = LibraryCatalog.tabs(
+            series: all,
+            categories: categories.map { ($0.id.uuidString, $0.name) },
+            filters: state.filters,
+            query: query
+        ).filter { $0.filter != .uncategorized }
+        let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+        let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return LibraryFeedData(
+            all: all,
+            entries: shown.map { entry(for: $0, comicsByID: comicsByID, savedByID: savedByID) },
+            tabs: tabs,
+            filter: resolved,
+            categories: categories.map { LibraryCategoryChoice(id: $0.id.uuidString, name: $0.name, record: $0) },
+            resume: resume(all: all, comicsByID: comicsByID, savedByID: savedByID),
+            hasUnreadUpdates: hasUnreadUpdates,
+            comicsByID: Dictionary(comics.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
+    /// The pills are All plus the user's categories; a stored Default or deleted-category choice falls back to All.
+    private static func resolved(_ filter: CategoryFilter, known: Set<String>) -> CategoryFilter {
+        switch filter {
+        case .uncategorized:
+            return .all
+        case .category(let id) where !known.contains(id):
+            return .all
+        default:
+            return filter
+        }
+    }
+
+    /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
+    /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
+    private func resume(
+        all: [LibrarySeries],
+        comicsByID: [String: ComicRecord],
+        savedByID: [String: SavedSeries]
+    ) -> LibraryResume? {
+        let savedPrefix = "saved:"
+        var candidates = comics.map { comic in
+            ContinueCandidate(
+                id: comic.id.uuidString, lastReadAt: comic.lastReadAt, finished: comic.progress == .finished,
+                hiddenAt: comic.hiddenFromHistoryAt
+            )
+        }
+        candidates += savedSeries.map { series in
+            ContinueCandidate(
+                id: savedPrefix + stableID(series), lastReadAt: series.lastReadAt,
+                // The series record only knows the last chapter opened; reaching the last one counts as finished.
+                finished: series.chapterCount > 0 && series.lastChapter >= series.chapterCount,
+                hiddenAt: series.hiddenFromHistoryAt
+            )
+        }
+        guard let pick = LibraryContinue.pick(candidates) else { return nil }
+        if let comic = comicsByID[pick.id] {
+            let left = LibraryContinue.pagesLeftText(comic.libraryItem().pagesLeft)
+                ?? SeriesDetailCopy.pageText(page: comic.lastPage + 1, of: comic.pageCount)
+            let chapter = comic.seriesName.flatMap { $0.isEmpty ? nil : comic.title }
+            return LibraryResume(
+                title: comic.seriesName.flatMap { $0.isEmpty ? nil : $0 } ?? comic.title,
+                detail: [chapter, left].compactMap { $0 }.joined(separator: " · "),
+                fraction: comic.progress.fraction,
+                cover: seriesCover(for: comic, all: all, comicsByID: comicsByID, savedByID: savedByID),
+                hint: "Opens the reader at the saved page",
+                action: .reader(comic.id)
+            )
+        }
+        guard pick.id.hasPrefix(savedPrefix),
+              let series = savedByID[String(pick.id.dropFirst(savedPrefix.count))],
+              let library = all.first(where: { $0.origin == .saved(stableID(series)) }) else { return nil }
+        let files = library.chapterIDs.compactMap { comicsByID[$0] }
+        let target = destination(library, files: files, saved: series)
+        // A card that could not open anything would be a dead button.
+        if case .blocked = target { return nil }
+        return LibraryResume(
+            title: series.title,
+            detail: [series.lastChapterTitle, "Page \(series.lastPage + 1)"].compactMap { $0 }.joined(separator: " · "),
+            fraction: series.chapterCount > 0 ? Double(series.lastChapter) / Double(series.chapterCount) : nil,
+            cover: cover(saved: series, file: library.coverChapterID.flatMap { comicsByID[$0] } ?? files.first),
+            hint: "Opens the series",
+            action: .series(target)
+        )
+    }
+
+    /// The cover the Library grid shows for the series a file belongs to, so the Continue card
+    /// shows the series cover rather than the first page of the chapter being read.
+    private func seriesCover(
+        for comic: ComicRecord,
+        all: [LibrarySeries],
+        comicsByID: [String: ComicRecord],
+        savedByID: [String: SavedSeries]
+    ) -> LibraryCover {
+        let id = comic.id.uuidString
+        guard let series = all.first(where: { $0.chapterIDs.contains(id) }) else {
+            return .file(comic.id, comic.coverFileName)
+        }
+        return entry(for: series, comicsByID: comicsByID, savedByID: savedByID).cover
+    }
+
+    private func entry(
+        for series: LibrarySeries,
+        comicsByID: [String: ComicRecord],
+        savedByID: [String: SavedSeries]
+    ) -> LibraryEntry {
+        let files = series.chapterIDs.compactMap { comicsByID[$0] }
+        let saved: SavedSeries? = {
+            if case .saved(let id) = series.origin { return savedByID[id] }
+            return nil
+        }()
+        let coverComic = series.coverChapterID.flatMap { comicsByID[$0] } ?? files.first
+        return LibraryEntry(
+            series: series,
+            comics: files,
+            saved: saved,
+            destination: destination(series, files: files, saved: saved),
+            cover: cover(saved: saved, file: coverComic)
+        )
+    }
+
+    private func destination(_ series: LibrarySeries, files: [ComicRecord], saved: SavedSeries?) -> LibraryDestination {
+        switch series.origin {
+        case .comic(let id):
+            guard let uuid = UUID(uuidString: id) else { return .blocked("Missing comic") }
+            return .comic(uuid)
+        case .local(let name):
+            return Self.filesDestination(name: name, files: files)
+        case .saved:
+            guard let saved else {
+                return files.isEmpty ? .blocked("Missing series") : Self.filesDestination(name: series.title, files: files)
+            }
+            let remote = destination(saved)
+            // Downloaded only, a missing server, or an uninstalled source: the files on this device are the series.
+            if !files.isEmpty, downloadedOnly || isBlocked(remote) {
+                return Self.filesDestination(name: series.title, files: files)
+            }
+            return remote
+        }
+    }
+
+    static func filesDestination(name: String, files: [ComicRecord]) -> LibraryDestination {
+        if files.count == 1, let only = files.first { return .comic(only.id) }
+        return .local(LocalSeriesRoute(name: name, chapterIDs: files.map(\.id)))
+    }
+
+    private func isBlocked(_ destination: LibraryDestination) -> Bool {
+        if case .blocked = destination { return true }
+        return false
+    }
+
+    private func destination(_ saved: SavedSeries) -> LibraryDestination {
+        .of(saved, servers: servers, extensions: extensions, novelPlugins: novelPlugins)
+    }
+
+    private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
+        LibraryCover.of(
+            saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions, novelPlugins: novelPlugins
+        )
+    }
+
+    private func sourceKind(_ series: SavedSeries) -> LibrarySourceKind {
+        if series.isExternal { return .external }
+        return switch servers.first(where: { $0.id == series.serverID })?.kind {
+        case .komga: .komga
+        case .kavita: .kavita
+        case .opds, .none: .opds
+        }
+    }
+
+    private func stableID(_ series: SavedSeries) -> String {
+        if let key = series.externalKey { return key }
+        return "\(series.serverID?.uuidString ?? "none")|\(series.seriesID)"
+    }
+}
+
+private struct LibraryEntry: Identifiable, Equatable {
     var series: LibrarySeries
     var comics: [ComicRecord]
     var saved: SavedSeries?
@@ -813,7 +931,7 @@ private struct LibraryEntry: Identifiable {
 }
 
 /// Where a Library card or a History cover leads.
-enum LibraryDestination {
+enum LibraryDestination: Equatable {
     case comic(UUID)
     case local(LocalSeriesRoute)
     case komga(KomgaBooksRoute)
