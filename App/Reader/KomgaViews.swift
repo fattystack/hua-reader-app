@@ -312,6 +312,7 @@ struct KomgaBooksView: View {
             cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source, fills: true)),
             footer: AnyView(moreLikeThis),
             zoom: zoom,
+            readerChapterID: (readingChapter ?? reading)?.id,
             autoResume: route.resumes
         )
         .navigationTitle(route.series.title)
