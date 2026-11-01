@@ -401,6 +401,8 @@ struct NovelPluginNovelView: View {
     @State private var newestFirst = false
     @State private var reading: NovelPluginReading?
     @State private var sourceName = ""
+    /// The page drawn from the copy saved last time, while the source is asked again.
+    @State private var showingCached = false
     @Namespace private var zoom
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
@@ -457,10 +459,10 @@ struct NovelPluginNovelView: View {
                     open: { reading = NovelPluginReading(location: NovelLocation(chapter: index, progression: 0)) }
                 )
             },
-            heading: SeriesDetailCopy.heading(count: chapters.count) + (loadingPages ? " · loading more" : ""),
+            heading: SeriesDetailCopy.heading(count: chapters.count) + (loadingPages && !showingCached ? " · loading more" : ""),
             showsChapters: !chapters.isEmpty,
             sort: SeriesSortControl(newestFirst: newestFirst) { newestFirst = $0 },
-            resume: resume(resumeLocation),
+            resume: resume(resumeLocation, entry: entry),
             library: SeriesLibraryControl(
                 inLibrary: inLibrary,
                 hint: SeriesDetailCopy.libraryHint(inLibrary: inLibrary),
@@ -474,7 +476,10 @@ struct NovelPluginNovelView: View {
                 ) { entry?.removeFromLibrary(modelContext) }
             ),
             tracking: nil,
-            download: chapters.isEmpty ? nil : downloadControl(current: current, key: key),
+            // While the list loads the button stays, with nothing to pick, so the row does not jump when it arrives.
+            download: chapters.isEmpty
+                ? (failure == nil ? SeriesDownloadControl(counts: [:]) { _ in } : nil)
+                : downloadControl(current: current, key: key),
             more: SeriesMoreMenu(
                 openInWebView: { Task { if let url = await NovelPluginRuntime.shared.webURL(route.pluginID, path: route.novel.path, isNovel: true) { openURL(url) } } },
                 categories: SeriesCategoriesTarget(seriesName: novel.name, saved: inLibrary ? entry : nil),
@@ -484,12 +489,12 @@ struct NovelPluginNovelView: View {
                     button: "Remove downloads"
                 ) { downloads.removeAll(novelKey: key) } : nil
             ),
-            isLoading: detail == nil && failure == nil,
+            isLoading: chapters.isEmpty && failure == nil && (detail == nil || loadingPages),
             isEmpty: detail != nil && chapters.isEmpty && !loadingPages,
             cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true)),
             banner: AnyView(failureBanner),
             zoom: zoom,
-            autoResume: route.resumes && !loadingPages && lastReadIsLoaded(entry: entry, location: resumeLocation)
+            autoResume: route.resumes && (!loadingPages || showingCached) && lastReadIsLoaded(entry: entry, location: resumeLocation)
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -524,8 +529,14 @@ struct NovelPluginNovelView: View {
         return index == current ? .inProgress : .unread
     }
 
-    private func resume(_ resumeLocation: NovelLocation?) -> SeriesResumeControl? {
-        guard !chapters.isEmpty else { return nil }
+    private func resume(_ resumeLocation: NovelLocation?, entry: SavedSeries?) -> SeriesResumeControl? {
+        guard !chapters.isEmpty else {
+            // The chapter list is still coming: Continue is drawn where it will be, busy, from the saved place.
+            guard failure == nil else { return nil }
+            let started = entry?.lastReadAt != nil
+            let label = SeriesContinueLabel.text(verb: started ? .resume : .start, chapterTitle: entry?.lastChapterTitle)
+            return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(novel.name)", identifier: "read-button", busy: true) {}
+        }
         if let location = resumeLocation, chapters.indices.contains(location.chapter) {
             let label = SeriesContinueLabel.text(verb: .resume, chapterTitle: chapters[location.chapter].name)
             return SeriesResumeControl(title: label, accessibilityLabel: "\(label) \(novel.name)", identifier: "read-button") {
@@ -568,7 +579,7 @@ struct NovelPluginNovelView: View {
         // While later pages of the list are still coming, `finishLoading` saves it whole instead.
         if !loadingPages, var saved = detail {
             saved.chapters = chapters
-            NovelChapterStore.saveDetail(saved, novelKey: key)
+            Task.detached(priority: .utility) { NovelChapterStore.saveDetail(saved, novelKey: key) }
         }
     }
 
@@ -638,18 +649,31 @@ struct NovelPluginNovelView: View {
     /// The novel's page, then the rest of its chapter list one page at a time, for sources that split it.
     private func load() async {
         let runtime = NovelPluginRuntime.shared
+        let key = novelKey
+        // The page as last seen shows at once; the source is asked again behind it.
+        if detail == nil, let cached = await Task.detached(priority: .userInitiated, operation: {
+            NovelChapterStore.readCachedDetail(novelKey: key)
+        }).value, detail == nil, !cached.chapters.isEmpty {
+            detail = cached
+            chapters = cached.chapters
+            showingCached = true
+        }
+        // While a cached list is up, a paged source's first page would replace thousands of chapters with a few
+        // dozen; the cached list stays until the fresh one is complete.
+        let keepShown = !chapters.isEmpty
         do {
             let descriptor = try await runtime.descriptor(route.pluginID)
             sourceName = descriptor.name
             let fresh = try await runtime.novel(route.pluginID, path: route.novel.path)
+            let paged = descriptor.hasParsePage && fresh.chapterPages > 1
             detail = fresh
-            chapters = fresh.chapters
+            if !(paged && keepShown) { chapters = fresh.chapters }
             failure = nil
             if let entry {
                 entry.title = fresh.name.isEmpty ? entry.title : fresh.name
                 if let cover = fresh.cover { entry.thumbnailURL = cover }
             }
-            guard descriptor.hasParsePage, fresh.chapterPages > 1 else { return finishLoading() }
+            guard paged else { return finishLoading() }
             loadingPages = true
             defer { loadingPages = false }
             var all = fresh.chapters
@@ -662,11 +686,11 @@ struct NovelPluginNovelView: View {
                 do {
                     more = try await runtime.chapterPage(route.pluginID, path: route.novel.path, page: page)
                 } catch {
-                    chapters = all
+                    if !keepShown { chapters = all }
                     throw error
                 }
                 for chapter in more.chapters where known.insert(chapter.path).inserted { all.append(chapter) }
-                if ContinuousClock.now - published > .milliseconds(500) {
+                if !keepShown, ContinuousClock.now - published > .milliseconds(500) {
                     chapters = all
                     published = .now
                 }
@@ -675,19 +699,20 @@ struct NovelPluginNovelView: View {
             finishLoading()
         } catch {
             failure = error.localizedDescription
-            // Offline: the list kept with the downloads, so downloaded chapters still open.
-            if chapters.isEmpty, let saved = NovelChapterStore.readDetail(novelKey: novelKey) {
-                detail = saved
-                chapters = saved.chapters
-            }
         }
     }
 
     /// Runs once the whole chapter list is in, so the copy kept with the downloads is never cut to the first page.
     private func finishLoading() {
-        if downloads.hasAny(novelKey: novelKey), var saved = detail {
+        showingCached = false
+        if var saved = detail {
             saved.chapters = chapters
-            NovelChapterStore.saveDetail(saved, novelKey: novelKey)
+            let key = novelKey
+            let keepWithDownloads = downloads.hasAny(novelKey: key)
+            Task.detached(priority: .utility) {
+                NovelChapterStore.saveCachedDetail(saved, novelKey: key)
+                if keepWithDownloads { NovelChapterStore.saveDetail(saved, novelKey: key) }
+            }
         }
         if let entry, entry.inLibrary, !chapters.isEmpty, entry.chapterCount != chapters.count {
             entry.chapterCount = chapters.count
