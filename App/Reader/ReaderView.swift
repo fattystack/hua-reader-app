@@ -103,9 +103,9 @@ struct ReaderView: View {
     }
 
     private var sequence: ChapterLinkSequence {
-        let current = current
+        let current = self.current
         // Siblings come and go with the library's size; titles and page counts don't change while reading.
-        chapterCache.sequence(key: "\(current.id)|\(current.seriesName ?? "")|\(library.count)") { chapterLinks }
+        return chapterCache.sequence(key: "\(current.id)|\(current.seriesName ?? "")|\(library.count)") { chapterLinks }
     }
 
     private var transitionModel: ChapterTransitionModel {
