@@ -81,7 +81,7 @@ public enum ComicArchive {
             index += 1
         }
 
-        let ordered = pages.sorted { naturalCompare($0.path, $1.path) < 0 }
+        let ordered = naturalSort(pages, by: \.path)
         if ordered.isEmpty { throw ComicArchiveError.noImages }
         try enforceLimits(ordered, maxPageBytes: maxPageBytes, maxTotalBytes: maxTotalBytes)
         return ordered

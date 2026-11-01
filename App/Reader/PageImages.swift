@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import os
 import ReaderCore
 import UIKit
 import UniformTypeIdentifiers
@@ -151,10 +152,36 @@ final class PageImageCache: @unchecked Sendable {
         guard !missing.isEmpty else { return }
         Task.detached(priority: .utility) {
             for url in missing {
-                guard let loaded = PageDecoder.load(url: url, box: box, crop: crop) else { continue }
-                PageImageCache.shared.store(loaded.image, for: url, box: box, crop: crop)
+                _ = await PageImageCache.shared.decoded(url, box: box, crop: crop, priority: .utility)
             }
         }
+    }
+
+    /// Decodes running now, by cache key. Prefetch and the page on screen ask for the same pages; without this both
+    /// decoded them (two full-size bitmaps at once, during the page-turn animation).
+    private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<LoadedImage?, Never>]())
+
+    /// The page at `box`, from the cache, else from a decode already running for it, else from a new one, off the
+    /// main thread. The result is stored in the cache.
+    func decoded(_ url: URL, box: DecodeBox, crop: Bool = false, priority: TaskPriority = .userInitiated) async -> LoadedImage? {
+        if let hit = image(for: url, box: box, crop: crop) { return LoadedImage(image: hit) }
+        let name = key(url, box, crop) as String
+        let task = inflight.withLock { running -> Task<LoadedImage?, Never> in
+            if let existing = running[name] { return existing }
+            let started = Task.detached(priority: priority) { () -> LoadedImage? in
+                let loaded = PageDecoder.load(url: url, box: box, crop: crop)
+                if let loaded { PageImageCache.shared.store(loaded.image, for: url, box: box, crop: crop) }
+                PageImageCache.shared.finished(name)
+                return loaded
+            }
+            running[name] = started
+            return started
+        }
+        return await task.value
+    }
+
+    private func finished(_ name: String) {
+        inflight.withLock { $0[name] = nil }
     }
 
     private func key(_ url: URL, _ box: DecodeBox, _ crop: Bool) -> NSString {

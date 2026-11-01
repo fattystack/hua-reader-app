@@ -108,11 +108,16 @@ public enum ImageHeader {
     }
 
     /// Reads only the front of the file. Enough for PNG, GIF, BMP, WebP and typical JPEG headers.
+    /// The first 64 KB nearly always holds the size; only a JPEG with a large EXIF block before its frame header
+    /// needs more, read up to `maxBytes`. Readers size every cached page this way, so most files cost one small read.
     public static func pixelSize(at url: URL, maxBytes: Int = 2_000_000) -> PixelSize? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        let data = handle.readData(ofLength: maxBytes)
-        return pixelSize(of: data)
+        let first = min(65_536, maxBytes)
+        let head = handle.readData(ofLength: first)
+        if let size = pixelSize(of: head) { return size }
+        guard head.count == first, maxBytes > first else { return nil }
+        return pixelSize(of: head + handle.readData(ofLength: maxBytes - first))
     }
 
     private static func intBE(_ bytes: [UInt8], _ offset: Int) -> Int {

@@ -51,12 +51,16 @@ extension SavedSeries {
     func recordNovelPlugin(chapters: [NovelPluginChapter], location: NovelLocation) {
         guard Privacy.recordsProgress, chapters.indices.contains(location.chapter) else { return }
         let entry = self
-        entry.lastChapter = location.chapter + 1
-        entry.chapterCount = chapters.count
-        entry.lastChapterTitle = chapters[location.chapter].name
-        entry.lastProgression = location.progression
-        entry.lastPage = 0
-        entry.lastReadAt = .now
+        // Every property set tells the views observing this entry (the novel's page behind the reader, the Library)
+        // to redraw, so only what changed is written, and the read time only on a new chapter or once a minute.
+        let chapterChanged = entry.lastChapter != location.chapter + 1
+        if chapterChanged { entry.lastChapter = location.chapter + 1 }
+        if entry.chapterCount != chapters.count { entry.chapterCount = chapters.count }
+        let title = chapters[location.chapter].name
+        if entry.lastChapterTitle != title { entry.lastChapterTitle = title }
+        if entry.lastProgression != location.progression { entry.lastProgression = location.progression }
+        if entry.lastPage != 0 { entry.lastPage = 0 }
+        if chapterChanged || entry.lastReadAt.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { entry.lastReadAt = .now }
     }
 
     /// Where reading resumes in `chapters`: the saved chapter, found by title first since lists shift as chapters are added.
@@ -330,6 +334,8 @@ struct NovelPluginSourceView: View {
         }
         .onChange(of: latest) { _, _ in Task { await load(reset: true) } }
         .task {
+            // Coming back from a novel keeps the list and the scroll place instead of loading page 1 again.
+            guard items.isEmpty else { return }
             site = (try? await NovelPluginRuntime.shared.descriptor(route.pluginID)).flatMap { NovelPluginRepo.webURL($0.site) }
             await load(reset: true)
         }

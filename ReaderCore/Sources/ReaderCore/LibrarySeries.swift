@@ -522,36 +522,36 @@ public enum LibraryCatalog {
         for item in saved {
             titleCount[item.title.trimmingCharacters(in: .whitespacesAndNewlines), default: 0] += 1
         }
+        // Each chapter's series name is trimmed once and the chapters grouped by it, so matching a saved series is a
+        // lookup rather than a pass over every chapter (saved series × chapters on a big library).
+        var byName: [String: [LibraryChapterInput]] = [:]
+        var nameOrder: [String] = []
+        var singles: [LibraryChapterInput] = []
+        for chapter in chapters {
+            if let name = normalized(chapter.seriesName) {
+                if byName[name] == nil { nameOrder.append(name) }
+                byName[name, default: []].append(chapter)
+            } else {
+                singles.append(chapter)
+            }
+        }
         var built: [LibrarySeries] = []
         for item in saved {
             let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let matched: [LibraryChapterInput]
-            if titleCount[title] == 1 {
-                matched = chapters.filter { chapter in
-                    guard !claimed.contains(chapter.id), let name = normalized(chapter.seriesName) else { return false }
-                    return name == title
-                }
+            if titleCount[title] == 1, let named = byName[title] {
+                matched = named.filter { !claimed.contains($0.id) }
             } else {
                 matched = []
             }
             matched.forEach { claimed.insert($0.id) }
             built.append(makeSaved(item, downloads: matched))
         }
-        var groups: [String: [LibraryChapterInput]] = [:]
-        var groupOrder: [String] = []
-        var singles: [LibraryChapterInput] = []
-        for chapter in chapters where !claimed.contains(chapter.id) {
-            if let name = normalized(chapter.seriesName) {
-                if groups[name] == nil { groupOrder.append(name) }
-                groups[name, default: []].append(chapter)
-            } else {
-                singles.append(chapter)
-            }
+        for name in nameOrder {
+            let rest = (byName[name] ?? []).filter { !claimed.contains($0.id) }
+            if !rest.isEmpty { built.append(makeLocal(name: name, chapters: rest)) }
         }
-        for name in groupOrder {
-            built.append(makeLocal(name: name, chapters: groups[name] ?? []))
-        }
-        for chapter in singles {
+        for chapter in singles where !claimed.contains(chapter.id) {
             built.append(makeComic(chapter))
         }
         return built
@@ -710,7 +710,7 @@ public enum LibraryCatalog {
     }
 
     private static func orderedChapters(_ chapters: [LibraryChapterInput]) -> [LibraryChapterInput] {
-        chapters.sorted { naturalCompare($0.title, $1.title) < 0 }
+        naturalSort(chapters, by: \.title)
     }
 
     /// Unread is chapters not finished, so a file you are in the middle of still shows on the badge.

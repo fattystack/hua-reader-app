@@ -40,6 +40,8 @@ struct ReaderView: View {
     @AppStorage(Privacy.incognitoKey) private var incognito = false
     @State private var failed = false
     @State private var page = 0
+    /// The progress save waiting for page turns to settle; see `.onChange(of: page)`.
+    @State private var pendingSave: Task<Void, Never>?
     @State private var seekToken = 0
     @State private var chrome = false
     @State private var showDisplay = false
@@ -100,7 +102,11 @@ struct ReaderView: View {
         }
     }
 
-    private var sequence: ChapterLinkSequence { chapterCache.sequence(for: chapterLinks) }
+    private var sequence: ChapterLinkSequence {
+        let current = current
+        // Siblings come and go with the library's size; titles and page counts don't change while reading.
+        chapterCache.sequence(key: "\(current.id)|\(current.seriesName ?? "")|\(library.count)") { chapterLinks }
+    }
 
     private var transitionModel: ChapterTransitionModel {
         ChapterCatalog.model(currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, tracked: true)
@@ -177,7 +183,14 @@ struct ReaderView: View {
             if Privacy.recordsProgress {
                 current.lastPage = clamped
                 current.lastReadAt = .now
-                try? modelContext.save()
+                // Saving tells every open query (the Library and History behind the reader) to redraw, so a page turn
+                // only marks the record; it is written once the pages settle, and when the reader closes.
+                pendingSave?.cancel()
+                pendingSave = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    try? modelContext.save()
+                }
                 if clamped == pages.count - 1 {
                     notedFinish = true
                     recordChapterFinished()
@@ -190,6 +203,7 @@ struct ReaderView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            pendingSave?.cancel()
             try? modelContext.save()
         }
     }

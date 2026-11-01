@@ -76,6 +76,17 @@ struct ChapterLinkSequence: Equatable {
 final class ChapterLinkCache {
     private var signature: [String] = []
     private var stored = ChapterLinkSequence([])
+    private var keyed: (key: String, sequence: ChapterLinkSequence)?
+
+    /// The sequence for `key`, building the links only when the key changes. Readers ask for the sequence several
+    /// times per redraw and redraw on every page turn; building thousands of links (and their signatures) each time
+    /// made long series stutter. The key should change whenever the chapter list would.
+    func sequence(key: String, links: () -> [ReaderChapterLink]) -> ChapterLinkSequence {
+        if let keyed, keyed.key == key { return keyed.sequence }
+        let built = sequence(for: links())
+        keyed = (key, built)
+        return built
+    }
 
     func sequence(for links: [ReaderChapterLink]) -> ChapterLinkSequence {
         let next = links.map {

@@ -556,13 +556,11 @@ final class ZoomingPageView: UIScrollView, UIScrollViewDelegate {
             let token = generation
             let crop = fit.crop
             Task {
-                let loaded = await Task.detached(priority: .userInitiated) {
-                    PageDecoder.load(url: url, box: box, crop: crop)
-                }.value
+                // Shared with prefetch: a page it is already decoding is not decoded a second time.
+                let loaded = await PageImageCache.shared.decoded(url, box: box, crop: crop)
                 guard token == generation else { return }
                 loading.remove(index)
                 guard let image = loaded?.image else { return }
-                PageImageCache.shared.store(image, for: url, box: box, crop: crop)
                 decoded[index] = box
                 // Zoomed in, the zoom decode is sharper; keep it. dropSharp picks this one up from the cache.
                 if !sharp || imageViews[index].image == nil {

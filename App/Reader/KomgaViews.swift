@@ -380,7 +380,9 @@ struct KomgaBooksView: View {
 
     private func status(of book: KomgaBook, library: [String: ComicRecord]) -> ChapterDownloadStatus {
         let item = route.server.api.file(book: book.id).flatMap { downloads.item($0) }
-        return DownloadQueueState.status(of: item, stem: DownloadItem.stem(of: book.title), library: Set(library.keys))
+        // A dictionary lookup, not a set of the whole library built again for every chapter row.
+        let stem = DownloadItem.stem(of: book.title)
+        return DownloadQueueState.status(of: item, stem: stem, library: library[stem] == nil ? [] : [stem])
     }
 
     private func downloadState(_ book: KomgaBook, library: [String: ComicRecord]) -> SeriesChapterDownload {
@@ -835,7 +837,11 @@ struct RemoteReaderView: View {
         return [ReaderChapterLink(id: chapterID, title: title ?? "", pageCount: count, dateText: nil, downloaded: false, coverURL: nil)]
     }
 
-    private var sequence: ChapterLinkSequence { chapterCache.sequence(for: chapterLinks) }
+    private var sequence: ChapterLinkSequence {
+        let downloaded = chapters.reduce(0) { $1.downloaded ? $0 + 1 : $0 }
+        let key = "\(chapterID)|\(chapters.count)|\(chapters.first?.id ?? "")|\(chapters.last?.id ?? "")|\(downloaded)"
+        return chapterCache.sequence(key: key) { chapterLinks }
+    }
 
     private var transitionModel: ChapterTransitionModel {
         ChapterCatalog.model(currentTitle: title ?? "", sequence: sequence, currentID: chapterID, tracked: recordsRead)
@@ -975,17 +981,46 @@ struct RemoteReaderView: View {
         let files = (1...count).map { folder.appendingPathComponent(String(format: "%05d", $0)) }
         let first = min(max(0, start), count - 1)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            have = Set(files.indices.filter { FileManager.default.fileExists(atPath: files[$0].path) })
+            // Which pages are already cached, and their sizes, are read off the main thread in one pass: a chapter
+            // opened again would otherwise read the front of every page file on the main thread before showing.
+            let known = sizes
+            let scanned = try await Task.detached(priority: .userInitiated) { () throws -> (Set<Int>, [Int: PixelSize]) in
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                var found = Set<Int>()
+                var measured: [Int: PixelSize] = [:]
+                for index in files.indices where FileManager.default.fileExists(atPath: files[index].path) {
+                    found.insert(index)
+                    if known[index] == nil, let size = ImageHeader.pixelSize(at: files[index]) { measured[index] = size }
+                }
+                return (found, measured)
+            }.value
+            have = scanned.0
+            sizes.merge(scanned.1) { old, _ in old }
+            // Each change to `have` or `sizes` redraws the reader, so downloaded pages are shown in small batches.
+            var arrived: [(index: Int, size: PixelSize?)] = []
+            var published = ContinuousClock.now
+            func publish() {
+                for page in arrived {
+                    if let size = page.size { sizes[page.index] = size }
+                    have.insert(page.index)
+                }
+                arrived.removeAll()
+                published = .now
+            }
+            // Pages already downloaded are shown even when a later page fails.
+            defer { publish() }
             for step in 0..<count {
                 let index = (first + step) % count
-                if have.contains(index) {
-                    if sizes[index] == nil, let size = ImageHeader.pixelSize(at: files[index]) { sizes[index] = size }
-                } else {
+                if !have.contains(index), !arrived.contains(where: { $0.index == index }) {
                     let data = try await fetch(index)
-                    try data.write(to: files[index], options: .atomic)
-                    if let size = ImageHeader.pixelSize(of: data) { sizes[index] = size }
-                    have.insert(index)
+                    let file = files[index]
+                    let size = try await Task.detached(priority: .userInitiated) { () throws -> PixelSize? in
+                        try data.write(to: file, options: .atomic)
+                        return ImageHeader.pixelSize(of: data)
+                    }.value
+                    arrived.append((index, size))
+                    // The first pages, and any page near where the reader is, show at once.
+                    if step <= 2 || abs(index - page) <= 2 || ContinuousClock.now - published > .milliseconds(400) { publish() }
                 }
                 // Once: a Retry runs this again and must not send the reader back to the first page.
                 if step == min(2, count - 1), urls.isEmpty {

@@ -64,7 +64,19 @@ enum Keychain {
     private static let debugSecrets = OSAllocatedUnfairLock(initialState: [UUID: String]())
     #endif
 
+    /// Secrets already read. A Keychain read is a call into another process (about a millisecond), and the Library
+    /// and History resolve every Kavita series' server on each redraw. Only found secrets are kept, so a read that
+    /// failed before first unlock is tried again.
+    private static let cache = OSAllocatedUnfairLock(initialState: [UUID: String]())
+
     static func password(for id: UUID) -> String? {
+        if let known = cache.withLock({ $0[id] }) { return known }
+        let found = readPassword(for: id)
+        if let found { cache.withLock { $0[id] = found } }
+        return found
+    }
+
+    private static func readPassword(for id: UUID) -> String? {
         var request = query(id.uuidString)
         request[kSecReturnData as String] = true
         var result: AnyObject?
@@ -81,6 +93,7 @@ enum Keychain {
     /// False when the Keychain refused the write.
     @discardableResult
     static func setPassword(_ password: String, for id: UUID) -> Bool {
+        cache.withLock { $0[id] = nil }
         SecItemDelete(query(id.uuidString) as CFDictionary)
         #if DEBUG
         debugSecrets.withLock { $0[id] = nil }
