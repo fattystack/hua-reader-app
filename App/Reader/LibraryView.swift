@@ -71,6 +71,7 @@ struct LibraryView: View {
                     content(data, state: state)
                 }
             }
+            .themedPage()
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
@@ -1035,7 +1036,9 @@ struct LocalSeriesView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+            .listRowBackground(Theme.groupedRow)
         }
+        .themedList()
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
     }

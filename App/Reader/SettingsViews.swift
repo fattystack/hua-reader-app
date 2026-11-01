@@ -10,7 +10,7 @@ struct AdvancedSettingsView: View {
     @State private var pickingFolder = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 NavigationLink("Storage") { StorageView() }
             } footer: {
@@ -62,7 +62,7 @@ struct SecuritySettingsView: View {
     @State private var cookiesCleared = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Button("Clear cookies", role: .destructive) { confirmClearCookies = true }
             } footer: {
@@ -89,7 +89,7 @@ struct AppearanceSettingsView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Picker("Appearance", selection: $appearanceRaw) {
                     ForEach(AppearancePreference.allCases) { preference in
@@ -114,7 +114,7 @@ struct BackupRestoreView: View {
     @State private var showPaywall = false
 
     var body: some View {
-        List {
+        ThemedList {
             BackupSection()
             if CloudSync.isAvailable {
                 Section {
@@ -215,7 +215,7 @@ struct TitleLanguagesView: View {
     private var selected: Set<String> { TitlePreferences(stored: stored).languages }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 ForEach(Self.languages, id: \.self) { code in
                     Button {
@@ -259,7 +259,7 @@ struct StorageView: View {
     @State private var cacheCleared = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 LabeledContent("Library", value: total.map(Self.format) ?? "Calculating…")
             } footer: {
@@ -315,7 +315,7 @@ struct AboutView: View {
     @State private var showPaywall = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Button {
                     showPaywall = true
@@ -352,7 +352,7 @@ struct AboutView: View {
 
 struct CreditsView: View {
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Text(Credits.noCodeStatement)
                     .font(.subheadline)
@@ -482,7 +482,7 @@ private struct LicenseBadge: View {
 
 struct LicensesView: View {
     var body: some View {
-        List {
+        ThemedList {
             NavigationLink("Apache License 2.0 (Mihon, Komikku)") {
                 LicenseTextView(title: "Apache-2.0", resource: "Apache-2.0")
             }
@@ -513,6 +513,7 @@ private struct LicenseTextView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
+        .themedPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }

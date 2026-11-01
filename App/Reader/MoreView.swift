@@ -31,6 +31,7 @@ struct MoreView: View {
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, 24)
             }
+            .themedPage()
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
         }

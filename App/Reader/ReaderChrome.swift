@@ -419,7 +419,7 @@ struct ReaderSettingsSheet: View {
         .presentationCornerRadius(32)
         .presentationBackground {
             if expanded {
-                Color(.systemGroupedBackground)
+                Theme.groupedBackground
             } else {
                 Theme.readerSheetFill.background(.ultraThinMaterial)
             }
@@ -757,7 +757,9 @@ struct ReaderChapterListPage: View {
                 .accessibilityLabel(ChapterNavigation.displayTitle(link.title))
                 .accessibilityValue(detail(link) ?? "")
                 .accessibilityAddTraits(traits)
+                .listRowBackground(Theme.groupedRow)
             }
+            .themedList()
             .onAppear { proxy.scrollTo(currentID, anchor: .center) }
         }
         .navigationTitle("Chapters")
@@ -892,7 +894,7 @@ struct ReaderSettingsPage<More: View>: View {
     @AppStorage(NightLight.warmthKey) private var warmth = NightLight.defaultWarmth
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 ReaderLayoutPicker(
                     mode: Binding(

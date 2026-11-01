@@ -9,7 +9,7 @@ struct TrackingView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        List {
+        ThemedList {
             ForEach(trackers.all, id: \.service) { tracking in
                 Section {
                     HStack {
@@ -71,6 +71,7 @@ struct TrackingSheet: View {
                 .padding([.horizontal, .bottom])
                 TrackingServiceList(series: series, novel: novel, tracking: selected).id(selected.service)
             }
+            .themedPage()
             .navigationTitle("Tracking")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -102,14 +103,14 @@ private struct TrackingServiceList: View {
                 ContentUnavailableView("Sign in to \(tracking.service.name)", systemImage: "person.crop.circle.badge.questionmark",
                                        description: Text("Sign in from More > Tracking to link this series."))
             } else if let link = tracking.link(series: series) {
-                List {
+                ThemedList {
                     Section("Linked to") { entryRow(link.entry, linked: true) }
                     Section {
                         Button("Unlink", role: .destructive) { tracking.setLink(series: series, entry: nil) }
                     }
                 }
             } else {
-                List {
+                ThemedList {
                     if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
                     ForEach(results, id: \.id) { entry in
                         Button { tracking.setLink(series: series, entry: entry) } label: { entryRow(entry, linked: false) }

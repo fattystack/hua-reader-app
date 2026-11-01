@@ -118,6 +118,7 @@ struct ExternalSourcesView: View {
                     } footer: {
                         Text("Swipe left on a repository to remove it.")
                     }
+                    .listRowBackground(Theme.groupedRow)
                 }
                 if shownKind.showsComics && !installed.isEmpty {
                     Section(novelsOn ? "Installed webtoon / manga extensions" : "Installed") {
@@ -139,6 +140,7 @@ struct ExternalSourcesView: View {
                             }
                         }
                     }
+                    .listRowBackground(Theme.groupedRow)
                 }
                 if novelsOn && shownKind.showsNovels && !installedNovels.isEmpty {
                     Section("Installed novel extensions") {
@@ -160,6 +162,7 @@ struct ExternalSourcesView: View {
                             }
                         }
                     }
+                    .listRowBackground(Theme.groupedRow)
                 }
                 Section {
                     if shownKind.showsComics {
@@ -170,11 +173,14 @@ struct ExternalSourcesView: View {
                         Text("Checked for updates \(Self.when(checked)).")
                     }
                 }
+                .listRowBackground(Theme.groupedRow)
                 Section {
                     Button("Add repository", action: add)
                 }
+                .listRowBackground(Theme.groupedRow)
             }
         }
+        .themedList()
         .navigationTitle("Extensions")
         .task {
             ExternalSources.pruneMissing(installed, in: context)
@@ -298,7 +304,7 @@ struct AddRepositoryView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     HStack {
                         TextField("Repository link", text: $link)
@@ -438,6 +444,7 @@ struct ExternalRepoDetailView: View {
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("keyChanged")
                 }
+                .listRowBackground(Theme.groupedRow)
             }
             if let loaded {
                 let languages = loaded.languages(includeNSFW: showAdult)
@@ -484,12 +491,15 @@ struct ExternalRepoDetailView: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.groupedRow)
             } else if let error {
                 ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
+                    .listRowBackground(Theme.groupedRow)
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
         }
+        .themedList()
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sources")
         .alert("Couldn’t install", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {

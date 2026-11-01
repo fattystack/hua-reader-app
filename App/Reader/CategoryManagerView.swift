@@ -39,7 +39,7 @@ struct CategoryManagerPage: View {
                     Button("New category") { draft = .create }
                 }
             } else {
-                List {
+                ThemedList {
                     ForEach(categories) { category in
                         Button(category.name) { draft = .rename(category.id) }
                             .swipeActions {
@@ -49,6 +49,7 @@ struct CategoryManagerPage: View {
                 }
             }
         }
+        .themedPage()
         .navigationTitle("Categories")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -152,7 +153,7 @@ private struct CategoryNameSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 TextField("Name", text: $name)
                     .textInputAutocapitalization(.words)
             }

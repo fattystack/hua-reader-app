@@ -21,7 +21,7 @@ struct StatisticsView: View {
                     description: Text("Open a comic and your statistics will show up here.")
                 )
             } else {
-                List {
+                ThemedList {
                     Section("Library") {
                         row("Comics in library", stats.total)
                         row("Started", stats.started)
@@ -48,6 +48,7 @@ struct StatisticsView: View {
                 .listStyle(.insetGrouped)
             }
         }
+        .themedPage()
         .navigationTitle("Statistics")
         .navigationBarTitleDisplayMode(.inline)
     }

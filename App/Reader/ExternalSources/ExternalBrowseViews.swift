@@ -130,6 +130,7 @@ struct ExternalCover: View {
                     .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
         }
+        .publishesCover(shown)
     }
 }
 
@@ -182,6 +183,7 @@ struct ExternalSourceView: View {
         }
         .externalLibraryDialogs(library)
         .overlay { status }
+        .themedPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

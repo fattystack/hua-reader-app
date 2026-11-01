@@ -26,6 +26,7 @@ struct UpdatesView: View {
             case .history: HistorySegment(segment: $segment, open: open)
             }
         }
+        .themedPage()
         .navigationTitle("Updates")
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }

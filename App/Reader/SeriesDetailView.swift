@@ -150,6 +150,8 @@ struct SeriesDetailView: View {
     @State private var showingQueue = false
     /// Set by the panel's Download queue row; the queue is pushed once the panel has closed.
     @State private var queueAfterPanel = false
+    /// The cover's colour, once the cover has drawn; nil keeps `Theme.accent` (also for a cover without colour).
+    @State private var coverAccent: Color?
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
 
@@ -158,6 +160,8 @@ struct SeriesDetailView: View {
     private var hasDownloadableChapters: Bool { chapters.contains { $0.download.isOffered } }
     private var hasSortFilter: Bool { sort != nil || hasDownloadableChapters }
     private var shownChapters: [SeriesChapterItem] { downloadedOnly ? chapters.filter { $0.download.isDownloaded } : chapters }
+    /// What this page and its sheets draw in accent: the cover's colour when it has one.
+    private var accent: Color { coverAccent ?? Theme.accent }
 
     var body: some View {
         List {
@@ -238,6 +242,8 @@ struct SeriesDetailView: View {
             showingQueue = true
         }
         .task(id: autoResumeReady) { await resumeOnArrival() }
+        .tint(accent)
+        .environment(\.seriesAccent, accent)
     }
 
     private var autoResumeReady: Bool { autoResume && !autoResumed && !isLoading && resume.map { !$0.busy } == true }
@@ -279,6 +285,8 @@ struct SeriesDetailView: View {
         .padding(.top, 16)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        // Set while the cover draws, so a cover already in memory colours the page on its first frame.
+        .onPreferenceChange(CoverImageKey.self) { coverAccent = SeriesAccent.color(for: $0?.image) }
     }
 
     // MARK: Actions
@@ -326,7 +334,7 @@ struct SeriesDetailView: View {
             .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+            .background(accent, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .opacity(resume.busy ? 0.55 : 1)
             .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
@@ -612,6 +620,7 @@ private struct SeriesDownloadPanel: View {
 /// One quiet chapter row with the download control on the right. Download and Mark read are also on the swipe; the long-press adds Mark previous as read.
 private struct SeriesChapterRow: View {
     let item: SeriesChapterItem
+    @Environment(\.seriesAccent) private var accent
 
     private var accessibilityText: String {
         var parts = [item.title]
@@ -629,9 +638,9 @@ private struct SeriesChapterRow: View {
         case (let subtitle?, nil):
             return Text(subtitle)
         case (nil, let progress?):
-            return Text(progress).foregroundStyle(Theme.accent)
+            return Text(progress).foregroundStyle(accent)
         case (let subtitle?, let progress?):
-            return Text(subtitle) + Text(" · " + progress).foregroundStyle(Theme.accent)
+            return Text(subtitle) + Text(" · " + progress).foregroundStyle(accent)
         }
     }
 
@@ -648,7 +657,7 @@ private struct SeriesChapterRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             if item.isNew {
-                                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                                Circle().fill(accent).frame(width: 8, height: 8)
                             }
                             Text(item.title)
                                 .font(Theme.row.weight(.medium))
@@ -684,7 +693,7 @@ private struct SeriesChapterRow: View {
                 Button("Download", systemImage: "arrow.down.to.line", action: download).tint(Theme.secondary)
             }
             if let markRead = item.markRead {
-                Button("Mark as read", systemImage: "checkmark", action: markRead).tint(Theme.accent)
+                Button("Mark as read", systemImage: "checkmark", action: markRead).tint(accent)
             }
         }
         .modifier(ChapterContextMenu(item: item, enabled: hasMenu))
@@ -765,10 +774,11 @@ private struct SeriesSortFilterSheet: View {
     var showsFilter: Bool
     @Binding var downloadedOnly: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.seriesAccent) private var accent
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 if let sort {
                     Section("Sort") {
                         sortRow("Newest first", selected: sort.newestFirst) { sort.set(true) }
@@ -793,7 +803,7 @@ private struct SeriesSortFilterSheet: View {
             HStack {
                 Text(title).foregroundStyle(Theme.label)
                 Spacer()
-                if selected { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                if selected { Image(systemName: "checkmark").foregroundStyle(accent) }
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -805,6 +815,7 @@ private struct SeriesSortFilterSheet: View {
 private struct LibraryBookmarkButton: View {
     let control: SeriesLibraryControl
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @Environment(\.seriesAccent) private var accent
     @State private var taps = 0
 
     /// In the Library a tap removes; out of it, `action` adds.
@@ -824,7 +835,7 @@ private struct LibraryBookmarkButton: View {
             Image(systemName: control.inLibrary ? "bookmark.fill" : "bookmark")
                 .contentTransition(.identity)
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(control.inLibrary ? Theme.accent : Theme.label)
+                .foregroundStyle(control.inLibrary ? accent : Theme.label)
                 .frame(width: 50, height: 50)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))

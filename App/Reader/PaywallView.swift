@@ -67,6 +67,7 @@ struct PaywallView: View {
                 .padding(.vertical, 12)
                 .background(.bar)
             }
+            .themedPage()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }

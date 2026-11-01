@@ -55,6 +55,7 @@ struct OPDSFeedView: View {
                 catalog
             }
         }
+        .themedPage()
         .navigationTitle(location.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -114,7 +115,7 @@ struct OPDSFeedView: View {
     }
 
     private var catalog: some View {
-        List {
+        ThemedList {
             ForEach(entries, id: \.self) { entry in
                 row(entry)
             }
@@ -610,6 +611,7 @@ struct OPDSThumbnail: View {
                   let loaded = await RemoteCoverCache.decode(data, key: key) else { return }
             image = loaded
         }
+        .publishesCover(image)
         .accessibilityHidden(true)
     }
 
@@ -762,6 +764,7 @@ struct OPDSBookView: View {
             }
             .padding(.bottom, 12)
         }
+        .themedPage()
         .navigationTitle(book.entry.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
@@ -846,7 +849,7 @@ struct AddServerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     Picker("Type", selection: $kind) {
                         ForEach(ServerKind.allCases) { Text($0.title).tag($0) }
@@ -925,7 +928,7 @@ struct DownloadRangeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Stepper("From: \(from)", value: $from, in: 1...max(count, 1))
                 Stepper("To: \(to)", value: $to, in: 1...max(count, 1))
             }

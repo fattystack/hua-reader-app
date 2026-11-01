@@ -98,6 +98,7 @@ struct NovelPluginCover: View {
                     .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
         }
+        .publishesCover(shown)
         .accessibilityHidden(true)
         .task(id: url) {
             image = nil
@@ -192,12 +193,15 @@ struct NovelPluginRepoView: View {
                 } footer: {
                     Text("Novel sources are scripts made by third parties. They run in a sandbox and reach the web only through Reader.")
                 }
+                .listRowBackground(Theme.groupedRow)
             } else if let error {
                 ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
+                    .listRowBackground(Theme.groupedRow)
             } else {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
         }
+        .themedList()
         .navigationTitle(repo.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sources")
@@ -302,6 +306,7 @@ struct NovelPluginSourceView: View {
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
         .overlay { status }
+        .themedPage()
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")

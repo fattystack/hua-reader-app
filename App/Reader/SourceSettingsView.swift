@@ -39,7 +39,7 @@ struct SourceSettingsView: View {
     private var title: String { server?.name ?? package?.name ?? "Source" }
 
     var body: some View {
-        List {
+        ThemedList {
             if let server {
                 serverSection(server)
             } else if let package {
