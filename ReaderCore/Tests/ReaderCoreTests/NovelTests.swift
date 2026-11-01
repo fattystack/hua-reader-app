@@ -79,6 +79,12 @@ import Testing
         #expect(paged.contains("column-gap: 0 !important"))
         #expect(paged.contains("padding: 0 28px !important"))
         #expect(paged.contains("overflow-y: hidden !important"))
+        // In pages the neighbouring chapters each get a page of their own; in scroll the end card follows the text.
+        #expect(paged.contains("#novel-start { break-after: column"))
+        #expect(paged.contains("#novel-end { break-before: column"))
+        #expect(!scroll.contains("break-before: column"))
+        #expect(scroll.contains("#novel-start { display: none !important; }"))
+        #expect(scroll.contains(".novel-turn .hint { display: none !important; }"))
         #expect(NovelTheme.allCases.count == 5)
         #expect(NovelTheme.black.isDark && !NovelTheme.white.isDark)
         #expect(NovelFont.allCases.map(\.label) == ["New York", "SF Pro", "Charter"])

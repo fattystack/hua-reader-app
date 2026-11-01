@@ -109,6 +109,11 @@ struct NovelBookReader: View {
 
     private var chapters: [NovelChapter] { book?.chapters ?? [] }
 
+    private var previousTitle: String? {
+        guard chapter > 0, chapter - 1 < chapters.count else { return nil }
+        return chapters[chapter - 1].displayTitle(index: chapter - 1)
+    }
+
     private var nextTitle: String? {
         guard chapter + 1 < chapters.count else { return nil }
         return chapters[chapter + 1].displayTitle(index: chapter + 1)
@@ -188,7 +193,7 @@ struct NovelBookReader: View {
                 settings: $settings,
                 brightness: $brightness,
                 keepAwake: $keepAwake,
-                previousTitle: chapter > 0 ? chapters[chapter - 1].displayTitle(index: chapter - 1) : nil,
+                previousTitle: previousTitle,
                 nextTitle: nextTitle,
                 openPrevious: { showSettings = false; openPrevious() },
                 openNext: { showSettings = false; openNext() },
@@ -285,7 +290,9 @@ struct NovelBookReader: View {
         switch event {
         case .ready:
             controller.apply(css: settings.css(), paged: settings.paged)
-            controller.setNext(title: nextTitle)
+            if chapter < chapters.count {
+                controller.setChapters(current: chapters[chapter].displayTitle(index: chapter), previous: previousTitle, next: nextTitle)
+            }
             controller.goTo(pendingProgression)
             // Neighbours are fetched once this chapter is in, so they don't compete with it for the source.
             if prefetchPending {
@@ -317,6 +324,8 @@ struct NovelBookReader: View {
             } else {
                 openPrevious()
             }
+        case .previous:
+            openPrevious()
         case .next:
             openNext()
         case .link(let href):

@@ -144,24 +144,40 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
         p, div, span, li, td, th, blockquote, dd, dt { line-height: inherit !important; }
         a, a * { color: \(theme.link) !important; }
         img, svg, video { max-width: 100% !important; height: auto !important; }
-        #novel-end { margin: 2.5em 0 1em; text-align: center; }
-        #novel-end button { font: inherit; font-size: 0.95em; font-weight: 600; color: \(theme.foreground) !important; background: transparent !important; border: 1.5px solid \(theme.foreground); border-radius: 14px; padding: 12px 20px; }
-        #novel-end .note { font-size: 0.85em; opacity: 0.6; margin-top: 0.75em; }
+        #novel-start { display: none !important; }
+        #novel-end { margin: 3em 0 1.5em; }
+        .novel-turn { font-size: \(size)px !important; }
+        .novel-turn, .novel-turn * { text-align: center !important; text-indent: 0 !important; }
+        .novel-turn > * { width: 100%; max-width: 22em; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+        .novel-turn .kicker, .novel-turn .title, .novel-turn .hint { display: block; }
+        .novel-turn .kicker { font-size: 0.75em; font-weight: 500; opacity: 0.6; }
+        .novel-turn .title { font-weight: 600; margin-top: 0.3em; }
+        .novel-turn .finished + .card { margin-top: 1.25em; }
+        .novel-turn .card { display: block; font: inherit; color: \(theme.foreground) !important; background: transparent !important; border: 1.5px solid \(theme.foreground); border-radius: 14px; padding: 14px 20px; -webkit-appearance: none; appearance: none; }
+        .novel-turn .card:active { opacity: 0.6; }
+        .novel-turn .card.static { border-color: transparent; opacity: 0.6; }
+        .novel-turn .hint { font-size: 0.75em; opacity: 0.45; margin-top: 1.5em; }
 
         """
         if paged {
             // The whole document is the multi-column box, one column per screen, so it scrolls sideways a page at a
             // time. Columns on the body instead are clipped by the body itself in WebKit, and nothing turns.
             // The root's top and bottom padding repeat on every page; the body's side padding repeats in every column.
+            // The neighbouring chapters get a page each, before and after the text, with their card in the middle. A
+            // card page is a little shorter than a column so rounding never spills it onto a page of its own.
             rules += """
             html { height: var(--novel-vh) !important; margin: 0 !important; padding: 24px 0 !important; box-sizing: border-box !important; overflow-x: auto !important; overflow-y: hidden !important; column-width: var(--novel-vw) !important; column-gap: 0 !important; column-fill: auto !important; }
             body { height: auto !important; overflow: visible !important; padding: 0 \(margin)px !important; }
             img, svg, video { max-height: calc(var(--novel-vh) - 48px) !important; object-fit: contain; }
+            #novel-start, #novel-end { display: flex !important; flex-direction: column; justify-content: center; height: calc(var(--novel-vh) - 52px); margin: 0 !important; padding: 0 !important; overflow: hidden; break-inside: avoid; -webkit-column-break-inside: avoid; }
+            #novel-start { break-after: column; -webkit-column-break-after: always; }
+            #novel-end { break-before: column; -webkit-column-break-before: always; }
 
             """
         } else {
             rules += """
             body { padding: 24px \(margin)px 64px !important; }
+            .novel-turn .hint { display: none !important; }
 
             """
         }

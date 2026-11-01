@@ -6,14 +6,16 @@ import WebKit
 enum NovelPageEvent: Equatable {
     /// The document and the page script are in place; styles and the start position can be applied.
     case ready
-    /// Position inside the chapter, 0...1, with whether the end is on screen, and the screen (page) it is on.
-    /// In scroll mode a page is one screen height.
+    /// Position inside the chapter's text, 0...1, with whether its end is on screen, and the screen (page) it is on.
+    /// In scroll mode a page is one screen height. The chapter pages before and after the text are not counted.
     case progress(Double, atEnd: Bool, page: Int, pages: Int)
     /// A tap that was not on a link or a selection, as fractions of the view.
     case tap(x: Double, y: Double)
     /// A page turn that could not move further in that direction.
     case edge(forward: Bool)
-    /// The "Next chapter" button at the end of the text.
+    /// The previous chapter's card, on the page before the text.
+    case previous
+    /// The next chapter's card, on the page after the text.
     case next
     /// A link tapped inside the text, as written in the book (relative to the chapter).
     case link(href: String)
@@ -42,8 +44,11 @@ final class NovelPageController {
         run("window.__novel && window.__novel.page(\(forward ? 1 : -1));")
     }
 
-    func setNext(title: String?) {
-        run("window.__novel && window.__novel.setNext(\(title.map(Self.quoted) ?? "null"));")
+    /// Puts in the chapter pages: the previous chapter's before the text (in pages, when there is one), and after it
+    /// the chapter just read with the next one, or no next chapter.
+    func setChapters(current: String, previous: String?, next: String?) {
+        let titles = [Self.quoted(current), previous.map(Self.quoted) ?? "null", next.map(Self.quoted) ?? "null"]
+        run("window.__novel && window.__novel.setChapters(\(titles.joined(separator: ", ")));")
     }
 
     private func run(_ script: String) {
@@ -152,6 +157,8 @@ struct NovelWebView: UIViewRepresentable {
                 onEvent(.tap(x: (message["x"] as? Double) ?? 0.5, y: (message["y"] as? Double) ?? 0.5))
             case "edge":
                 onEvent(.edge(forward: (message["direction"] as? String) != "previous"))
+            case "previous":
+                onEvent(.previous)
             case "next":
                 onEvent(.next)
             case "link":
@@ -255,7 +262,7 @@ private final class NovelSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked
     }
 }
 
-/// Runs in every chapter: a viewport, the reader's stylesheet, taps, scroll position, page turns and the end button.
+/// Runs in every chapter: a viewport, the reader's stylesheet, taps, scroll position, page turns and the chapter pages.
 enum NovelPageScript {
     static let source = #"""
     (function () {
@@ -273,6 +280,9 @@ enum NovelPageScript {
       var paged = false;
       var ticking = false;
       var pendingTarget = null;
+      // The neighbouring chapters' pages: the previous one before the text, the next one (or the end of the book)
+      // after it. In pages each is a screen of its own, outside the page count and the reading position.
+      var startBox = null;
       var endBox = null;
       // The page a slide is heading for, so a second tap mid-slide turns from there rather than from halfway.
       var turnTarget = null;
@@ -291,14 +301,26 @@ enum NovelPageScript {
       }
       function offset() { return paged ? (window.scrollX || window.pageXOffset || 0) : (window.scrollY || window.pageYOffset || 0); }
       function snap(x) { var w = Math.max(1, window.innerWidth); return Math.round(x / w) * w; }
-      function progression() { var l = length(); return l <= 0 ? 1 : Math.min(1, Math.max(0, offset() / l)); }
       function screen() { return Math.max(1, paged ? window.innerWidth : window.innerHeight); }
-      function pageCount() { return Math.max(1, Math.round(length() / screen()) + 1); }
+      // Where the text runs, between the chapter pages when there are any.
+      function textStart() { return paged && startBox ? Math.min(screen(), length()) : 0; }
+      function textEnd() { return Math.max(textStart(), length() - (paged && endBox ? screen() : 0)); }
+      function textLength() { return textEnd() - textStart(); }
+      function progression() { var l = textLength(); return l <= 0 ? 1 : Math.min(1, Math.max(0, (offset() - textStart()) / l)); }
+      function pageCount() { return Math.max(1, Math.round(textLength() / screen()) + 1); }
       function pageIndex() {
-        var l = length();
+        var l = textLength();
         if (l <= 0) { return 0; }
-        if (offset() >= l - 2) { return pageCount() - 1; }
-        return Math.min(pageCount() - 1, Math.round(offset() / screen()));
+        var o = offset() - textStart();
+        if (o >= l - 2) { return pageCount() - 1; }
+        return Math.min(pageCount() - 1, Math.max(0, Math.round(o / screen())));
+      }
+      // The last of the text is on screen. A chapter of one page counts once its next page is reached, so opening
+      // it does not finish it.
+      function atEnd() {
+        var o = offset();
+        if (textLength() > 0) { return o >= textEnd() - 2; }
+        return paged && !!endBox && length() > 0 && o >= length() - 2;
       }
       // The last place sent. A report that changes nothing the app shows (same page, page count and end, and the
       // fraction moved by less than 0.2%) is not sent: each one crosses to the app and runs on its main thread.
@@ -307,8 +329,7 @@ enum NovelPageScript {
       var trailing = null;
       function report() {
         if (restoring !== null) { return; }
-        var l = length();
-        var m = { type: 'progress', value: progression(), atEnd: l > 0 && offset() >= l - 2, page: pageIndex(), pages: pageCount() };
+        var m = { type: 'progress', value: progression(), atEnd: atEnd(), page: pageIndex(), pages: pageCount() };
         if (lastSent && lastSent.page === m.page && lastSent.pages === m.pages && lastSent.atEnd === m.atEnd
             && Math.abs(lastSent.value - m.value) < 0.002) { return; }
         lastSent = m;
@@ -335,7 +356,7 @@ enum NovelPageScript {
         restoring = token;
         function attempt() {
           if (restoring !== token) { return; }
-          var target = Math.max(0, Math.min(length(), p * length()));
+          var target = Math.max(0, Math.min(length(), textStart() + p * textLength()));
           if (paged) { target = snap(target); }
           scrollTo(target);
           var settled = Math.abs(offset() - target) < 2;
@@ -397,18 +418,44 @@ enum NovelPageScript {
         if (s && s.type === 'Range' && !s.isCollapsed) { return; }
         post({ type: 'tap', x: e.clientX / Math.max(1, window.innerWidth), y: e.clientY / Math.max(1, window.innerHeight) });
       });
+      function line(kind, text) {
+        var el = document.createElement('span');
+        el.className = kind;
+        el.textContent = text;
+        return el;
+      }
+      // A chapter's card: a button that opens it, or plain when there is nothing to open.
+      function card(kicker, title, message) {
+        var el = document.createElement(message ? 'button' : 'div');
+        el.className = message ? 'card' : 'card static';
+        if (message) {
+          el.type = 'button';
+          el.addEventListener('click', function (e) { e.preventDefault(); post({ type: message }); });
+        }
+        el.appendChild(line('kicker', kicker));
+        el.appendChild(line('title', title));
+        return el;
+      }
+      function turnPage(id, children) {
+        var el = document.createElement('div');
+        el.id = id;
+        el.className = 'novel-turn';
+        children.forEach(function (child) { el.appendChild(child); });
+        return el;
+      }
       window.__novel = {
         setStyle: function (css, isPaged) {
           paged = !!isPaged;
           style.textContent = css;
           layout();
-          window.requestAnimationFrame(function () { if (restoring === null) { scrollTo(progression() * length()); } report(); });
+          window.requestAnimationFrame(function () { if (restoring === null) { scrollTo(textStart() + progression() * textLength()); } report(); });
         },
         goTo: function (p) {
           layout();
           var target = Math.max(0, Math.min(1, p));
           if (document.readyState !== 'complete') { pendingTarget = target; }
-          if (target > 0) { restore(target); return; }
+          // The start of the text is past the previous chapter's page, so it is restored like any other place.
+          if (target > 0 || textStart() > 0) { restore(target); return; }
           restoring = null;
           scrollTo(0);
           report();
@@ -418,7 +465,7 @@ enum NovelPageScript {
           layout();
           var count = pageCount();
           var i = Math.max(0, Math.min(count - 1, index));
-          scrollTo(i >= count - 1 ? length() : i * screen());
+          scrollTo(i >= count - 1 ? textEnd() : textStart() + i * screen());
           report();
         },
         page: function (direction) {
@@ -432,23 +479,23 @@ enum NovelPageScript {
           scrollTo(current + direction * step);
           report();
         },
-        setNext: function (title) {
+        // The chapter pages, laid out like the manga reader's chapter cards: before the text, the previous chapter;
+        // after it, the chapter just finished and the next one, or the end of the book. Titles go in as text.
+        setChapters: function (current, previous, next) {
+          if (startBox) { startBox.remove(); startBox = null; }
           if (endBox) { endBox.remove(); endBox = null; }
           if (!document.body) { return; }
-          endBox = document.createElement('div');
-          endBox.id = 'novel-end';
-          if (title) {
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = 'Next: ' + title;
-            button.addEventListener('click', function (e) { e.preventDefault(); post({ type: 'next' }); });
-            endBox.appendChild(button);
-          } else {
-            var note = document.createElement('div');
-            note.className = 'note';
-            note.textContent = 'The end';
-            endBox.appendChild(note);
+          if (previous) {
+            startBox = turnPage('novel-start', [card('Previous', previous, 'previous'), line('hint', 'Swipe to continue')]);
+            document.body.insertBefore(startBox, document.body.firstChild);
           }
+          var finished = document.createElement('div');
+          finished.className = 'finished';
+          finished.appendChild(line('kicker', 'Finished'));
+          finished.appendChild(line('title', current || 'This chapter'));
+          endBox = turnPage('novel-end', next
+            ? [finished, card('Next', next, 'next'), line('hint', 'Swipe to continue')]
+            : [finished, card('Next', 'No next chapter', null)]);
           document.body.appendChild(endBox);
           report();
         }
