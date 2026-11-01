@@ -65,9 +65,9 @@ struct SeriesLibraryControl {
     var action: () -> Void
     /// Nil when the source has no long-press. Otherwise the same add or remove as the tap.
     var longPress: (() -> Void)?
-    /// Asked before removing. The bookmark button presents it itself, so the prompt sits next to the button and only the
-    /// button redraws while it is up, not the page with its whole chapter list. Nil removes on tap (`action`).
-    var removal: SeriesConfirmation?
+    /// What a tap does while the series is in the Library, when that differs from `action`. Nil: `action` removes too.
+    /// Nothing asks first: removing keeps downloads and reading history, and the next tap adds the series back.
+    var remove: (() -> Void)?
 }
 
 /// A destructive action that is confirmed first. The control that offers it presents the dialog, anchored to itself.
@@ -603,18 +603,17 @@ private struct SeriesSortFilterSheet: View {
     }
 }
 
-/// In library. The bookmark fills and turns accent when the series is saved; the swap bounces unless Reduce Motion is on.
+/// In library: a switch. The bookmark is filled and accent while the series is saved, outline otherwise, and a tap
+/// swaps it at once with no prompt, press dimming or symbol animation.
 private struct LibraryBookmarkButton: View {
     let control: SeriesLibraryControl
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @State private var taps = 0
-    @State private var confirmingRemoval = false
 
-    /// Removing asks first when the source gave a prompt; adding never does.
+    /// In the Library a tap removes; out of it, `action` adds.
     private func perform(_ action: () -> Void) {
-        if control.inLibrary, control.removal != nil {
-            confirmingRemoval = true
+        if control.inLibrary, let remove = control.remove {
+            remove()
         } else {
             action()
         }
@@ -625,35 +624,20 @@ private struct LibraryBookmarkButton: View {
             if control.haptics { taps += 1 }
             perform(control.action)
         } label: {
-            LibraryBookmarkSymbol(filled: control.inLibrary, animate: !reduceMotion)
+            Image(systemName: control.inLibrary ? "bookmark.fill" : "bookmark")
+                .contentTransition(.identity)
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(control.inLibrary ? Theme.accent : Theme.label)
                 .frame(width: 50, height: 50)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
+        .buttonStyle(InstantButtonStyle())
+        .transaction { $0.animation = nil }
         .accessibilityLabel(control.inLibrary ? "In Library" : "Add to Library")
         .accessibilityHint(control.hint)
         .sensoryFeedback(.impact(weight: .light), trigger: taps) { _, _ in control.haptics && hapticsEnabled }
         .modifier(LibraryLongPress(inLibrary: control.inLibrary, action: control.longPress.map { longPress -> () -> Void in { perform(longPress) } }))
-        .seriesConfirmation(control.removal, isPresented: $confirmingRemoval)
-    }
-}
-
-/// The approved save transition: `.contentTransition(.symbolEffect(.replace))` and a bounce when the filled state changes.
-private struct LibraryBookmarkSymbol: View {
-    let filled: Bool
-    let animate: Bool
-
-    var body: some View {
-        let symbol = Image(systemName: filled ? "bookmark.fill" : "bookmark")
-        if animate {
-            symbol
-                .contentTransition(.symbolEffect(.replace))
-                .symbolEffect(.bounce, value: filled)
-        } else {
-            symbol
-        }
     }
 }
 

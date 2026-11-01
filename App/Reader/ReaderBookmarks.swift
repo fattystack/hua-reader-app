@@ -22,8 +22,9 @@ final class BookmarkHold {
     }
 }
 
-/// The bookmark disc in the reader's bar: on or off for the page on screen, swapped at once with no animation. Its
-/// own redraw counter is the only state a tap changes, so a tap redraws this button and nothing around it.
+/// The bookmark disc in the reader's bar: on or off for the page on screen, and nothing in between. A tap swaps the
+/// icon at once, with no press dimming, fade or symbol transition. Its own redraw counter is the only state a tap
+/// changes, so a tap redraws this button and nothing around it.
 struct ReaderBookmarkButton: View {
     let hold: BookmarkHold
     let chapterID: UUID
@@ -35,18 +36,30 @@ struct ReaderBookmarkButton: View {
     var body: some View {
         let _ = taps
         let on = hold.shown(chapterID: chapterID, saved: saved).contains(page)
-        ChromeIconButton(
-            symbol: on ? "bookmark.fill" : "bookmark",
-            label: on ? "Remove bookmark" : "Bookmark page",
-            tint: on ? Theme.accent : .white,
-            bare: true
-        ) {
+        Button {
             hold.toggle(page: page, chapterID: chapterID, saved: saved)
             taps += 1
+        } label: {
+            Image(systemName: on ? "bookmark.fill" : "bookmark")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? Theme.accent : .white)
+                .contentTransition(.identity)
+                .frame(width: 44, height: 44)
+                .padding(8)
+                .readerBarSurface(Circle())
+                // The whole 60pt disc takes the tap; a tap on its rim would otherwise reach the page and turn it.
+                .contentShape(Circle())
         }
-        .contentTransition(.identity)
+        .buttonStyle(InstantButtonStyle())
         .transaction { $0.animation = nil }
-        .padding(8)
-        .readerBarSurface(Circle())
+        .accessibilityLabel(on ? "Remove bookmark" : "Bookmark page")
+    }
+}
+
+/// Draws the label as it is, pressed or not. The plain and default styles dim a pressed button and fade it back on
+/// release, which flashed the bookmark on every tap. Both bookmark controls (the reader's and the series page's) use it.
+struct InstantButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
