@@ -661,17 +661,14 @@ struct ExternalSeriesView: View {
         downloads.add(chapters, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
     }
 
-    /// Next 5, Unread and All, in reading order. Read means at or before the last chapter read here.
+    /// Next 1, 5 and 10, All unread and All, in reading order. Read means at or before the last chapter read here.
     private func downloadControl(library: [String: ComicRecord], states: [String: SeriesReadState]) -> SeriesDownloadControl {
         let ordered = readingOrder
         let candidates = ordered.map {
-            SeriesDownloadCandidate(
-                id: $0.url, read: states[$0.url] ?? .unread, downloaded: status(of: $0, library: library) != .notDownloaded
-            )
+            SeriesDownloadCandidate(id: $0.url, read: states[$0.url] ?? .unread, status: status(of: $0, library: library))
         }
-        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
-        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
-            let ids = Set(picks[scope] ?? [])
+        return SeriesDownloadControl(rows: SeriesDownloadPick.availability(in: candidates)) { scope in
+            let ids = Set(SeriesDownloadPick.ids(scope, in: candidates))
             download(ordered.filter { ids.contains($0.url) })
         }
     }

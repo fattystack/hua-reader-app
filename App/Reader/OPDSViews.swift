@@ -447,20 +447,16 @@ private struct KavitaSeriesScreen: View {
         downloads.add(entries, series: location.title, source: location.source, importer: importer, context: modelContext)
     }
 
-    /// Next 5, Unread and All over the chapters the feed offers a file for, in reading order.
+    /// Next 1, 5 and 10, All unread and All over the chapters the feed offers a file for, in reading order.
     private var downloadControl: SeriesDownloadControl {
         let ordered = SeriesChapterOrder.readingOrder(entries, storedNewestFirst: SeriesDetailCapabilities.kavita.storedNewestFirst)
             .filter { $0.downloadAcquisition != nil }
         let states = Dictionary(chapters.map { ($0.chapterID, $0.seriesReadState) }, uniquingKeysWith: { first, _ in first })
         let candidates = ordered.map { entry in
-            SeriesDownloadCandidate(
-                id: entry.id, read: states[entry.id] ?? .unread,
-                downloaded: status(of: entry) != .notDownloaded
-            )
+            SeriesDownloadCandidate(id: entry.id, read: states[entry.id] ?? .unread, status: status(of: entry))
         }
-        let picks = Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, SeriesDownloadPick.ids($0, in: candidates)) })
-        return SeriesDownloadControl(counts: picks.mapValues(\.count)) { scope in
-            let ids = Set(picks[scope] ?? [])
+        return SeriesDownloadControl(rows: SeriesDownloadPick.availability(in: candidates)) { scope in
+            let ids = Set(SeriesDownloadPick.ids(scope, in: candidates))
             download(ordered.filter { ids.contains($0.id) })
         }
     }

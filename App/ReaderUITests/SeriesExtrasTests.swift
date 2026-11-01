@@ -46,6 +46,20 @@ final class SeriesExtrasTests: ReaderUITestCase {
         snap("61-series-in-library")
     }
 
+    /// Download opens a panel under the action row with every scope, then a row into the queue.
+    func testDownloadPanelListsScopesAndOpensTheQueue() {
+        openSeries("Fixture Series")
+        let download = app.buttons["Download chapters"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        download.tap()
+        for title in ["Next chapter", "Next 5 chapters", "Next 10 chapters", "All unread chapters", "All chapters"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), title)
+        }
+        snap("64-series-download-panel")
+        app.buttons["Download queue"].tap()
+        XCTAssertTrue(app.navigationBars["Download queue"].waitForExistence(timeout: 5))
+    }
+
     /// The genre line reads "Genres: Mystery, …" to VoiceOver.
     private var genres: XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres: '")).firstMatch

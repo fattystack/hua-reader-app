@@ -248,6 +248,35 @@ final class ExternalSourcesTests: ReaderUITestCase {
 
     /// The ⋯ menu stays open while the series page redraws under it. Each page a download fetches redraws the page, and a
     /// redraw used to rebuild the menu's toolbar item and close it a moment after it opened.
+    /// The Download panel stays open while downloads redraw the page under it, and says the chapters are queued.
+    func testDownloadPanelStaysOpenWhileThePageRedraws() {
+        openFixtureRepo(["-UITestSlowPages"])
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        tab("Browse").tap()
+        app.buttons["external-source-fixture.a"].tap()
+        app.buttons["Fixture Popular One"].tap()
+        let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+
+        app.buttons["Download chapters"].tap()
+        let all = app.buttons["All chapters"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 5), "picking a row closes the panel")
+
+        app.buttons["Download chapters"].tap()
+        let next = app.buttons["Next chapter"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(next.exists, "the panel closed while the chapters were downloading")
+        XCTAssertEqual(next.value as? String, "Queued")
+        snap("108-external-download-panel-downloading")
+        // Nothing is left to queue, so the row only closes the panel.
+        next.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 5))
+    }
+
     func testMoreMenuStaysOpenWhileThePageRedraws() {
         openFixtureRepo(["-UITestSlowPages"])
         app.buttons["install-fixture.a"].tap()
@@ -260,7 +289,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
 
         // Two chapters of eight pages at 0.4 s a page: the page redraws every 0.4 s for about six seconds.
         app.buttons["Download chapters"].tap()
-        let all = app.buttons["All"]
+        let all = app.buttons["All chapters"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         all.tap()
 

@@ -370,51 +370,156 @@ public enum SeriesContinueLabel {
     }
 }
 
-/// What the Download button on the series page offers.
+/// What the Download button on the series page offers, in the order the panel lists them.
 public enum SeriesDownloadScope: CaseIterable, Hashable, Sendable {
-    case next
+    case nextOne
+    case nextFive
+    case nextTen
     case unread
     case all
 
-    public static let nextCount = 5
+    /// How many chapters a Next scope queues at most; nil for Unread and All.
+    public var limit: Int? {
+        switch self {
+        case .nextOne: 1
+        case .nextFive: 5
+        case .nextTen: 10
+        case .unread, .all: nil
+        }
+    }
 
     public var title: String {
         switch self {
-        case .next: "Next \(Self.nextCount)"
-        case .unread: "Unread"
-        case .all: "All"
+        case .nextOne: "Next chapter"
+        case .nextFive: "Next 5 chapters"
+        case .nextTen: "Next 10 chapters"
+        case .unread: "All unread chapters"
+        case .all: "All chapters"
         }
     }
 }
 
-/// One chapter as the Download menu sees it: its read state and whether a copy is already on the device (or on its way).
+/// One chapter as the Download menu sees it: its read state and whether a copy is on the device or on its way.
 public struct SeriesDownloadCandidate: Equatable, Sendable {
     public var id: String
     public var read: SeriesReadState
-    public var downloaded: Bool
+    public var status: ChapterDownloadStatus
 
-    public init(id: String, read: SeriesReadState, downloaded: Bool) {
+    /// On the device or queued: every scope skips it.
+    public var downloaded: Bool { status != .notDownloaded }
+
+    public init(id: String, read: SeriesReadState, status: ChapterDownloadStatus) {
         self.id = id
         self.read = read
-        self.downloaded = downloaded
+        self.status = status
+    }
+
+    public init(id: String, read: SeriesReadState, downloaded: Bool) {
+        self.init(id: id, read: read, status: downloaded ? .downloaded : .notDownloaded)
+    }
+}
+
+/// What one row of the Download panel says. A row with nothing to queue still says why, so it never reads as blocked.
+public enum SeriesDownloadAvailability: Equatable, Sendable {
+    /// Tapping queues this many chapters.
+    case ready(Int)
+    /// Everything the row covers is already queued or downloading.
+    case queued
+    /// Everything the row covers is on the device.
+    case downloaded
+    /// Every chapter is read, so there is no next or unread chapter.
+    case allRead
+    /// No chapters yet: the list is still loading.
+    case empty
+
+    public var count: Int {
+        if case .ready(let count) = self { return count }
+        return 0
+    }
+}
+
+/// Builds the Download panel's rows from chapters given one at a time in reading order, so a long list needs no array of candidates.
+public struct SeriesDownloadTally: Sendable {
+    private struct Count: Sendable {
+        var covered = 0
+        var missing = 0
+        var queued = 0
+
+        mutating func add(_ status: ChapterDownloadStatus) {
+            covered += 1
+            if status == .notDownloaded { missing += 1 }
+            if status == .inProgress { queued += 1 }
+        }
+
+        func row(limit: Int?) -> SeriesDownloadAvailability {
+            if covered == 0 { return .allRead }
+            if missing > 0 { return .ready(limit.map { min($0, missing) } ?? missing) }
+            return queued > 0 ? .queued : .downloaded
+        }
+    }
+
+    private var total = 0
+    private var all = Count()
+    private var unread = Count()
+    /// From the chapter Continue opens to the end: what the Next rows pick from.
+    private var ahead = Count()
+
+    public init() {}
+
+    /// `ahead` is true from the chapter Continue opens to the end; Next counts from there.
+    public mutating func add(read: SeriesReadState, status: ChapterDownloadStatus, ahead isAhead: Bool) {
+        total += 1
+        all.add(status)
+        if read != .read { unread.add(status) }
+        if isAhead { ahead.add(status) }
+    }
+
+    public func availability(_ scope: SeriesDownloadScope) -> SeriesDownloadAvailability {
+        guard total > 0 else { return .empty }
+        switch scope {
+        case .all: return all.row(limit: nil)
+        case .unread: return unread.row(limit: nil)
+        case .nextOne, .nextFive, .nextTen: return ahead.row(limit: scope.limit)
+        }
+    }
+
+    public var rows: [SeriesDownloadScope: SeriesDownloadAvailability] {
+        Dictionary(uniqueKeysWithValues: SeriesDownloadScope.allCases.map { ($0, availability($0)) })
     }
 }
 
 public enum SeriesDownloadPick {
     /// The chapter ids a scope downloads, from `chapters` in reading order. Chapters already downloaded or downloading are skipped.
-    /// Next counts from the chapter Continue would open: the one in progress, else the first unread. Nothing when every chapter is read.
+    /// Next N counts from the chapter Continue would open (the one in progress, else the first unread) and reaches past the
+    /// chapters already here: with 1 to 3 downloaded, Next 5 is 4 to 8, and tapping it again queues 9 to 13.
+    /// Nothing when every chapter is read.
     public static func ids(_ scope: SeriesDownloadScope, in chapters: [SeriesDownloadCandidate]) -> [String] {
         switch scope {
         case .all:
             return chapters.filter { !$0.downloaded }.map(\.id)
         case .unread:
             return chapters.filter { !$0.downloaded && $0.read != .read }.map(\.id)
-        case .next:
-            let states = chapters.map { SeriesChapterState(id: $0.id, read: $0.read) }
-            guard let target = SeriesResume.target(in: states, readAgain: false),
-                  let start = chapters.firstIndex(where: { $0.id == target.id }) else { return [] }
-            return Array(chapters[start...].filter { !$0.downloaded }.prefix(SeriesDownloadScope.nextCount).map(\.id))
+        case .nextOne, .nextFive, .nextTen:
+            guard let start = resumeIndex(in: chapters) else { return [] }
+            return Array(chapters[start...].filter { !$0.downloaded }.prefix(scope.limit ?? 0).map(\.id))
         }
+    }
+
+    /// Every row of the Download panel, in one pass after finding where Continue opens.
+    public static func availability(in chapters: [SeriesDownloadCandidate]) -> [SeriesDownloadScope: SeriesDownloadAvailability] {
+        let start = resumeIndex(in: chapters)
+        var tally = SeriesDownloadTally()
+        for (index, chapter) in chapters.enumerated() {
+            tally.add(read: chapter.read, status: chapter.status, ahead: start.map { index >= $0 } ?? false)
+        }
+        return tally.rows
+    }
+
+    /// Where Continue opens in `chapters`; nil when every chapter is read.
+    private static func resumeIndex(in chapters: [SeriesDownloadCandidate]) -> Int? {
+        let states = chapters.map { SeriesChapterState(id: $0.id, read: $0.read) }
+        guard let target = SeriesResume.target(in: states, readAgain: false) else { return nil }
+        return chapters.firstIndex { $0.id == target.id }
     }
 }
 
