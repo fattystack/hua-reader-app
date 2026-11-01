@@ -517,8 +517,9 @@ struct ReaderView: View {
     private func openChapter(_ id: String, motion: ChapterMotion) {
         guard let uuid = UUID(uuidString: id), uuid != current.id else { return }
         guard let next = record(uuid) else { return }
-        // The taps belong to the chapter being left; `load` below saves them with it.
-        writeBookmarks()
+        // The taps belong to the chapter being left. Saved here, since `load` below skips its save when the next
+        // chapter fails to open.
+        if writeBookmarks() { try? modelContext.save() }
         var reset = Transaction()
         reset.disablesAnimations = true
         withTransaction(reset) {
