@@ -309,6 +309,9 @@ struct NovelBookReader: View {
             if chrome {
                 // With the bars up, a tap anywhere on the page puts them away, as in the manga reader.
                 chrome = false
+            } else if !settings.paged {
+                // In scroll the text moves only under the finger: a tap anywhere shows the bars, and never scrolls.
+                chrome = true
             } else if x < ReaderTapZones.menuStart {
                 controller.page(forward: false)
             } else if x >= ReaderTapZones.menuEnd {

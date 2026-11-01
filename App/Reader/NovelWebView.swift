@@ -315,12 +315,14 @@ enum NovelPageScript {
         if (o >= l - 2) { return pageCount() - 1; }
         return Math.min(pageCount() - 1, Math.max(0, Math.round(o / screen())));
       }
-      // The last of the text is on screen. A chapter of one page counts once its next page is reached, so opening
-      // it does not finish it.
+      // The last of the text is on screen. In pages, a chapter of one page counts once its next page is reached, so
+      // opening it does not finish it. In scroll, a chapter that fits on one screen with its end card counts once
+      // everything in it has loaded: nothing turns past it there.
       function atEnd() {
         var o = offset();
         if (textLength() > 0) { return o >= textEnd() - 2; }
-        return paged && !!endBox && length() > 0 && o >= length() - 2;
+        if (!paged) { return !!endBox && document.readyState === 'complete'; }
+        return !!endBox && length() > 0 && o >= length() - 2;
       }
       // The last place sent. A report that changes nothing the app shows (same page, page count and end, and the
       // fraction moved by less than 0.2%) is not sent: each one crosses to the app and runs on its main thread.
