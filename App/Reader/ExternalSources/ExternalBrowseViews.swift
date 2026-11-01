@@ -410,7 +410,7 @@ struct ExternalSeriesView: View {
     }
 
     private func changeLibrary() {
-        // Removing is confirmed by the bookmark button (`SeriesLibraryControl.removal`) before it gets here.
+        // Removing goes through `SeriesLibraryControl.remove`, not here.
         if saved == nil {
             library.add(series, pkg: route.pkg, source: route.source, chapterCount: chapters.count, context: modelContext)
         }
@@ -469,11 +469,7 @@ struct ExternalSeriesView: View {
                 haptics: true,
                 action: changeLibrary,
                 longPress: longPress,
-                removal: SeriesConfirmation(
-                    title: "Remove from Library?",
-                    message: "“\(series.title)” will no longer be in your Library. Downloaded chapters stay on this device.",
-                    button: "Remove from Library"
-                ) { if let saved { library.remove(saved, context: modelContext) } }
+                remove: { if let saved { library.remove(saved, context: modelContext) } }
             ),
             tracking: nil,
             download: SeriesDetailCapabilities.external.downloads ? downloadControl(library: localComics, states: states) : nil,

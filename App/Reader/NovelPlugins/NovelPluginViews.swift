@@ -475,11 +475,7 @@ struct NovelPluginNovelView: View {
                 haptics: true,
                 action: addToLibrary,
                 longPress: addToLibrary,
-                removal: SeriesConfirmation(
-                    title: "Remove from Library?",
-                    message: "“\(novel.name)” will no longer be in your Library.",
-                    button: "Remove from Library"
-                ) { entry?.removeFromLibrary(modelContext) }
+                remove: { entry?.removeFromLibrary(modelContext) }
             ),
             tracking: nil,
             // While the list loads the button stays, with nothing to pick, so the row does not jump when it arrives.
@@ -618,7 +614,7 @@ struct NovelPluginNovelView: View {
         }
     }
 
-    /// Removing is confirmed by the bookmark button (`SeriesLibraryControl.removal`) and never reaches here.
+    /// Removing goes through `SeriesLibraryControl.remove` and never reaches here.
     private func addToLibrary() {
         guard entry?.inLibrary != true else { return }
         let saved = SavedSeries.novelPluginEntry(modelContext, pluginID: route.pluginID, novel: novel)

@@ -56,12 +56,11 @@ final class ExternalLibraryTests: ReaderUITestCase {
         Thread.sleep(forTimeInterval: 0.7) // let the toast slide in so the screenshot shows it settled
         snap("02-series-in-library")
 
+        // A switch: one tap removes, with nothing to confirm.
         saved.tap()
-        let confirm = app.buttons["Remove from Library"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        snap("03-series-remove-confirm")
-        confirm.tap()
         XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 5), "removing flips the button back at once")
+        XCTAssertFalse(app.buttons["Remove from Library"].exists, "no confirmation")
+        snap("03-series-removed")
 
         app.buttons["Add to Library"].tap()
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
