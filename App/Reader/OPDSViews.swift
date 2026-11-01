@@ -358,6 +358,8 @@ private struct KavitaSeriesScreen: View {
             cover: AnyView(OPDSThumbnail(url: entries.first?.thumbnail, source: location.source, fills: true)),
             footer: AnyView(loadMore),
             zoom: zoom,
+            // Follows the reader from chapter to chapter, and is kept until the reader has closed.
+            readerChapterID: readingEntry?.id,
             autoResume: location.resumes && lastReadIsLoaded
         )
         .inAppBrowser($browser) {}

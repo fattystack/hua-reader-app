@@ -112,7 +112,8 @@ struct SeriesMoreMenu {
 }
 
 /// The series page every source uses: cover and title, one Continue button with three icon buttons, About, and the chapter list.
-/// The cover is one view, 116 by 174, clipped to `Theme.coverRadius`. It is the source of the reader zoom when the caller passes `zoom`.
+/// The cover is one view, 116 by 174, clipped to `Theme.coverRadius`. When the caller passes `zoom`, the reader zooms out of
+/// what was tapped to open it (Continue or a chapter row) and back into the row of the chapter it is on when it closes.
 struct SeriesDetailView: View {
     var title: String
     var author: String?
@@ -134,6 +135,9 @@ struct SeriesDetailView: View {
     var footer: AnyView = AnyView(EmptyView())
     /// The caller's namespace; its reader presentation adds `readerZoom(in:)` with the same one.
     var zoom: Namespace.ID?
+    /// The chapter the open reader is on (a chapter item's `id`), nil while it is closed. Once the reader moves to another
+    /// chapter, the row of the chapter it is on is scrolled into view behind it, and the reader closes into that row.
+    var readerChapterID: String?
     /// Opened from a History row: press Continue once the page knows where the reader left off. The caller holds this
     /// false until its chapters and progress are in, so Continue is not pressed on a placeholder.
     var autoResume = false
@@ -152,6 +156,10 @@ struct SeriesDetailView: View {
     @State private var queueAfterPanel = false
     /// The cover's colour, once the cover has drawn; nil keeps `Theme.accent` (also for a cover without colour).
     @State private var coverAccent: Color?
+    /// What was tapped last to open the reader: it zooms out of this.
+    @State private var zoomOrigin = ReaderZoomAnchor.resume
+    /// The open reader has moved on from the chapter it opened on, so it closes into the row of the chapter it is on.
+    @State private var readerMoved = false
 
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
 
@@ -164,7 +172,63 @@ struct SeriesDetailView: View {
     private var accent: Color { coverAccent ?? Theme.accent }
 
     var body: some View {
-        List {
+        ScrollViewReader { proxy in
+            pageList
+                .onChange(of: readerChapterID) { old, new in
+                    if old == nil {
+                        readerMoved = false
+                    } else if let new, new != old {
+                        readerMoved = true
+                        followReader(to: new, proxy: proxy)
+                    }
+                }
+        }
+        .toolbar {
+            if !more.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SeriesMoreButton(menu: more, actions: moreActions, migrating: $migrating, editingCategories: $editingCategories)
+                        .equatable()
+                }
+            }
+        }
+        .sheet(isPresented: $showingSortFilter) {
+            SeriesSortFilterSheet(sort: sort, showsFilter: hasDownloadableChapters, downloadedOnly: $downloadedOnly)
+        }
+        .sheet(item: $editingCategories) { SeriesCategoriesSheet(target: $0) }
+        .navigationDestination(isPresented: $migrating) {
+            if let name = more.migrateName { MigrateTargetView(seriesName: name) }
+        }
+        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
+        .navigationDestination(isPresented: $showingQueue) { DownloadsView() }
+        .onChange(of: showingDownloads) { _, open in
+            guard !open, queueAfterPanel else { return }
+            queueAfterPanel = false
+            showingQueue = true
+        }
+        .task(id: autoResumeReady) { await resumeOnArrival() }
+        .tint(accent)
+        .environment(\.seriesAccent, accent)
+    }
+
+    /// Where the reader zooms back to: what opened it, until it moves on to another chapter; from then on the row of the
+    /// chapter it is on, or Continue when the list hides that row (the Downloaded filter).
+    private var zoomAnchor: ReaderZoomAnchor {
+        guard readerMoved, let current = readerChapterID else { return zoomOrigin }
+        return shownChapters.contains { $0.id == current } ? .chapter(current) : .resume
+    }
+
+    /// The reader moved on to `id`. Its row is scrolled into view now, while the reader still covers the page, so the
+    /// reader can close into it. The least scroll that shows the row, and none when it is already on screen.
+    private func followReader(to id: String, proxy: ScrollViewProxy) {
+        guard shownChapters.contains(where: { $0.id == id }) else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { proxy.scrollTo(id) }
+    }
+
+    private var pageList: some View {
+        let anchor = zoomAnchor
+        return List {
             Group {
                 header
                 if hasActions { actionRow }
@@ -177,10 +241,12 @@ struct SeriesDetailView: View {
             .listRowBackground(Color.clear)
             if showsChapters {
                 ForEach(shownChapters) { chapter in
-                    SeriesChapterRow(item: chapter)
-                        .listRowInsets(rowInsets)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                    SeriesChapterRow(item: chapter, zoom: zoom, isZoomSource: anchor == .chapter(chapter.id)) {
+                        zoomOrigin = .chapter(chapter.id)
+                    }
+                    .listRowInsets(rowInsets)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
                 if downloadedOnly, shownChapters.isEmpty, !chapters.isEmpty {
                     Text("No downloaded chapters")
@@ -219,31 +285,6 @@ struct SeriesDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .toolbar {
-            if !more.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    SeriesMoreButton(menu: more, actions: moreActions, migrating: $migrating, editingCategories: $editingCategories)
-                        .equatable()
-                }
-            }
-        }
-        .sheet(isPresented: $showingSortFilter) {
-            SeriesSortFilterSheet(sort: sort, showsFilter: hasDownloadableChapters, downloadedOnly: $downloadedOnly)
-        }
-        .sheet(item: $editingCategories) { SeriesCategoriesSheet(target: $0) }
-        .navigationDestination(isPresented: $migrating) {
-            if let name = more.migrateName { MigrateTargetView(seriesName: name) }
-        }
-        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
-        .navigationDestination(isPresented: $showingQueue) { DownloadsView() }
-        .onChange(of: showingDownloads) { _, open in
-            guard !open, queueAfterPanel else { return }
-            queueAfterPanel = false
-            showingQueue = true
-        }
-        .task(id: autoResumeReady) { await resumeOnArrival() }
-        .tint(accent)
-        .environment(\.seriesAccent, accent)
     }
 
     private var autoResumeReady: Bool { autoResume && !autoResumed && !isLoading && resume.map { !$0.busy } == true }
@@ -254,18 +295,17 @@ struct SeriesDetailView: View {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, autoResumeReady, let resume else { return }
         autoResumed = true
+        zoomOrigin = .resume
         resume.action()
     }
 
     // MARK: Header
 
-    /// A single cover view. Do not wrap it: it is the zoom source, so it has to be the view that is 116 by 174.
     private var header: some View {
         HStack(alignment: .bottom, spacing: 18) {
             cover
                 .frame(width: 116, height: 174)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                .readerZoomSource(in: zoom)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -321,7 +361,10 @@ struct SeriesDetailView: View {
 
     /// The one accent-filled control on the page.
     private func continueButton(_ resume: SeriesResumeControl) -> some View {
-        Button(action: resume.action) {
+        Button {
+            zoomOrigin = .resume
+            resume.action()
+        } label: {
             HStack(spacing: 8) {
                 if resume.busy {
                     ProgressView().tint(Theme.onAccent)
@@ -341,6 +384,7 @@ struct SeriesDetailView: View {
         .disabled(resume.busy)
         .accessibilityLabel(resume.accessibilityLabel)
         .modifier(ResumeIdentifier(identifier: resume.identifier))
+        .readerZoomSource(in: zoom, id: "resume", isActive: zoomAnchor == .resume)
     }
 
     private func trackingButton(_ control: SeriesTrackingControl) -> some View {
@@ -620,6 +664,11 @@ private struct SeriesDownloadPanel: View {
 /// One quiet chapter row with the download control on the right. Download and Mark read are also on the swipe; the long-press adds Mark previous as read.
 private struct SeriesChapterRow: View {
     let item: SeriesChapterItem
+    let zoom: Namespace.ID?
+    /// The reader zooms out of, or back into, this row.
+    let isZoomSource: Bool
+    /// Runs before `item.open`, so the page knows the reader was opened from this row.
+    let onOpen: () -> Void
     @Environment(\.seriesAccent) private var accent
 
     private var accessibilityText: String {
@@ -652,7 +701,10 @@ private struct SeriesChapterRow: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Button(action: item.open) {
+            Button {
+                onOpen()
+                item.open()
+            } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
@@ -687,6 +739,7 @@ private struct SeriesChapterRow: View {
             .accessibilityAddTraits(.isButton)
             SeriesChapterDownloadButton(title: item.title, download: item.download)
         }
+        .readerZoomSource(in: zoom, id: "chapter:" + item.id, isActive: isZoomSource)
         .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if case .ready(let download) = item.download {
@@ -894,13 +947,28 @@ private struct ResumeIdentifier: ViewModifier {
     }
 }
 
-/// The reader opens as a zoom out of the series cover on iOS 18+. iOS 17 and Reduce Motion keep the full-screen slide-up.
-/// Attach `readerZoomSource` to the cover and `readerZoom` to the view a `fullScreenCover` presents, with the same namespace.
+/// What the reader zooms out of and back into on the series page.
+private enum ReaderZoomAnchor: Equatable {
+    /// The Continue button.
+    case resume
+    /// The row of the chapter with this id.
+    case chapter(String)
+}
+
+/// The id the reader's zoom looks for. One view on the series page carries it at a time.
+private let readerZoomSourceID = "reader"
+
+/// The reader opens as a zoom out of what was tapped on the series page (Continue or a chapter row) on iOS 18+, and closes
+/// into the row of the chapter it is on. iOS 17 and Reduce Motion keep the full-screen slide-up.
+/// The series page marks its sources with `readerZoomSource`; add `readerZoom` to the view a `fullScreenCover` presents,
+/// with the same namespace.
 extension View {
-    @ViewBuilder func readerZoomSource(in namespace: Namespace.ID?) -> some View {
+    /// Every candidate stays a source under its own `id`, and the active one takes the reader's id instead, so moving the
+    /// zoom from one view to another changes no view's identity.
+    @ViewBuilder fileprivate func readerZoomSource(in namespace: Namespace.ID?, id: String, isActive: Bool) -> some View {
         if #available(iOS 18, *), let namespace {
-            matchedTransitionSource(id: "series-cover", in: namespace) {
-                $0.clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            matchedTransitionSource(id: isActive ? readerZoomSourceID : id, in: namespace) {
+                $0.clipShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             }
         } else {
             self
@@ -916,7 +984,7 @@ private struct ReaderZoom: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 18, *), !reduceMotion {
-            content.navigationTransition(.zoom(sourceID: "series-cover", in: namespace))
+            content.navigationTransition(.zoom(sourceID: readerZoomSourceID, in: namespace))
         } else {
             content
         }
