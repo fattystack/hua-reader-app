@@ -78,30 +78,26 @@ public struct LibraryFilters: Equatable, Sendable {
     public var started: TriFilter
     public var statuses: Set<SeriesStatus>
     public var sources: Set<LibrarySourceKind>
-    /// Manga, novels, or (empty) both. Only offered while the novels switch is on; a stored choice still applies.
-    public var types: Set<ContentType>
 
     public init(
         unread: TriFilter = .any,
         downloaded: TriFilter = .any,
         started: TriFilter = .any,
         statuses: Set<SeriesStatus> = [],
-        sources: Set<LibrarySourceKind> = [],
-        types: Set<ContentType> = []
+        sources: Set<LibrarySourceKind> = []
     ) {
         self.unread = unread
         self.downloaded = downloaded
         self.started = started
         self.statuses = statuses
         self.sources = sources
-        self.types = types
     }
 
     public static let empty = LibraryFilters()
 
     /// How many filters the summary row and the toolbar dot count. Category tabs are separate.
     public var activeCount: Int {
-        statuses.count + sources.count + types.count
+        statuses.count + sources.count
             + (unread == .any ? 0 : 1)
             + (downloaded == .any ? 0 : 1)
             + (started == .any ? 0 : 1)
@@ -131,9 +127,6 @@ public struct LibraryFilters: Equatable, Sendable {
         for source in LibrarySourceKind.allCases where sources.contains(source) {
             parts.append(source.label)
         }
-        for type in ContentType.allCases where types.contains(type) {
-            parts.append(type.label)
-        }
         return parts
     }
 
@@ -148,7 +141,7 @@ public struct LibraryFilters: Equatable, Sendable {
 
 extension LibraryFilters: Codable {
     private enum CodingKeys: String, CodingKey {
-        case unread, downloaded, started, statuses, sources, types
+        case unread, downloaded, started, statuses, sources
     }
 
     public init(from decoder: Decoder) throws {
@@ -158,7 +151,6 @@ extension LibraryFilters: Codable {
         started = try container.decodeIfPresent(TriFilter.self, forKey: .started) ?? .any
         statuses = try container.decodeIfPresent(Set<SeriesStatus>.self, forKey: .statuses) ?? []
         sources = try container.decodeIfPresent(Set<LibrarySourceKind>.self, forKey: .sources) ?? []
-        types = try container.decodeIfPresent(Set<ContentType>.self, forKey: .types) ?? []
     }
 }
 
@@ -457,11 +449,19 @@ public struct LibraryScreenState: Equatable, Sendable {
     public var filters: LibraryFilters
     public var ordering: LibraryOrdering
     public var display: LibraryDisplay
+    /// Manga or Novels: the Library shows one at a time. Only applied while the novels switch is on.
+    public var section: ContentType
 
-    public init(filters: LibraryFilters = .empty, ordering: LibraryOrdering = .standard, display: LibraryDisplay = .standard) {
+    public init(
+        filters: LibraryFilters = .empty,
+        ordering: LibraryOrdering = .standard,
+        display: LibraryDisplay = .standard,
+        section: ContentType = .manga
+    ) {
         self.filters = filters
         self.ordering = ordering
         self.display = display
+        self.section = section
     }
 
     public static let standard = LibraryScreenState()
@@ -502,13 +502,25 @@ public struct LibraryScreenState: Equatable, Sendable {
 }
 
 extension LibraryScreenState: Codable {
-    private enum CodingKeys: String, CodingKey { case filters, ordering, display }
+    private enum CodingKeys: String, CodingKey { case filters, ordering, display, section }
+
+    /// The Type filter the switch replaced. Only read from a state saved before `section` existed.
+    private struct LegacyTypeFilter: Decodable {
+        var types: Set<ContentType>?
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         filters = try container.decodeIfPresent(LibraryFilters.self, forKey: .filters) ?? .empty
         ordering = try container.decodeIfPresent(LibraryOrdering.self, forKey: .ordering) ?? .standard
         display = try container.decodeIfPresent(LibraryDisplay.self, forKey: .display) ?? .standard
+        if let section = try? container.decodeIfPresent(ContentType.self, forKey: .section) {
+            self.section = section
+        } else {
+            // Novels alone in the old Type filter was the way to see only novels, so it opens on Novels.
+            let legacy = try? container.decodeIfPresent(LegacyTypeFilter.self, forKey: .filters)
+            section = legacy?.types == [.novel] ? .novel : .manga
+        }
     }
 }
 
@@ -557,18 +569,19 @@ public enum LibraryCatalog {
         return built
     }
 
+    /// `type` is the Library's Manga or Novels side; nil keeps both, as the Library does while novels are off.
     public static func filtered(
-        _ items: [LibrarySeries], category: CategoryFilter, filters: LibraryFilters, query: String
+        _ items: [LibrarySeries], type: ContentType? = nil, category: CategoryFilter, filters: LibraryFilters, query: String
     ) -> [LibrarySeries] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { series in
+            if let type, series.contentType != type { return false }
             guard category.includes(categoryID: series.categoryID) else { return false }
             guard filters.unread.allows(series.unread > 0) else { return false }
             guard filters.downloaded.allows(series.downloaded > 0) else { return false }
             guard filters.started.allows(series.started) else { return false }
             if !filters.statuses.isEmpty, !filters.statuses.contains(series.status) { return false }
             if !filters.sources.isEmpty, !filters.sources.contains(series.source) { return false }
-            if !filters.types.isEmpty, !filters.types.contains(series.contentType) { return false }
             if term.isEmpty { return true }
             return TitlePreferences.matches(term, title: series.title, alternativeTitles: series.alternativeTitles)
         }
@@ -586,17 +599,22 @@ public enum LibraryCatalog {
     public static func arrange(
         chapters: [LibraryChapterInput],
         saved: [LibrarySavedInput],
+        type: ContentType? = nil,
         category: CategoryFilter,
         filters: LibraryFilters,
         ordering: LibraryOrdering,
         query: String
     ) -> [LibrarySeries] {
-        sorted(filtered(series(chapters: chapters, saved: saved), category: category, filters: filters, query: query), by: ordering)
+        sorted(
+            filtered(series(chapters: chapters, saved: saved), type: type, category: category, filters: filters, query: query),
+            by: ordering
+        )
     }
 
-    /// Counts follow every filter except category, so each tab shows how many series it would list.
+    /// Counts follow every filter except category, so each tab shows how many series it would list on this side.
     public static func tabs(
         series: [LibrarySeries],
+        type: ContentType? = nil,
         categories: [(id: String, name: String)],
         filters: LibraryFilters,
         query: String
@@ -613,7 +631,7 @@ public enum LibraryCatalog {
                 id: filter.storageKey,
                 title: title,
                 filter: filter,
-                count: filtered(series, category: filter, filters: filters, query: query).count
+                count: filtered(series, type: type, category: filter, filters: filters, query: query).count
             )
         }
     }

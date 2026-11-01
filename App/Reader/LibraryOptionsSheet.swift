@@ -17,7 +17,6 @@ struct LibraryOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var chipFont: CGFloat = 14
-    @AppStorage(Labs.novelsKey) private var novels = false
     @State private var tab = SheetTab.filter
 
     private enum SheetTab: String, CaseIterable, Identifiable {
@@ -159,22 +158,6 @@ struct LibraryOptionsSheet: View {
                                 filters.filters.sources.remove(source)
                             } else {
                                 filters.filters.sources.insert(source)
-                            }
-                        }
-                    }
-                }
-            }
-            if novels || !state.filters.types.isEmpty {
-                sectionTitle("Type")
-                chipGroup {
-                    ForEach(ContentType.allCases) { type in
-                        chip(type.label, on: state.filters.types.contains(type)) {
-                            update { filters in
-                                if filters.filters.types.contains(type) {
-                                    filters.filters.types.remove(type)
-                                } else {
-                                    filters.filters.types.insert(type)
-                                }
                             }
                         }
                     }
@@ -331,10 +314,11 @@ struct LibraryOptionsSheet: View {
         onChange(next)
     }
 
-    /// Puts the filters and sort back to their defaults and keeps the grid or list choice.
+    /// Puts the filters and sort back to their defaults and keeps the grid or list choice and the Manga / Novels side.
     private func reset() {
         var next = LibraryScreenState.standard
         next.display.grid = state.display.grid
+        next.section = state.section
         onChange(next)
     }
 

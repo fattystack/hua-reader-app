@@ -24,6 +24,8 @@ struct LibraryView: View {
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
+    /// More > Labs > Light novels. On, the Library has a Manga / Novels switch and shows one side at a time.
+    @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
     @State private var searching = false
@@ -135,8 +137,12 @@ struct LibraryView: View {
         let resume = data.resume
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if novelsOn {
+                    // Part of the header, so it sits closer to the title than the 20pt between blocks below.
+                    sectionSwitch(state).padding(.top, 12)
+                }
                 if showPills {
-                    // The 44pt tap targets add 6pt above the 32pt pills, so 14 here reads as 20 from the title.
+                    // The 44pt tap targets add 6pt above the 32pt pills, so 14 here reads as 20 from what is above.
                     categoryPills(data.tabs, selected: data.filter).padding(.top, 14)
                 }
                 if let resume {
@@ -164,7 +170,10 @@ struct LibraryView: View {
                     .padding(.top, 20)
                 }
                 if data.entries.isEmpty {
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let side = data.emptySide {
+                        // Nothing on this side at all, so neither the filters nor the search are why it is empty.
+                        emptySide(side).padding(.top, 32)
+                    } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ContentUnavailableView {
                             Label("No series match", systemImage: "line.3.horizontal.decrease")
                         } description: {
@@ -194,6 +203,44 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library-list")
                 }
             }
+        }
+    }
+
+    /// Manga or Novels. Each side has its own grid, category counts, search results and Continue card.
+    private func sectionSwitch(_ state: LibraryScreenState) -> some View {
+        Picker("Library", selection: Binding(
+            get: { state.section },
+            set: { section in
+                var next = screen
+                next.section = section
+                stateRaw = next.json()
+            }
+        )) {
+            ForEach(ContentType.allCases) { type in
+                Text(type.label).tag(type)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding(.horizontal, Theme.margin)
+        .accessibilityIdentifier("library-section")
+    }
+
+    /// The side showing has no series, while the other side does (an empty Library shows `emptyLibrary`).
+    private func emptySide(_ side: ContentType) -> some View {
+        ContentUnavailableView {
+            switch side {
+            case .manga: Label("No manga yet", systemImage: "books.vertical")
+            case .novel: Label("No novels yet", systemImage: "text.book.closed")
+            }
+        } description: {
+            switch side {
+            case .manga: Text("Import CBZ, ZIP, PDF or images from Files or iCloud Drive, or add a series from Browse.")
+            case .novel: Text("Import EPUB files from Files or iCloud Drive, or add a novel from Browse.")
+            }
+        } actions: {
+            Button("Import") { importer.requestPicker() }
+                .accessibilityLabel(side == .novel ? "Import novels" : "Import manga")
         }
     }
 
@@ -611,6 +658,8 @@ private struct LibraryFeedData: Equatable {
     var filter: CategoryFilter = .all
     var categories: [LibraryCategoryChoice] = []
     var resume: LibraryResume?
+    /// The Manga or Novels side showing, when it has no series at all. Nil with novels off.
+    var emptySide: ContentType?
     var hasUnreadUpdates = false
     /// Every comic, for the detail page pushed by id.
     var comicsByID: [UUID: ComicRecord] = [:]
@@ -657,6 +706,7 @@ private struct LibraryFeed: View, Equatable {
     @Query(LibraryFeed.newestUpdate) private var updates: [UpdateRecord]
     @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
     @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
+    @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     private static var newestUpdate: FetchDescriptor<UpdateRecord> {
         var descriptor = FetchDescriptor<UpdateRecord>(sortBy: [SortDescriptor(\.foundAt, order: .reverse)])
@@ -677,6 +727,8 @@ private struct LibraryFeed: View, Equatable {
             extensions: extensions, novelPlugins: novelPlugins, downloadedOnly: downloadedOnly
         ).build(
             state: state,
+            // With novels off there is no switch, so the Library keeps both, as it did before the switch.
+            type: novelsOn ? state.section : nil,
             filter: filter,
             query: query,
             hasUnreadUpdates: UpdateFeed.hasUnseen(
@@ -705,7 +757,10 @@ private struct LibraryFeedBuilder {
     let novelPlugins: [InstalledNovelPluginRecord]
     let downloadedOnly: Bool
 
-    func build(state: LibraryScreenState, filter: CategoryFilter, query: String, hasUnreadUpdates: Bool) -> LibraryFeedData {
+    /// `type` is the Manga or Novels side showing; nil shows both.
+    func build(
+        state: LibraryScreenState, type: ContentType?, filter: CategoryFilter, query: String, hasUnreadUpdates: Bool
+    ) -> LibraryFeedData {
         let known = Set(categories.map { $0.id.uuidString })
         let resolved = Self.resolved(filter, known: known)
         let chapters = comics.map { comic in
@@ -739,12 +794,13 @@ private struct LibraryFeedBuilder {
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
         let shown = LibraryCatalog.sorted(
-            LibraryCatalog.filtered(all, category: resolved, filters: state.filters, query: query),
+            LibraryCatalog.filtered(all, type: type, category: resolved, filters: state.filters, query: query),
             by: state.ordering
         )
         // Default (uncategorised) is not a pill in v4; those series are under All.
         let tabs = LibraryCatalog.tabs(
             series: all,
+            type: type,
             categories: categories.map { ($0.id.uuidString, $0.name) },
             filters: state.filters,
             query: query
@@ -757,7 +813,8 @@ private struct LibraryFeedBuilder {
             tabs: tabs,
             filter: resolved,
             categories: categories.map { LibraryCategoryChoice(id: $0.id.uuidString, name: $0.name, record: $0) },
-            resume: resume(all: all, comicsByID: comicsByID, savedByID: savedByID),
+            resume: resume(type: type, all: all, comicsByID: comicsByID, savedByID: savedByID),
+            emptySide: type.flatMap { side in all.contains { $0.contentType == side } ? nil : side },
             hasUnreadUpdates: hasUnreadUpdates,
             comicsByID: Dictionary(comics.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         )
@@ -777,19 +834,21 @@ private struct LibraryFeedBuilder {
 
     /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
     /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
+    /// With a side picked, only manga or only novels are considered.
     private func resume(
+        type: ContentType?,
         all: [LibrarySeries],
         comicsByID: [String: ComicRecord],
         savedByID: [String: SavedSeries]
     ) -> LibraryResume? {
         let savedPrefix = "saved:"
-        var candidates = comics.map { comic in
+        var candidates = comics.filter { type == nil || $0.contentType == type }.map { comic in
             ContinueCandidate(
                 id: comic.id.uuidString, lastReadAt: comic.lastReadAt, finished: comic.progress == .finished,
                 hiddenAt: comic.hiddenFromHistoryAt
             )
         }
-        candidates += savedSeries.map { series in
+        candidates += savedSeries.filter { type == nil || $0.contentType == type }.map { series in
             ContinueCandidate(
                 id: savedPrefix + stableID(series), lastReadAt: series.lastReadAt,
                 // The series record only knows the last chapter opened; reaching the last one counts as finished.

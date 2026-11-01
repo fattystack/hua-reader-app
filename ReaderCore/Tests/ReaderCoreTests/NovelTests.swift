@@ -112,7 +112,7 @@ import Testing
         #expect(WatchedFolder.newFiles(files, seen: [], epub: true).map(\.name) == ["comic.cbz", "novel.epub"])
     }
 
-    @Test func libraryFiltersByContentType() {
+    @Test func librarySplitsMangaAndNovels() {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         func chapter(_ id: String, _ type: ContentType, series: String? = nil) -> LibraryChapterInput {
             LibraryChapterInput(id: id, title: id, seriesName: series, addedAt: day, lastReadAt: nil, categoryID: nil,
@@ -127,19 +127,34 @@ import Testing
                                        source: .komga, lastChapter: 0, chapterCount: 3, onHold: false, contentType: .novel)]
         let all = LibraryCatalog.series(chapters: chapters, saved: saved)
         #expect(all.map(\.contentType) == [.novel, .novel, .manga, .manga, .novel])
-        let novels = LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.novel]), query: "")
+        let novels = LibraryCatalog.filtered(all, type: .novel, category: .all, filters: .empty, query: "")
         #expect(novels.map(\.title) == ["Server Novel", "Light", "n"])
-        let manga = LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.manga]), query: "")
+        let manga = LibraryCatalog.filtered(all, type: .manga, category: .all, filters: .empty, query: "")
         #expect(manga.map(\.title) == ["Mixed", "m"])
-        #expect(LibraryCatalog.filtered(all, category: .all, filters: LibraryFilters(types: [.manga, .novel]), query: "").count == 5)
+        // With novels switched off there is one library holding both.
+        #expect(LibraryCatalog.filtered(all, category: .all, filters: .empty, query: "").count == 5)
+        // Search, filters and the category counts stay on the side that is showing.
+        #expect(LibraryCatalog.filtered(all, type: .novel, category: .all, filters: .empty, query: "light").map(\.title) == ["Light"])
+        #expect(LibraryCatalog.filtered(all, type: .manga, category: .all, filters: .empty, query: "light").isEmpty)
+        let unread = LibraryFilters(unread: .include)
+        #expect(LibraryCatalog.filtered(all, type: .novel, category: .all, filters: unread, query: "").count == 3)
+        let tabs = LibraryCatalog.tabs(series: all, type: .novel, categories: [], filters: .empty, query: "")
+        #expect(tabs.first { $0.filter == .all }?.count == 3)
+        #expect(LibraryCatalog.arrange(
+            chapters: chapters, saved: saved, type: .manga, category: .all, filters: .empty, ordering: .standard, query: ""
+        ).count == 2)
 
-        let filters = LibraryFilters(unread: .include, types: [.novel])
-        #expect(filters.activeCount == 2)
-        #expect(filters.summaryLine == "2 filters · Unread, Novels")
-        let state = LibraryScreenState(filters: filters)
-        #expect(LibraryScreenState.decode(state.json())?.filters.types == [.novel])
-        // A state saved before the type filter existed decodes with no type filter.
-        #expect(LibraryScreenState.decode(#"{"filters":{"unread":1}}"#)?.filters.types == [])
+        #expect(LibraryScreenState().section == .manga)
+        #expect(LibraryScreenState.decode(LibraryScreenState(section: .novel).json())?.section == .novel)
+        // A state saved before the switch opens on Manga, unless its Type filter held Novels alone.
+        #expect(LibraryScreenState.decode(#"{"filters":{"unread":1}}"#)?.section == .manga)
+        #expect(LibraryScreenState.decode(#"{"filters":{"unread":1,"types":["novel"]}}"#)?.section == .novel)
+        #expect(LibraryScreenState.decode(#"{"filters":{"types":["manga","novel"]}}"#)?.section == .manga)
+        #expect(LibraryScreenState.decode(#"{"filters":{"types":["comic"]}}"#)?.section == .manga)
+        // The old Type filter no longer counts as a filter.
+        let legacy = LibraryScreenState.decode(#"{"filters":{"unread":1,"types":["novel"]}}"#)
+        #expect(legacy?.filters.activeCount == 1)
+        #expect(legacy?.filters.summaryLine == "1 filter · Unread")
     }
 
     @Test func komgaEPUBBooksAndProgression() throws {

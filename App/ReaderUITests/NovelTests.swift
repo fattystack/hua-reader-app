@@ -15,6 +15,17 @@ final class NovelTests: ReaderUITestCase {
         app.launch()
     }
 
+    /// The Library opens on Manga; novels are on the other side of the switch.
+    private func librarySide(_ name: String) -> XCUIElement {
+        app.segmentedControls.buttons[name]
+    }
+
+    private func showNovels() {
+        let novels = librarySide("Novels")
+        XCTAssertTrue(novels.waitForExistence(timeout: 10))
+        novels.tap()
+    }
+
     func testLabsSwitchIsOffByDefault() {
         launch(.seeded)
         tab("More").tap()
@@ -29,6 +40,7 @@ final class NovelTests: ReaderUITestCase {
 
     func testNovelOpensInTheTextReader() {
         launchWithNovel()
+        showNovels()
         let card = comicCard("Sample Novel")
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
@@ -63,16 +75,35 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
     }
 
-    func testLibraryFiltersNovels() {
+    /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked.
+    func testLibrarySwitchesBetweenMangaAndNovels() {
         launchWithNovel()
-        XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 10))
-        openLibraryFilter()
-        let novels = app.buttons["Novels"]
-        XCTAssertTrue(novels.waitForExistence(timeout: 5))
-        novels.tap()
-        app.buttons["Done"].tap()
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
+        XCTAssertTrue(librarySide("Manga").isSelected)
+        XCTAssertFalse(comicCard("Sample Novel").exists)
+
+        showNovels()
+        XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 5))
+        XCTAssertTrue(librarySide("Novels").isSelected)
+        XCTAssertFalse(comicCard("Sample Manga").exists)
+        snap("75-library-novels")
+
+        // Search stays on the side showing.
+        let search = revealLibrarySearch()
+        search.tap()
+        search.typeText("Sample")
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 5))
         XCTAssertFalse(comicCard("Sample Manga").exists)
-        snap("75-library-novels-filter")
+
+        // Relaunch without reset: the side picked must persist.
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 10))
+        XCTAssertFalse(comicCard("Sample Manga").exists)
+
+        librarySide("Manga").tap()
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
+        XCTAssertFalse(comicCard("Sample Novel").exists)
     }
 }
