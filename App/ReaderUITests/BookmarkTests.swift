@@ -112,8 +112,10 @@ final class BookmarkTests: ReaderUITestCase {
         openSampleChrome()
         let button = app.buttons["Bookmark page"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
-        // The same spot each time: the button's label flips with every tap.
-        let spot = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The same spot each time, measured from the app: the button's label flips with every tap, so a coordinate
+        // taken from the button would look it up again and find nothing after the first.
+        let frame = button.frame
+        let spot = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
         for _ in 0..<5 { spot.tap() }
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
         // Past the pause the reader waits for after the last tap, then a kill with the reader still open.
