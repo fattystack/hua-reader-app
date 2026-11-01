@@ -36,7 +36,7 @@ public struct BrowseCatalogEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A headed group of Browse rows: Pinned, then All sources.
+/// A headed group of Browse rows: Pinned, then Manga sources.
 public struct BrowseCatalogSection: Identifiable, Equatable, Sendable {
     public enum Group: String, Sendable, Equatable {
         case pinned, all
@@ -44,7 +44,7 @@ public struct BrowseCatalogSection: Identifiable, Equatable, Sendable {
         public var title: String {
             switch self {
             case .pinned: "Pinned"
-            case .all: "All sources"
+            case .all: "Manga sources"
             }
         }
     }
@@ -62,8 +62,8 @@ public struct BrowseCatalogSection: Identifiable, Equatable, Sendable {
 
 /// Groups Browse the way the v4 source list does: pinned sources first, then every other source in one list.
 public enum BrowseCatalog {
-    /// Sections for `entries`. A pinned source is listed once, under Pinned, not again under All sources.
-    /// All sources puts Files first and the rest in name order.
+    /// Sections for `entries`. A pinned source is listed once, under Pinned, not again under Manga sources.
+    /// Manga sources puts Files first and the rest in name order.
     /// `query` narrows every section by name, detail, type title, or type id ("local", "komga", …). Empty sections are dropped.
     public static func sections(_ entries: [BrowseCatalogEntry], matching query: String) -> [BrowseCatalogSection] {
         let placed = place(entries)
@@ -93,7 +93,7 @@ public enum BrowseCatalog {
         text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
 
-    /// Files on this device leads All sources; everything else follows by name.
+    /// Files on this device leads Manga sources; everything else follows by name.
     private static func byPlace(_ lhs: BrowseCatalogEntry, _ rhs: BrowseCatalogEntry) -> Bool {
         if (lhs.kind == .local) != (rhs.kind == .local) { return lhs.kind == .local }
         return byName(lhs, rhs)

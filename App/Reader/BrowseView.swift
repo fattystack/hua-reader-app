@@ -227,7 +227,7 @@ struct BrowseView: View {
         .accessibilityIdentifier("novel-source-\(plugin.pluginID)")
     }
 
-    /// Pinned, then All sources. When every source is pinned, All sources still holds the Add Server row.
+    /// Pinned, then Manga sources. When every source is pinned, Manga sources still holds the Add Server row.
     private func sections(_ rows: [SourceListRow]) -> [BrowseCatalogSection] {
         var sections = BrowseCatalog.sections(rows.map(\.entry), matching: searchTerm)
         if searchTerm.isEmpty, !downloadedOnly, !sections.contains(where: { $0.group == .all }) {
