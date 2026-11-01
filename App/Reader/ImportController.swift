@@ -51,14 +51,15 @@ final class ImportController {
 
     private var queue: [ImportJob] = []
 
+    /// Blocked only while the progress card is up. Behind a quiet import, picked files wait their turn.
     func requestPicker() {
-        guard !isImporting else { return }
+        guard !showsProgress else { return }
         showPicker = true
     }
 
     /// True when this import added at least one comic. Waits its turn if another import is running.
-    @discardableResult
     /// `quiet` skips the progress card, for callers that show progress themselves.
+    @discardableResult
     func importFiles(_ tokens: [SecurityScope], context: ModelContext, series: String? = nil, quiet: Bool = false) async -> Bool {
         await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false, series: series, quiet: quiet), context: context)
     }
