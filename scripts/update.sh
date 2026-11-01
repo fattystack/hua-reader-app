@@ -25,7 +25,28 @@ else
   did+=("engine rebuilt (${have:-none} -> $want)")
 fi
 
+# Xcode writes the Team picked in Signing & Capabilities into the generated project, which xcodegen is about to replace.
+# Keep it in App/Local.xcconfig (not committed), where App/Signing.xcconfig reads it from.
+project=App/Reader.xcodeproj/project.pbxproj
+local_config=App/Local.xcconfig
+picked=$(grep -oE 'DEVELOPMENT_TEAM = [A-Z0-9]+;' "$project" 2>/dev/null | head -1 | sed -E 's/.* = ([A-Z0-9]+);/\1/' || true)
+kept=$(sed -nE 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*([A-Za-z0-9]+).*/\1/p' "$local_config" 2>/dev/null | tail -1 || true)
+if [[ -n $picked && $picked != "$kept" ]]; then
+  {
+    if [[ -f $local_config ]]; then
+      grep -vE '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=' "$local_config" || true
+    else
+      echo "// Your signing team, kept by scripts/update.sh. Not committed."
+    fi
+    echo "DEVELOPMENT_TEAM = $picked"
+  } > "$local_config.tmp"
+  mv "$local_config.tmp" "$local_config"
+  kept=$picked
+  did+=("team $picked saved")
+fi
+
 xcodegen generate --quiet --spec App/project.yml
 did+=("project regenerated")
+[[ -n $kept ]] || did+=("no signing team yet: pick one in Xcode once and the next update keeps it")
 
 echo "update: ${(j:, :)did}. Press Run in Xcode."
