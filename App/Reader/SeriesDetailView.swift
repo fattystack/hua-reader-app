@@ -159,7 +159,7 @@ struct SeriesDetailView: View {
                 if hasActions { actionRow }
                 SeriesAboutSection(info: about) { showingAbout = true }
                 banner
-                if showsChapters { chapterHeader }
+                if showsChapters || isLoading || isEmpty { chapterHeader }
             }
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -181,6 +181,23 @@ struct SeriesDetailView: View {
                         .listRowBackground(Color.clear)
                 }
             }
+            // Only the chapter list waits on the source; the rest of the page is drawn from what is already known.
+            if !showsChapters, isLoading || isEmpty {
+                Group {
+                    if isLoading {
+                        ProgressView()
+                            .accessibilityLabel("Loading chapters")
+                    } else {
+                        Text("No chapters")
+                            .font(Theme.row)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 96)
+                .listRowInsets(rowInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
             footer
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
@@ -191,13 +208,6 @@ struct SeriesDetailView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .overlay {
-            if isLoading {
-                ProgressView()
-            } else if isEmpty {
-                ContentUnavailableView("Nothing here", systemImage: "books.vertical")
-            }
-        }
         .toolbar {
             if !more.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { moreMenu }
@@ -333,7 +343,7 @@ struct SeriesDetailView: View {
 
     private var chapterHeader: some View {
         HStack(spacing: 0) {
-            Text(heading)
+            Text(showsChapters || !isLoading ? heading : "Chapters")
                 .font(Theme.sectionHeader)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)

@@ -70,6 +70,29 @@ enum NovelChapterStore {
         return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(NovelPluginDetail.self, from: $0) }
     }
 
+    /// The novel's page as last fetched, for any novel opened, so its page shows at once next time while the source is
+    /// asked again. Kept under Caches: the system may clear it, and then the page simply loads from the source.
+    static func cachedDetailURL(novelKey: String) -> URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return caches.appendingPathComponent("NovelDetails", isDirectory: true).appendingPathComponent(novelKey + ".json")
+    }
+
+    static func saveCachedDetail(_ detail: NovelPluginDetail, novelKey: String) {
+        guard let data = try? JSONEncoder().encode(detail) else { return }
+        let url = cachedDetailURL(novelKey: novelKey)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    /// The cached page, else the copy kept with downloads.
+    static func readCachedDetail(novelKey: String) -> NovelPluginDetail? {
+        if let data = try? Data(contentsOf: cachedDetailURL(novelKey: novelKey)),
+           let detail = try? JSONDecoder().decode(NovelPluginDetail.self, from: data) {
+            return detail
+        }
+        return readDetail(novelKey: novelKey)
+    }
+
     /// The file names in a novel's folder: what is downloaded.
     static func files(novelKey: String) -> Set<String> {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(novelKey: novelKey).path)) ?? []
