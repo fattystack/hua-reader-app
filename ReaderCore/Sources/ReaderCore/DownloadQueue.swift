@@ -11,6 +11,21 @@ public struct DownloadItem: Identifiable, Equatable, Sendable {
     public var series: String
     public var fileExtension: String
     public var state: State = .waiting
+    /// Pages saved so far for a chapter fetched page by page; nil while the total isn't known.
+    public var progress: Progress?
+
+    public struct Progress: Equatable, Sendable {
+        public var done: Int
+        public var total: Int
+
+        public init(done: Int, total: Int) {
+            self.done = done
+            self.total = total
+        }
+
+        /// 0...1, for a progress bar.
+        public var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
+    }
 
     public init(id: String, title: String, series: String, fileExtension: String) {
         self.id = id
@@ -61,10 +76,17 @@ public struct DownloadQueueState: Equatable, Sendable {
         guard !isPaused, !items.contains(where: { $0.state == .downloading }),
               let index = items.firstIndex(where: { $0.state == .waiting }) else { return nil }
         items[index].state = .downloading
+        items[index].progress = nil
         return items[index]
     }
 
     public mutating func finish(_ id: String) { set(id, .done) }
+
+    /// Only the running item takes progress, so a late report after a pause or finish is dropped.
+    public mutating func progress(_ id: String, done: Int, total: Int) {
+        guard total > 0, let index = items.firstIndex(where: { $0.id == id }), items[index].state == .downloading else { return }
+        items[index].progress = .init(done: max(0, min(done, total)), total: total)
+    }
     public mutating func fail(_ id: String, _ message: String) { set(id, .failed(message)) }
 
     public mutating func retry(_ id: String) {
@@ -76,7 +98,10 @@ public struct DownloadQueueState: Equatable, Sendable {
     /// The running item, if any, goes back to waiting so resume picks it up again.
     public mutating func pause() {
         isPaused = true
-        for index in items.indices where items[index].state == .downloading { items[index].state = .waiting }
+        for index in items.indices where items[index].state == .downloading {
+            items[index].state = .waiting
+            items[index].progress = nil
+        }
     }
 
     public mutating func resume() { isPaused = false }

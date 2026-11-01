@@ -30,6 +30,9 @@ final class SecurityScope: @unchecked Sendable {
 final class ImportController {
     var showPicker = false
     var isImporting = false
+    /// False while a quiet import runs: the download queue shows its own progress, and a card that
+    /// flashes up for every chapter is just noise.
+    var showsProgress = false
     var title = ""
     var done = 0
     var total = 0
@@ -42,20 +45,23 @@ final class ImportController {
         var tokens: [SecurityScope]
         var deleteInboxCopies: Bool
         var series: String?
+        var quiet = false
         var completion: CheckedContinuation<Bool, Never>?
     }
 
     private var queue: [ImportJob] = []
 
+    /// Blocked only while the progress card is up. Behind a quiet import, picked files wait their turn.
     func requestPicker() {
-        guard !isImporting else { return }
+        guard !showsProgress else { return }
         showPicker = true
     }
 
     /// True when this import added at least one comic. Waits its turn if another import is running.
+    /// `quiet` skips the progress card, for callers that show progress themselves.
     @discardableResult
-    func importFiles(_ tokens: [SecurityScope], context: ModelContext, series: String? = nil) async -> Bool {
-        await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false, series: series), context: context)
+    func importFiles(_ tokens: [SecurityScope], context: ModelContext, series: String? = nil, quiet: Bool = false) async -> Bool {
+        await enqueue(ImportJob(tokens: tokens, deleteInboxCopies: false, series: series, quiet: quiet), context: context)
     }
 
     /// File handed over by iOS because this app is registered for ZIP and CBZ.
@@ -77,7 +83,7 @@ final class ImportController {
         var first = false
         var next: ImportJob? = job
         while let current = next {
-            let accepted = await runImport(current.tokens, context: context, series: current.series)
+            let accepted = await runImport(current.tokens, context: context, series: current.series, quiet: current.quiet)
             if current.completion == nil { first = accepted }
             current.completion?.resume(returning: accepted)
             if accepted, current.deleteInboxCopies {
@@ -90,18 +96,22 @@ final class ImportController {
         return first
     }
 
-    private func runImport(_ tokens: [SecurityScope], context: ModelContext, series: String?) async -> Bool {
+    private func runImport(_ tokens: [SecurityScope], context: ModelContext, series: String?, quiet: Bool) async -> Bool {
         defer { tokens.forEach { $0.close() } }
         let urls = tokens.map(\.url)
         guard !urls.isEmpty else { return false }
 
         isImporting = true
+        showsProgress = !quiet
         title = "Copying"
         done = 0
         total = 0
         item = 0
         itemCount = urls.count
-        defer { isImporting = false }
+        defer {
+            isImporting = false
+            showsProgress = false
+        }
 
         let inbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("ReaderImport-\(UUID().uuidString)", isDirectory: true)
