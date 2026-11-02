@@ -579,7 +579,7 @@ private struct ExternalSeriesDetail: View {
         .inAppBrowser($browser) {
             let chapter = failedChapter
             Task {
-                await load()
+                await load(force: true)
                 if let chapter { open(chapter) }
             }
         }
@@ -589,7 +589,7 @@ private struct ExternalSeriesDetail: View {
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
             resolvedBase = infos.first { $0.index == route.source }?.baseURL ?? ""
         }
-        .refreshable { await load() }
+        .refreshable { await load(force: true) }
     }
 
     @ViewBuilder private var failureBanner: some View {
@@ -603,7 +603,7 @@ private struct ExternalSeriesDetail: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else if failure.checkURL != nil {
                     SourceLoadFailure(error: failure, prominent: false) {
-                        if let chapter = failedChapter { open(chapter) } else { Task { await load() } }
+                        if let chapter = failedChapter { open(chapter) } else { Task { await load(force: true) } }
                     } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
                 } else {
                     HStack {
@@ -758,31 +758,34 @@ private struct ExternalSeriesDetail: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private func load() async {
+    /// Shows the saved copy, then asks the source only when `force` (a pull, Try again, a passed bot check), when nothing
+    /// was saved, or when the saved list is older than `CacheFreshness.maxAge`. An answer the saved copy already holds
+    /// changes nothing on screen.
+    private func load(force: Bool = false) async {
         // What the source said last time shows straight away, and is all there is offline. It is read and decoded off
         // the main thread, so the page slides in at once; the list follows a moment later.
-        if chapters.isEmpty {
-            let (pkg, source, url) = (route.pkg, route.source, route.series.url)
-            let cached = await Task.detached(priority: .userInitiated) {
-                ExternalOfflineCache.update(pkg: pkg, source: source, seriesURL: url)
-            }.value
-            if chapters.isEmpty, let cached {
-                series = cached.manga
-                chapters = cached.chapters
-            }
+        let (pkg, source, url) = (route.pkg, route.source, route.series.url)
+        let stored = await Task.detached(priority: .userInitiated) {
+            ExternalOfflineCache.saved(pkg: pkg, source: source, seriesURL: url)
+        }.value
+        if chapters.isEmpty, let stored {
+            series = stored.update.manga
+            chapters = stored.update.chapters
         }
         cacheChecked = true
-        let adapter = await ExternalSources.adapter(route.pkg)
         defer { answered = true }
+        // A recent saved list is the list. A stale one stays on screen while the source is asked: no spinner, and the
+        // chapters change only if the answer differs.
+        guard CacheFreshness.needsRefresh(fetchedAt: stored?.stamp?.fetchedAt, forced: force) else { return }
         do {
             // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
-            // Stand-ins for downloaded chapters are not the source's, so they stay behind.
-            let known = chapters.filter { !$0.url.hasPrefix("local:") }
-            let result = try await adapter.update(source: route.source, series: route.series, chapters: known)
-            series = result.manga
-            chapters = result.chapters
-            saved?.refreshExternal(result.manga, chapterCount: result.chapters.count)
-            ExternalOfflineCache.saveUpdate(result, pkg: route.pkg, source: route.source, seriesURL: route.series.url)
+            let answer = try await ExternalSeriesRefresh.run(pkg: pkg, source: source, series: route.series, known: chapters)
+            if answer.changed {
+                series = answer.update.manga
+                chapters = answer.update.chapters
+            }
+            // A no-op when the Library entry already matches; an entry added from Browse gets the source's details here.
+            saved?.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count)
             failure = nil
             failedChapter = nil
         } catch {
