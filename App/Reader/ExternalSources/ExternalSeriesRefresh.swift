@@ -12,10 +12,15 @@ enum ExternalSeriesRefresh {
     }
 
     /// `known` are the chapters saved so far, sent along because a source may use them to fetch only what is new.
-    /// Stand-ins for downloaded chapters are not the source's, so they stay behind.
-    static func run(pkg: String, source: Int, series: ExternalSeries, known: [ExternalChapter]) async throws -> Answer {
+    /// Stand-ins for downloaded chapters are not the source's, so they stay behind. With `keepsListOverEmpty`, an
+    /// answer with no chapters isn't saved over a list that has some: nobody is looking when the Updates check runs.
+    static func run(
+        pkg: String, source: Int, series: ExternalSeries, known: [ExternalChapter], keepsListOverEmpty: Bool = false
+    ) async throws -> Answer {
         let adapter = await ExternalSources.adapter(pkg)
-        let result = try await adapter.update(source: source, series: series, chapters: known.filter { !$0.url.hasPrefix("local:") })
+        let sent = known.filter { !$0.url.hasPrefix("local:") }
+        let result = try await adapter.update(source: source, series: series, chapters: sent)
+        if keepsListOverEmpty, result.chapters.isEmpty, !sent.isEmpty { return Answer(update: result, changed: false) }
         let url = series.url
         let changed = await Task.detached(priority: .utility) {
             ExternalOfflineCache.saveIfChanged(result, pkg: pkg, source: source, seriesURL: url)
@@ -56,8 +61,9 @@ enum ExternalSeriesRefresh {
             let stamp = ExternalOfflineCache.stamp(pkg: target.pkg, source: target.source, seriesURL: url)
             guard CacheFreshness.needsRefresh(fetchedAt: stamp?.fetchedAt, maxAge: updatesMinimumAge) else { return }
             let known = ExternalOfflineCache.update(pkg: target.pkg, source: target.source, seriesURL: url)?.chapters ?? []
-            guard let answer = try? await run(pkg: target.pkg, source: target.source, series: target.series, known: known),
-                  answer.changed else { return }
+            guard let answer = try? await run(
+                pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true
+            ), answer.changed else { return }
             await MainActor.run {
                 let context = container.mainContext
                 guard let entry = SavedSeries.findExternal(context, pkg: target.pkg, source: target.source, url: url) else { return }

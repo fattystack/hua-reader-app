@@ -582,7 +582,8 @@ struct ReaderView: View {
 
 
 /// The reader's records by id, built once per answer of its query rather than searched on every read. The answer is
-/// told apart by its count and its first and last records, which a save while reading leaves alone.
+/// told apart by its count and its first and last records, which a save while reading leaves alone. A record that is
+/// missing or deleted builds it again once, which catches a record swapped in the middle at the same count.
 final class ComicRecordIndex {
     private struct Signature: Equatable {
         let count: Int
@@ -592,13 +593,22 @@ final class ComicRecordIndex {
 
     private var signature: Signature?
     private var byID: [UUID: ComicRecord] = [:]
+    /// The id that missed since the last build, so a record that isn't there doesn't rebuild on every read.
+    private var missed: UUID?
 
     func record(_ id: UUID, in library: [ComicRecord]) -> ComicRecord? {
         let current = Signature(count: library.count, first: library.first?.persistentModelID, last: library.last?.persistentModelID)
-        if current != signature {
-            signature = current
-            byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        }
-        return byID[id]
+        if current != signature { rebuild(library, signature: current) }
+        if let found = byID[id], !found.isDeleted { return found }
+        guard missed != id else { return nil }
+        rebuild(library, signature: current)
+        missed = id
+        return byID[id].flatMap { $0.isDeleted ? nil : $0 }
+    }
+
+    private func rebuild(_ library: [ComicRecord], signature: Signature) {
+        self.signature = signature
+        byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        missed = nil
     }
 }

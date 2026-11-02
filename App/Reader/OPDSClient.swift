@@ -145,11 +145,16 @@ enum ServerClient {
     }
 
     /// How `data` uses the saved answers. Feeds and lists are asked again with If-None-Match / If-Modified-Since, so an
-    /// unchanged one comes back as a 304 with no body and the saved copy is used. Covers are shown from the saved copy
-    /// without asking. Book pages skip it: the reader keeps its own copy of each page.
+    /// unchanged one comes back as a 304 with no body and the saved copy is used. Covers are shown from a saved copy
+    /// younger than `reuseAge` without asking, and asked again like a feed after that. Book pages skip it: the reader
+    /// keeps its own copy of each page.
     enum CacheUse: Sendable {
         case revalidate, reuse, none
     }
+
+    /// How long a saved cover is shown without asking whether it changed.
+    static let reuseAge: TimeInterval = 24 * 60 * 60
+    private static let savedAtKey = "savedAt"
 
     /// Server answers kept on disk, under Caches so the system can reclaim them. Only storage: requests still go through
     /// the shared session, and the conditional headers are set here, so a 304 always reaches `data`.
@@ -175,12 +180,20 @@ enum ServerClient {
         return answer
     }
 
+    private static func keep(_ response: URLResponse, data: Data, for url: URL, source: ServerSource) {
+        let answer = CachedURLResponse(response: response, data: data, userInfo: [savedAtKey: Date.now], storagePolicy: .allowed)
+        saved.storeCachedResponse(answer, for: savedKey(url, source: source))
+    }
+
     /// What the server last sent for `url`, without asking it: for showing a list at once while it is asked again.
     static func savedData(_ url: URL, source: ServerSource) -> Data? { savedAnswer(url, source: source)?.data }
 
     static func data(_ url: URL, source: ServerSource, cache use: CacheUse = .revalidate) async throws -> Data {
         let stored = use == .none ? nil : savedAnswer(url, source: source)
-        if use == .reuse, let stored { return stored.data }
+        if use == .reuse, let stored, let savedAt = stored.userInfo?[savedAtKey] as? Date,
+           !CacheFreshness.needsRefresh(fetchedAt: savedAt, maxAge: reuseAge) {
+            return stored.data
+        }
         var request = request(url, source: source)
         if use != .none {
             request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -191,9 +204,13 @@ enum ServerClient {
         }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            if let stored, (response as? HTTPURLResponse)?.statusCode == 304 { return stored.data }
+            if let stored, (response as? HTTPURLResponse)?.statusCode == 304 {
+                // Still current: noted, so a cover is shown without asking for another `reuseAge`.
+                if use == .reuse { keep(stored.response, data: stored.data, for: url, source: source) }
+                return stored.data
+            }
             try check(response)
-            if use != .none { saved.storeCachedResponse(CachedURLResponse(response: response, data: data), for: savedKey(url, source: source)) }
+            if use != .none { keep(response, data: data, for: url, source: source) }
             return data
         } catch let error as ServerError {
             throw error

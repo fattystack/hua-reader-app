@@ -33,6 +33,9 @@ enum NovelPluginRefresh {
             let kept = NovelChapterStore.readSavedDetail(novelKey: key)
             guard CacheFreshness.needsRefresh(fetchedAt: kept?.fetchedAt, maxAge: ExternalSeriesRefresh.updatesMinimumAge),
                   let fresh = try? await fetchAll(pluginID: target.pluginID, path: target.path) else { return }
+            // Nobody is looking when the Updates check runs: an empty answer isn't saved over a list that has chapters,
+            // the one kept with downloads included.
+            if fresh.chapters.isEmpty, kept?.detail.chapters.isEmpty == false { return }
             let withDownloads = !NovelChapterStore.files(novelKey: key).isEmpty
             NovelChapterStore.saveFetchedDetail(fresh, novelKey: key, inLibrary: true, withDownloads: withDownloads)
             await MainActor.run {
