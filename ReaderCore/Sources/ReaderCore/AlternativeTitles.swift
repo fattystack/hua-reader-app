@@ -65,7 +65,11 @@ public struct SeriesDescription: Equatable, Sendable {
             }
             end -= 1
         }
-        if closing.count >= 2 { kept.removeSubrange(end...); listed += closing }
+        // A list under its own label ("Official Translations:") belongs to that label, and a bullet that is itself a
+        // label ("- Korean:") makes the run a nested list of links, not titles.
+        let label = kept[..<end].last { !$0.isEmpty }?.hasSuffix(":") ?? false
+        let nested = closing.contains { $0.hasSuffix(":") }
+        if closing.count >= 2, !label, !nested { kept.removeSubrange(end...); listed += closing }
         var seen = Set<String>()
         let mainTitle = title?.trimmingCharacters(in: .whitespaces).lowercased()
         let titles = (extraTitles + listed.flatMap(split)).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -158,6 +158,17 @@ import Testing
         #expect(headed.alternativeTitles == ["Solo Leveling: Ragnarok", "Only I Level Up"])
     }
 
+    /// The Beginning After The End as a MangaDex-style source sends it: link labels left over once the links are stripped.
+    @Test func linkListsUnderTheirOwnLabelStay() {
+        let links = "Story.\n\n---\n\nOriginal Webcomic:\n- Digital\n- Volumes\n\nOfficial Translations:\n- Japanese\n- Spanish\n- Korean:\n- Daum\n- KakaoPage"
+        let parsed = SeriesDescription.parse(links)
+        #expect(parsed.alternativeTitles.isEmpty)
+        #expect(parsed.summary == links)
+        // A labelled list, or one with a bullet that is itself a label, is not a closing run of titles.
+        #expect(SeriesDescription.parse("Story.\n\nTranslations:\n- Japanese\n- Spanish").alternativeTitles.isEmpty)
+        #expect(SeriesDescription.parse("Story.\n\n- Korean:\n- Daum\n- KakaoPage").alternativeTitles.isEmpty)
+    }
+
     @Test func statsLineLeavesTheSummary() {
         let parsed = SeriesDescription.parse("Rank: #12 • Rating: 8.5\n\nA hero rises.")
         #expect(parsed.summary == "A hero rises.")
