@@ -162,24 +162,35 @@ final class SeriesAboutTests: ReaderUITestCase {
         snap("08-empty-metadata-series")
     }
 
+    /// Something on the page (the header, combined for VoiceOver) whose label contains `text`.
+    private func labelled(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     /// The Greatest Estate Developer as Asura Scans sends it: the stats line, the summary and a dash list of translated titles.
-    func testDescriptionListsStatsAndFilteredTitlesWhenUnfolded() {
+    /// The stats go to the header (the rating as stars out of 5); the description is the summary and the titles.
+    func testHeaderShowsStatsAndDescriptionListsFilteredTitles() {
         openExternalSeries("The Greatest Estate Developer")
+        XCTAssertTrue(labelled("out of 5").exists)
+        XCTAssertTrue(labelled("Ranked #3").exists)
+        XCTAssertTrue(labelled("117.8K bookmarks").exists)
         let folded = descriptionText.label
         XCTAssertTrue(folded.hasPrefix("When civil engineering student"), "the summary comes first: \(folded)")
-        // Then the stats, then the titles, as the folded text reads them.
-        let parts = ["build a better future?", "Rank: #3", "Rating: 9.91", "Bookmarks: 117.8K", "Alternative titles:", "- The Greatest Estate Designer"]
+        // Then the titles, as the folded text reads them.
+        let parts = ["build a better future?", "Alternative titles:", "- The Greatest Estate Designer"]
         let places = parts.map { folded.range(of: $0)?.lowerBound }
         XCTAssertFalse(places.contains(nil), folded)
         XCTAssertEqual(places.compactMap { $0 }, places.compactMap { $0 }.sorted(), folded)
-        for stray in ["Đại Số", "Pengembang", "•"] { XCTAssertFalse(folded.contains(stray), "\(stray) in \(folded)") }
+        for stray in ["Đại Số", "Pengembang", "•", "Rank:", "Rating:", "Bookmarks:"] {
+            XCTAssertFalse(folded.contains(stray), "\(stray) in \(folded)")
+        }
         snap("10-estate-folded")
 
         toggle.tap()
         XCTAssertTrue(summary.waitForExistence(timeout: 2))
         XCTAssertTrue(summary.label.hasPrefix("When civil engineering student"), summary.label)
         XCTAssertTrue(summary.label.hasSuffix("build a better future?"), summary.label)
-        for stat in ["Rank: #3", "Rating: 9.91", "Bookmarks: 117.8K"] { XCTAssertTrue(app.staticTexts[stat].exists, stat) }
+        for stat in ["Rank: #3", "Rating: 9.91", "Bookmarks: 117.8K"] { XCTAssertFalse(app.staticTexts[stat].exists, stat) }
         XCTAssertTrue(app.buttons["The Greatest Estate Designer"].exists)
         XCTAssertFalse(app.buttons["Đại Số Lượng Lãnh Địa Thiết Kế Sư"].exists)
         snap("11-estate-unfolded")
@@ -205,16 +216,18 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["The Greatest Estate Designer"].waitForExistence(timeout: 2))
     }
 
-    /// No genres, no titles and no summary, only a stats line: it shows in full, with nothing to unfold.
-    func testSeriesWithOnlyStatsShowsThem() {
-        openExternalSeries("Fixture Popular Four", ready: "series-description")
-        XCTAssertTrue(descriptionText.label.hasPrefix("Rank: #3"), descriptionText.label)
-        XCTAssertTrue(descriptionText.label.hasSuffix("Rating: 9.91"), descriptionText.label)
+    /// No genres, no titles and no summary, only a stats line: the header shows the stats, and there is no description.
+    func testSeriesWithOnlyStatsShowsThemInTheHeader() {
+        openExternalSeries("Fixture Popular Four", ready: "series-title")
+        XCTAssertTrue(labelled("Ranked #3").waitForExistence(timeout: 2))
+        XCTAssertTrue(labelled("out of 5").exists)
+        XCTAssertFalse(descriptionText.exists)
         XCTAssertFalse(toggle.exists)
         snap("16-stats-only-series")
     }
 
-    /// An OPDS book has a description and stats but never genres.
+    /// An OPDS book has a description and stats but never genres. The stats go to the header, leaving one line of summary
+    /// with nothing to unfold.
     func testOPDSBookDescription() {
         app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
@@ -226,14 +239,11 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         book.tap()
         XCTAssertTrue(descriptionText.waitForExistence(timeout: 10))
-        XCTAssertTrue(descriptionText.label.hasPrefix("A hero rises."), descriptionText.label)
-        XCTAssertTrue(descriptionText.label.hasSuffix("Rating: 8.5"), descriptionText.label)
+        XCTAssertEqual(descriptionText.label, "A hero rises.")
+        XCTAssertTrue(labelled("Ranked #12").exists)
+        XCTAssertTrue(labelled("out of 5").exists)
+        XCTAssertFalse(toggle.exists)
         snap("18-opds-book-description")
-        toggle.tap()
-        XCTAssertTrue(app.staticTexts["Rank: #12"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["Rating: 8.5"].exists)
-        XCTAssertEqual(summary.label, "A hero rises.")
-        snap("19-opds-book-unfolded")
     }
 
     /// Holding a genre opens the series' source searching for it.

@@ -23,20 +23,29 @@ struct SeriesAboutInfo {
     var genres: [String] = []
     var summary = ""
     var alternativeTitles: [String] = []
-    /// "Rank: #3" style numbers a source puts at the top of the description; listed under the summary once it is unfolded.
+    /// "Rank: #3" style numbers a source puts at the top of the description. The rating, rank, bookmarks and views are drawn
+    /// in the header (`headerStats`); any others are listed under the summary (`descriptionStats`).
     var stats: [SeriesDescription.Stat] = []
 
     func titles(languages: String, hideOriginal: Bool) -> (shown: [String], hidden: [String]) {
         TitlePreferences(stored: languages, hideOriginalLanguage: hideOriginal).split(alternativeTitles, sourceLanguage: sourceLanguage)
     }
 
+    /// The stats the header shows: the rating as stars, the rank, bookmarks and views.
+    var headerStats: SeriesStats { SeriesStats(stats) }
+
+    /// The stats the header does not show, which stay in the description.
+    var descriptionStats: [SeriesDescription.Stat] { headerStats.other }
+
     /// A summary, stats or alternative titles: something for the description to show above the genres.
-    var hasDescription: Bool { !(summary.isEmpty && alternativeTitles.isEmpty && stats.isEmpty) }
+    var hasDescription: Bool { !(summary.isEmpty && alternativeTitles.isEmpty && descriptionStats.isEmpty) }
 }
 
-/// Lays children out left to right and wraps to a new line when a row is full.
+/// Lays children out left to right and wraps to a new line when a row is full. Each child is centred in the height of its row.
 struct ChipFlow: Layout {
     var spacing: CGFloat
+    /// Between wrapped lines; `spacing` when nil.
+    var lineSpacing: CGFloat?
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> [[Subviews.Element]] {
         var rows: [[Subviews.Element]] = [[]]
@@ -53,7 +62,8 @@ struct ChipFlow: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(subviews, width: proposal.width ?? .infinity)
         let heights = rows.map { $0.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0 }
-        return CGSize(width: proposal.width ?? 0, height: heights.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+        let gaps = (lineSpacing ?? spacing) * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width ?? 0, height: heights.reduce(0, +) + gaps)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -63,10 +73,10 @@ struct ChipFlow: Layout {
             let height = row.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
             for view in row {
                 let size = view.sizeThatFits(.unspecified)
-                view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                view.place(at: CGPoint(x: x, y: y + (height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
-            y += height + spacing
+            y += height + (lineSpacing ?? spacing)
         }
     }
 }
@@ -81,10 +91,10 @@ struct DimOnPressStyle: ButtonStyle {
 /// The description and the genres, on the series page itself; there is no page of their own.
 ///
 /// Folded, the description is three lines whose last one fades out under a chevron, and the genres are one row of chips that
-/// scrolls sideways. A tap on the description or the chevron unfolds it in place: the whole summary, the source's stats
-/// ("Rank: #2"), then "Alternative titles:" with one title per line, and the chips wrap onto as many lines as they need. A tap
-/// on the unfolded text folds it again. The titles listed are those in the reader's languages (More > Advanced > Title
-/// languages); "Show all N titles" under them lists every one.
+/// scrolls sideways. A tap on the description or the chevron unfolds it in place: the whole summary, any source stats the
+/// header does not show ("Status: Ongoing"), then "Alternative titles:" with one title per line, and the chips wrap onto as
+/// many lines as they need. A tap on the unfolded text folds it again. The titles listed are those in the reader's languages
+/// (More > Advanced > Title languages); "Show all N titles" under them lists every one.
 ///
 /// Holding a genre runs `searchGenre` (the series' own source, searched for it); holding an alternative title runs
 /// `searchTitle` (every source). Nil leaves that hold out. Shows nothing for a series without metadata.
@@ -136,7 +146,8 @@ struct SeriesAboutSection: View {
     static func foldedText(_ info: SeriesAboutInfo, titles: [String], moreTitles: Int) -> String {
         var parts: [String] = []
         if !info.summary.isEmpty { parts.append(info.summary) }
-        if !info.stats.isEmpty { parts.append(info.stats.map { "\($0.label): \($0.value)" }.joined(separator: "\n")) }
+        let stats = info.descriptionStats
+        if !stats.isEmpty { parts.append(stats.map { "\($0.label): \($0.value)" }.joined(separator: "\n")) }
         if !titles.isEmpty || moreTitles > 0 {
             parts.append((["Alternative titles:"] + titles.map { "- " + $0 }).joined(separator: "\n"))
         }
@@ -200,9 +211,10 @@ struct SeriesAboutSection: View {
             if !info.summary.isEmpty {
                 Text(info.summary).accessibilityIdentifier("series-summary")
             }
-            if !info.stats.isEmpty {
+            let stats = info.descriptionStats
+            if !stats.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(info.stats.enumerated()), id: \.offset) { _, stat in
+                    ForEach(Array(stats.enumerated()), id: \.offset) { _, stat in
                         Text(verbatim: "\(stat.label): \(stat.value)")
                     }
                 }
