@@ -288,10 +288,14 @@ private struct LibraryCategoryDialog: View {
     @State private var shown = false
     @State private var closing = false
     @State private var managing = false
+    /// The rows' own height, so the list is as tall as its categories and no taller.
+    @State private var rowsHeight: CGFloat = 0
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let radius: CGFloat = 28
+    /// The most the list grows before it scrolls.
+    private static let maxRowsHeight: CGFloat = 400
     private static let inset: CGFloat = 22
     /// Seconds the dialog takes to fade out.
     private static let fadeOut = 0.15
@@ -331,11 +335,13 @@ private struct LibraryCategoryDialog: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            ViewThatFits(in: .vertical) {
-                rows
-                ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+            // As tall as the rows, up to `maxRowsHeight`, then it scrolls. A scroll view takes all the height it is offered,
+            // so it is held to the rows' measured height; on a short screen it gives way to the header and buttons.
+            ScrollView {
+                rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
             }
-            .frame(maxHeight: 400)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(rowsHeight, Self.maxRowsHeight))
             buttons
         }
         .background(Theme.groupedRow, in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
@@ -374,7 +380,8 @@ private struct LibraryCategoryDialog: View {
         }
         .padding(.top, Self.inset)
         .padding(.horizontal, Self.inset)
-        .padding(.bottom, 10)
+        // The first row's own padding adds the rest of the gap under the title.
+        .padding(.bottom, 4)
     }
 
     private var rows: some View {
@@ -434,7 +441,7 @@ private struct LibraryCategoryDialog: View {
             }
         }
         .padding(.horizontal, Self.inset - 6)
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, Self.inset - 6)
     }
 
