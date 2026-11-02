@@ -26,8 +26,9 @@ enum NovelPageEvent: Equatable {
 final class NovelPageController {
     weak var webView: WKWebView?
 
-    func apply(css: String, paged: Bool) {
-        run("window.__novel && window.__novel.setStyle(\(Self.quoted(css)), \(paged));")
+    /// `spread` puts two text pages side by side on each screen in paged mode.
+    func apply(css: String, paged: Bool, spread: Bool = false) {
+        run("window.__novel && window.__novel.setStyle(\(Self.quoted(css)), \(paged), \(spread));")
     }
 
     func goTo(_ progression: Double) {
@@ -292,9 +293,34 @@ enum NovelPageScript {
       // the saved place. A touch hands the page to the reader.
       var restoring = null;
       var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      // Two text pages side by side on each screen, as set by the reader (the open foldable, an iPad in landscape).
+      var spread = false;
       function layout() {
         root.style.setProperty('--novel-vw', window.innerWidth + 'px');
         root.style.setProperty('--novel-vh', window.innerHeight + 'px');
+        var two = paged && spread;
+        root.style.setProperty('--novel-col', (two ? window.innerWidth / 2 : window.innerWidth) + 'px');
+        root.classList.toggle('novel-spread', two);
+        if (two) { pad(); }
+      }
+      // In a spread every chapter card keeps a screen to itself: a blank page beside each card, and one before the
+      // end card when the text stops on a left-hand page, so the card starts a screen.
+      function padNode(where) {
+        var node = document.getElementById('novel-pad-' + where);
+        if (!node) { node = document.createElement('div'); node.id = 'novel-pad-' + where; node.className = 'novel-pad'; }
+        return node;
+      }
+      function pad() {
+        if (!document.body) { return; }
+        var afterStart = padNode('start'), beforeEnd = padNode('gap'), afterEnd = padNode('end');
+        if (startBox) { startBox.after(afterStart); } else { afterStart.remove(); }
+        if (!endBox) { beforeEnd.remove(); afterEnd.remove(); return; }
+        endBox.before(beforeEnd);
+        endBox.after(afterEnd);
+        beforeEnd.classList.add('off');
+        var column = Math.max(1, window.innerWidth / 2);
+        var x = endBox.getBoundingClientRect().left + (window.scrollX || window.pageXOffset || 0);
+        if (Math.round(x / column) % 2 === 1) { beforeEnd.classList.remove('off'); }
       }
       function length() {
         return paged ? Math.max(0, root.scrollWidth - window.innerWidth) : Math.max(0, root.scrollHeight - window.innerHeight);
@@ -500,8 +526,9 @@ enum NovelPageScript {
         }
       }
       window.__novel = {
-        setStyle: function (css, isPaged) {
+        setStyle: function (css, isPaged, isSpread) {
           paged = !!isPaged;
+          spread = !!isSpread;
           style.textContent = css;
           layout();
           window.requestAnimationFrame(function () { if (restoring === null) { scrollTo(textStart() + progression() * textLength()); } report(); });
@@ -556,6 +583,7 @@ enum NovelPageScript {
           // Until the book's stylesheets are in, an ornament they draw looks empty and would be hidden for good, so
           // a chapter still loading is trimmed by the load handler instead.
           if (document.readyState === 'complete') { trimEnd(); }
+          layout();
           report();
         }
       };

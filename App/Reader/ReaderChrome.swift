@@ -366,9 +366,27 @@ struct PageHaptic: ViewModifier {
     }
 }
 
-/// Two pages share a slot on an iPad in landscape when spreads are on.
+/// Two pages share a slot in landscape when spreads are on: on an iPad, and on the foldable iPhone opened up, whose
+/// near-square inner screen fits two pages like a book. A regular iPhone in landscape (2:1 or wider) keeps one.
 func readerPerSlot(spreads: Bool, size: CGSize) -> Int {
-    spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1
+    guard spreads, size.width > size.height else { return 1 }
+    switch UIDevice.current.userInterfaceIdiom {
+    case .pad: return 2
+    case .phone: return size.width / max(size.height, 1) < 1.6 ? 2 : 1
+    default: return 1
+    }
+}
+
+enum ReaderDevice {
+    /// The phone has a near-square screen: the foldable iPhone, folded or open. Regular iPhones are 16:9 or longer.
+    static var isFoldablePhone: Bool {
+        let bounds = UIScreen.main.bounds.size
+        let long = max(bounds.width, bounds.height), short = max(min(bounds.width, bounds.height), 1)
+        return UIDevice.current.userInterfaceIdiom == .phone && long / short < 1.6
+    }
+
+    /// The device can show two-page spreads, so the setting for them is offered.
+    static var showsSpreads: Bool { UIDevice.current.userInterfaceIdiom == .pad || isFoldablePhone }
 }
 
 /// Amber wash sized by whoever places it. Put it on the page image, not the screen, so the letterbox stays untinted.
@@ -945,7 +963,7 @@ struct ReaderSettingsPage<More: View>: View {
                 Toggle("Crop borders", isOn: $cropBorders)
                 Toggle("Join split pages", isOn: $joinPages)
                 Toggle("Keep screen on", isOn: $keepAwake)
-                if UIDevice.current.userInterfaceIdiom == .pad {
+                if ReaderDevice.showsSpreads {
                     Toggle("Two-page spreads in landscape", isOn: $spreads)
                 }
             } header: {

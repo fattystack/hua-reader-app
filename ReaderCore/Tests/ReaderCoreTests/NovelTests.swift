@@ -75,7 +75,7 @@ import Testing
 
         let paged = NovelReaderSettings(theme: .night, font: .serif, size: 18, spacing: .normal, paged: true).css()
         #expect(paged.contains("color-scheme: dark"))
-        #expect(paged.contains("column-width: var(--novel-vw) !important"))
+        #expect(paged.contains("column-width: var(--novel-col, var(--novel-vw)) !important"))
         #expect(paged.contains("column-gap: 0 !important"))
         #expect(paged.contains("padding: 0 28px !important"))
         #expect(paged.contains("overflow-y: hidden !important"))

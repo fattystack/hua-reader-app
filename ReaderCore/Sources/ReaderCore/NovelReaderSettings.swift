@@ -165,13 +165,17 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
             // The root's top and bottom padding repeat on every page; the body's side padding repeats in every column.
             // The neighbouring chapters get a page each, before and after the text, with their card in the middle. A
             // card page is a little shorter than a column so rounding never spills it onto a page of its own.
+            // In a two-page spread (`html.novel-spread`, set by the page script) a column is half a screen, and blank
+            // pads keep the chapter cards on screens of their own.
             rules += """
-            html { height: var(--novel-vh) !important; margin: 0 !important; padding: 24px 0 !important; box-sizing: border-box !important; overflow-x: auto !important; overflow-y: hidden !important; column-width: var(--novel-vw) !important; column-gap: 0 !important; column-fill: auto !important; }
+            html { height: var(--novel-vh) !important; margin: 0 !important; padding: 24px 0 !important; box-sizing: border-box !important; overflow-x: auto !important; overflow-y: hidden !important; column-width: var(--novel-col, var(--novel-vw)) !important; column-gap: 0 !important; column-fill: auto !important; }
             body { height: auto !important; overflow: visible !important; padding: 0 \(margin)px !important; }
             img, svg, video { max-height: calc(var(--novel-vh) - 48px) !important; object-fit: contain; }
             #novel-start, #novel-end { display: flex !important; flex-direction: column; justify-content: center; height: calc(var(--novel-vh) - 52px); margin: 0 !important; padding: 0 !important; overflow: hidden; break-inside: avoid; -webkit-column-break-inside: avoid; }
             #novel-start { break-after: column; -webkit-column-break-after: always; }
             #novel-end { break-before: column; -webkit-column-break-before: always; }
+            .novel-pad { display: none !important; }
+            html.novel-spread .novel-pad:not(.off) { display: block !important; height: calc(var(--novel-vh) - 52px); margin: 0 !important; padding: 0 !important; break-before: column; -webkit-column-break-before: always; break-after: column; -webkit-column-break-after: always; }
 
             """
         } else {
