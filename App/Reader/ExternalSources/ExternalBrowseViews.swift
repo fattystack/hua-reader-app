@@ -782,10 +782,10 @@ private struct ExternalSeriesDetail: View {
         do {
             // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
             let answer = try await ExternalSeriesRefresh.run(pkg: pkg, source: source, series: route.series, known: chapters)
-            if answer.changed {
-                series = answer.update.manga
-                chapters = answer.update.chapters
-            }
+            // Compared with what is on screen, not only with the saved copy: the Updates refresh may have saved this
+            // answer already while the page showed the older list.
+            if series != answer.update.manga { series = answer.update.manga }
+            if chapters != answer.update.chapters { chapters = answer.update.chapters }
             // A no-op when the Library entry already matches; an entry added from Browse gets the source's details here.
             saved?.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count)
             failure = nil

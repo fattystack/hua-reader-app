@@ -643,7 +643,12 @@ struct NovelPluginNovelView: View {
         // While later pages of the list are still coming, `finishLoading` saves it whole instead.
         if !loadingPages, var saved = detail {
             saved.chapters = chapters
-            Task.detached(priority: .utility) { NovelChapterStore.saveDetail(saved, novelKey: key) }
+            Task.detached(priority: .utility) {
+                // The list on screen may be a saved one up to 12 hours old: the copy keeps that date, so queueing a
+                // download doesn't count as asking the source. With no date known, it counts as due for a refresh.
+                let fetchedAt = NovelChapterStore.newestFetch(novelKey: key) ?? .distantPast
+                NovelChapterStore.saveDetail(saved, novelKey: key, fetchedAt: fetchedAt)
+            }
         }
     }
 
