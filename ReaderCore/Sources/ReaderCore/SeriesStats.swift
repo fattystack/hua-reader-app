@@ -17,7 +17,8 @@ public struct SeriesStats: Equatable, Sendable {
     /// Bookmarks, follows or favourites: "117.8K".
     public var followers: String?
     public var views: String?
-    /// Stats the header does not show, in the source's order: unknown labels, a second rating, a rating or rank with no number.
+    /// Stats the header does not show, in the source's order: unknown labels, a second of a kind, and any with no number
+    /// ("Rating: N/A", "Bookmarks: none").
     public var other: [SeriesDescription.Stat] = []
 
     /// True when the header has nothing to show.
@@ -47,15 +48,18 @@ public struct SeriesStats: Equatable, Sendable {
                 } else {
                     other.append(stat)
                 }
-            case .followers? where followers == nil:
+            case .followers? where followers == nil && Self.hasDigit(value):
                 followers = value
-            case .views? where views == nil:
+            case .views? where views == nil && Self.hasDigit(value):
                 views = value
             default:
                 other.append(stat)
             }
         }
     }
+
+    /// "117.8K" has a count in it; "N/A" has nothing to put behind a symbol.
+    private static func hasDigit(_ value: String) -> Bool { value.contains(where: \.isNumber) }
 
     private static let score = try! NSRegularExpression(pattern: #"^(\d+(?:[.,]\d+)?)\s*(?:(%)|/\s*(\d+(?:[.,]\d+)?))?"#)
 

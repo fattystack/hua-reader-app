@@ -49,6 +49,10 @@ import Testing
         ])
         #expect(SeriesStats([.init(label: "Rank", value: "#1,204")]).rank == "#1,204")
         #expect(SeriesStats([.init(label: "Rank", value: "#")]).rank == nil)
+        let unnumbered = stats([("Bookmarks", "N/A"), ("Views", "none"), ("Bookmarks", "2.1K")])
+        #expect(unnumbered.followers == "2.1K")
+        #expect(unnumbered.views == nil)
+        #expect(unnumbered.other == [.init(label: "Bookmarks", value: "N/A"), .init(label: "Views", value: "none")])
     }
 
     @Test func noStatsIsEmpty() {
