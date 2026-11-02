@@ -32,12 +32,17 @@ enum ExternalSeriesRefresh {
         let series: ExternalSeries
     }
 
+    /// A refresh is running: another pull doesn't start a second one over it.
+    @MainActor private static var running = false
+
     /// Part of the Updates check: every Library series from an installed extension, three at a time and one at a time
     /// per package (a package is one site, and its engine runs one call at a time anyway). A changed answer updates the
     /// Library entry, so its chapter count and the memo the source wants back stay current.
     @MainActor
     static func refreshLibrary(container: ModelContainer) async {
-        guard !Privacy.offlineOnly else { return } // downloaded only: no network
+        guard !Privacy.offlineOnly, !running else { return } // downloaded only: no network
+        running = true
+        defer { running = false }
         let context = container.mainContext
         let installed = Set(((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).map(\.pkg))
         let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.inLibrary && $0.externalPkg != nil }))) ?? []

@@ -10,11 +10,16 @@ enum NovelPluginRefresh {
         let path: String
     }
 
+    /// A refresh is running: another pull doesn't start a second one over it.
+    @MainActor private static var running = false
+
     /// Every Library novel from an installed plugin: three at a time, and one at a time per plugin (a plugin is one
     /// site). A novel checked in the last ten minutes is skipped, as for extension series.
     @MainActor
     static func refreshLibrary(container: ModelContainer) async {
-        guard !Privacy.offlineOnly, Labs.novelsEnabled() else { return }
+        guard !Privacy.offlineOnly, Labs.novelsEnabled(), !running else { return }
+        running = true
+        defer { running = false }
         let context = container.mainContext
         let installed = Set(((try? context.fetch(FetchDescriptor<InstalledNovelPluginRecord>())) ?? []).map(\.pluginID))
         let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.inLibrary && $0.externalPkg != nil }))) ?? []

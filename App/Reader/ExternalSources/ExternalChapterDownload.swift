@@ -86,6 +86,8 @@ actor ExternalChapterPages {
     private var checked: Bool
     /// The request for a fresh list, shared by pages that fail while it runs.
     private var checking: Task<[ExternalPage], Error>?
+    /// The fresh list held other pages, so no page may be taken from it for this opening.
+    private var otherPages = false
 
     private init(pkg: String, source: Int, chapter: ExternalChapter, pages: [ExternalPage], checked: Bool) {
         self.pkg = pkg
@@ -137,7 +139,10 @@ actor ExternalChapterPages {
     /// Asks the source for the list once per opening. The same pages with new links carry on; other pages (already
     /// cleared from the cache by `sourcePages`) can't, because the reader's page count is fixed.
     private func checkList() async throws {
-        guard !checked else { return }
+        if checked {
+            if otherPages { throw Self.changed }
+            return
+        }
         let (pkg, source, chapter) = (self.pkg, self.source, self.chapter)
         let task = checking ?? Task { try await ExternalChapterDownload.sourcePages(pkg: pkg, source: source, chapter: chapter) }
         checking = task
@@ -149,10 +154,13 @@ actor ExternalChapterPages {
             throw error
         }
         checking = nil
-        guard !checked else { return } // another page's failure got here first
+        if checked { // another page's failure got here first
+            if otherPages { throw Self.changed }
+            return
+        }
         checked = true
-        let same = StreamedPageList.samePages(pages.map(\.compared), fresh.map(\.compared))
+        otherPages = !StreamedPageList.samePages(pages.map(\.compared), fresh.map(\.compared))
         pages = fresh
-        if !same { throw Self.changed }
+        if otherPages { throw Self.changed }
     }
 }
