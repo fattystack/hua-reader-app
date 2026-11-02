@@ -626,7 +626,8 @@ extension View {
     }
 
     /// Holding the cover adds the series to the Library (through the category dialog when the Library has categories, at
-    /// once when it has none), or takes a saved one out with nothing to confirm. Sets the button style, so pass the look the button would otherwise have as `style`.
+    /// once when it has none), or takes a saved one out with nothing to confirm. Sets the button style, so pass the look
+    /// the button would otherwise have as `style`.
     func externalLibraryActions<Look: ButtonStyle>(
         _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?,
         style: Look
