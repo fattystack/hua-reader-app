@@ -152,4 +152,24 @@ import Testing
         let decoded = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(backup))
         #expect(decoded.externalRepos == [repo])
     }
+
+    @Test func restoreOffersOnlyNewWebRepositoriesOfAKnownKindOnce() {
+        func repo(_ url: String, kind: String? = nil) -> BackupExternalRepo {
+            BackupExternalRepo(url: url, name: url, website: "", fingerprint: "ab", addedAt: Date(timeIntervalSince1970: 5), kind: kind)
+        }
+        let backup = [
+            repo("https://new.test/repo.json"),
+            repo("https://new.test/repo.json"),
+            repo("https://added.test/repo.json"),
+            repo("http://nas.local/plugins.min.json", kind: "lnreader"),
+            repo("https://other.test/repo.json", kind: ""),
+            repo("file:///etc/repo.json"),
+            repo("javascript:alert(1)"),
+            repo("https:///no-host"),
+            repo("not a link"),
+            repo("https://future.test/repo.json", kind: "something-new"),
+        ]
+        let offered = BackupExternalRepo.offered(backup, known: ["https://added.test/repo.json"]).map(\.url)
+        #expect(offered == ["https://new.test/repo.json", "http://nas.local/plugins.min.json", "https://other.test/repo.json"])
+    }
 }
