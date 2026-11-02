@@ -150,11 +150,30 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
         XCTAssertTrue(add.exists, "Cancel leaves the series out of the Library")
 
-        // Add with nothing picked files it under no category.
+        // Add with nothing picked files it under no category. The button reads Add either way.
         add.tap()
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["library-category-add"].label, "Add")
         app.buttons["library-category-add"].tap()
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
+
+        // All is the series in no category: Two, filed under Reading, shows under Reading only.
+        // A Library card reads "Title, progress"; the Browse cover behind is the title alone, so it never matches.
+        func card(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(title), ")).firstMatch
+        }
+        tab("Library").tap()
+        XCTAssertTrue(app.buttons["All"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["All"].isSelected)
+        XCTAssertTrue(card("Fixture Popular One").waitForExistence(timeout: 5))
+        XCTAssertFalse(card("Fixture Popular Two").exists, "a series in a category is not under All")
+        snap("15-library-all-uncategorized")
+        // More's category list has a "Reading" row too; the pill is the one on screen.
+        let pill = app.buttons.matching(identifier: "Reading").allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(pill)
+        pill?.tap()
+        XCTAssertTrue(card("Fixture Popular Two").waitForExistence(timeout: 5))
+        XCTAssertFalse(card("Fixture Popular One").exists, "a series in no category is not under Reading")
     }
 
     func testUninstalledSourceStaysListedAsNotInstalled() {

@@ -274,8 +274,8 @@ private struct ExternalLibraryDialogs: ViewModifier {
 
 /// Where an added series goes when the Library has categories: a card in the middle of a dimmed screen with a row per
 /// category, Cancel and Add. A series sits in one category, so picking a row clears the one picked before, and tapping the
-/// picked row clears it; Add with nothing picked files the series under no category. The gear opens the category manager,
-/// and the rows follow whatever is made, renamed or deleted there. A tap on the dim cancels.
+/// picked row clears it; Add with nothing picked files the series under no category (the Library's All pill). The gear
+/// opens the category manager, and the rows follow whatever is made, renamed or deleted there. A tap on the dim cancels.
 private struct LibraryCategoryDialog: View {
     let title: String
     /// Saves the series in the category picked (nil for none).
@@ -461,7 +461,8 @@ private struct LibraryCategoryDialog: View {
     /// The one accent-filled control in the dialog. Stacked, it spans the card and wraps rather than clip.
     private func addButton(stacked: Bool) -> some View {
         Button { finish(adding: true) } label: {
-            Text(choice == nil ? "Add without category" : "Add")
+            // "Add" whether or not a row is picked: with none, the series goes under All, which is the series in no category.
+            Text("Add")
                 .font(Theme.row.weight(.semibold))
                 .foregroundStyle(Theme.onAccent)
                 .lineLimit(stacked ? nil : 1)
