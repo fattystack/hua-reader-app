@@ -1626,7 +1626,7 @@ index 4c00fea..c7e3948 100644
      if let Some(s) = v.as_string() {
          let s = s
 diff --git a/src/vm/native/serialization.rs b/src/vm/native/serialization.rs
-index ad3616e..e84599a 100644
+index ad3616e..c47516c 100644
 --- a/src/vm/native/serialization.rs
 +++ b/src/vm/native/serialization.rs
 @@ -242,7 +242,7 @@ fn summary_of(v: &JsonVal) -> String {
@@ -1638,7 +1638,89 @@ index ad3616e..e84599a 100644
      alloc(vm, json_node_class(v), Native::Json(v.clone()))
  }
  
-@@ -471,10 +471,11 @@ fn json_array_init(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -452,6 +452,81 @@ fn json_primitive_is_string(vm: &mut Vm, args: &[JValue]) -> R {
+     ))))
+ }
+ 
++/// `JsonElement.toString()`. kotlinx prints every element as compact JSON: a number
++/// or boolean primitive bare, a string one quoted. AllManga names chapters (and builds
++/// their URLs) with `"Chapter $episodeIdNum"` on a `JsonPrimitive`; without this the
++/// call fell through to `Object.toString()` and printed `JsonPrimitive@<id>`.
++fn json_element_to_string(vm: &mut Vm, args: &[JValue]) -> R {
++    let text = match payload(vm, args[0]) {
++        Some(Native::Json(value)) => jsonval_to_json(value),
++        _ => {
++            let recv = args[0].as_obj();
++            let class = obj_class(vm, recv);
++            format!("{}@{:x}", vm.class_desc_str(class), recv)
++        }
++    };
++    Ok(new_str(vm, &text))
++}
++
++/// kotlinx element equality: by content, with object members in any order, and a string
++/// primitive never equal to a number or boolean with the same text.
++fn json_equal(a: &JsonVal, b: &JsonVal) -> bool {
++    match (a, b) {
++        (JsonVal::Object(x), JsonVal::Object(y)) => {
++            x.len() == y.len()
++                && x.iter()
++                    .all(|(k, v)| y.iter().any(|(k2, v2)| k == k2 && json_equal(v, v2)))
++        }
++        (JsonVal::Array(x), JsonVal::Array(y)) => {
++            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| json_equal(a, b))
++        }
++        (JsonVal::Null, JsonVal::Null) => true,
++        (JsonVal::Str(x), JsonVal::Str(y)) => x == y,
++        (JsonVal::Object(_) | JsonVal::Array(_) | JsonVal::Null | JsonVal::Str(_), _)
++        | (_, JsonVal::Object(_) | JsonVal::Array(_) | JsonVal::Null | JsonVal::Str(_)) => false,
++        // Unquoted literals compare by content, as kotlinx's JsonLiteral does.
++        _ => jsonval_to_string(a) == jsonval_to_string(b),
++    }
++}
++
++/// Consistent with `json_equal`: object members are combined order-independently.
++fn json_hash(v: &JsonVal) -> i32 {
++    // java.lang.String.hashCode
++    fn str_hash(s: &str) -> i32 {
++        s.encode_utf16()
++            .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)))
++    }
++    match v {
++        JsonVal::Object(entries) => entries
++            .iter()
++            .fold(0i32, |h, (k, v)| h.wrapping_add(str_hash(k) ^ json_hash(v))),
++        JsonVal::Array(items) => items
++            .iter()
++            .fold(1i32, |h, v| h.wrapping_mul(31).wrapping_add(json_hash(v))),
++        JsonVal::Null => 0,
++        JsonVal::Str(s) => str_hash(s).wrapping_mul(31).wrapping_add(1),
++        other => str_hash(&jsonval_to_string(other)).wrapping_mul(31),
++    }
++}
++
++/// `JsonElement.equals(other)`. The `Object` fallback compared identity, so two parsed
++/// copies of the same value, or a parsed `null` and `JsonNull`, were never equal.
++fn json_element_equals(vm: &mut Vm, args: &[JValue]) -> R {
++    let eq = match (payload(vm, args[0]), payload(vm, args[1])) {
++        (Some(Native::Json(a)), Some(Native::Json(b))) => json_equal(a, b),
++        _ => matches!((args[0], args[1]), (JValue::Obj(x), JValue::Obj(y)) if x == y),
++    };
++    Ok(JValue::Int(i32::from(eq)))
++}
++
++/// `JsonElement.hashCode()`, matching `json_element_equals`.
++fn json_element_hash_code(vm: &mut Vm, args: &[JValue]) -> R {
++    Ok(JValue::Int(match payload(vm, args[0]) {
++        Some(Native::Json(value)) => json_hash(value),
++        _ => args[0].as_obj() as i32,
++    }))
++}
++
+ fn json_content_or_null(vm: &mut Vm, args: &[JValue]) -> R {
+     match payload(vm, args[0]) {
+         Some(Native::Json(JsonVal::Null)) | None => Ok(JValue::Null),
+@@ -471,10 +546,11 @@ fn json_array_init(vm: &mut Vm, args: &[JValue]) -> R {
              _ => Err(npe(vm)),
          })
          .collect::<Result<Vec<_>, _>>()?;
@@ -1652,7 +1734,7 @@ index ad3616e..e84599a 100644
      Ok(JValue::Null)
  }
  
-@@ -650,27 +651,7 @@ fn run_serializer(vm: &mut Vm, serializer: JValue, element: JValue, module: Opti
+@@ -650,27 +726,7 @@ fn run_serializer(vm: &mut Vm, serializer: JValue, element: JValue, module: Opti
                  Some(Native::Json(value)) => value.clone(),
                  _ => JsonVal::Null,
              };
@@ -1681,7 +1763,7 @@ index ad3616e..e84599a 100644
          }
          Some(Native::ArrayListSerializer { child }) => *child,
          Some(Native::LinkedHashMapSerializer { value, .. }) => {
-@@ -743,6 +724,7 @@ fn run_serializer_encode(
+@@ -743,6 +799,7 @@ fn run_serializer_encode(
          Some(Native::PrimitiveSerializer(kind)) => {
              return Ok(match kind {
                  PrimitiveSerializerKind::String => JsonVal::Str(jstr(vm, value)?),
@@ -1689,7 +1771,7 @@ index ad3616e..e84599a 100644
                  PrimitiveSerializerKind::Int => JsonVal::Int(i64::from(int_of(vm, value))),
                  PrimitiveSerializerKind::Long => JsonVal::Int(long_of(vm, value)),
                  PrimitiveSerializerKind::Float => JsonVal::Double(f64::from(float_of(vm, value))),
-@@ -758,6 +740,36 @@ fn run_serializer_encode(
+@@ -758,6 +815,36 @@ fn run_serializer_encode(
              }
              return Ok(JsonVal::Array(encoded));
          }
@@ -1726,7 +1808,7 @@ index ad3616e..e84599a 100644
          _ => {}
      }
  
-@@ -859,6 +871,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
+@@ -859,6 +946,15 @@ pub(crate) fn lazy_json_element_companion(vm: &mut Vm) -> JValue {
  }
  
  /// Lazy materializer for the `JsonObject.Companion` static field.
@@ -1742,7 +1824,7 @@ index ad3616e..e84599a 100644
  pub(crate) fn lazy_json_object_companion(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -1006,17 +1027,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
+@@ -1006,17 +1102,19 @@ fn decimal_value(value: &JsonVal) -> Option<f64> {
  
  /// `CompositeDecoder.decodeFloatElement(descriptor, index)`.
  pub(crate) fn dec_decode_float_element(vm: &mut Vm, args: &[JValue]) -> R {
@@ -1764,7 +1846,7 @@ index ad3616e..e84599a 100644
      Ok(JValue::Double(value))
  }
  
-@@ -1341,6 +1364,45 @@ pub(crate) fn lazy_double_serializer(vm: &mut Vm) -> JValue {
+@@ -1341,6 +1439,45 @@ pub(crate) fn lazy_double_serializer(vm: &mut Vm) -> JValue {
      )
  }
  
@@ -1810,7 +1892,7 @@ index ad3616e..e84599a 100644
  // ---------------------------------------------------------------------------
  // descriptors
  // ---------------------------------------------------------------------------
-@@ -1851,14 +1913,37 @@ fn list_serializer(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1851,14 +1988,37 @@ fn list_serializer(vm: &mut Vm, args: &[JValue]) -> R {
  }
  
  /// `BuiltinSerializersKt.MapSerializer(k, v)`.
@@ -1850,7 +1932,7 @@ index ad3616e..e84599a 100644
  /// `BuiltinSerializersKt.serializer(StringCompanionObject)`.
  fn string_serializer_of(vm: &mut Vm, _args: &[JValue]) -> R {
      Ok(lazy_primitive_serializer(
-@@ -2007,27 +2092,45 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -2007,27 +2167,45 @@ fn primitive_serializer_deserialize(vm: &mut Vm, args: &[JValue]) -> R {
          },
          _ => JsonVal::Null,
      };
@@ -1915,7 +1997,17 @@ index ad3616e..e84599a 100644
  }
  
  /// `EnumSerializer.getDescriptor()` — the enum serial name.
-@@ -2830,10 +2933,14 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
+@@ -2456,6 +2634,9 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
+     ne!("Lkotlinx/serialization/json/JsonElementKt;", "JsonPrimitive", "(Ljava/lang/String;)Lkotlinx/serialization/json/JsonPrimitive;", false, json_primitive_string),
+     ne!("Lkotlinx/serialization/json/JsonElementKt;", "getContentOrNull", "(Lkotlinx/serialization/json/JsonPrimitive;)Ljava/lang/String;", false, json_content_or_null),
+     ne!("Lkotlinx/serialization/json/JsonPrimitive;", "isString", "()Z", true, json_primitive_is_string),
++    ne!("Lkotlinx/serialization/json/JsonElement;", "toString", "()Ljava/lang/String;", true, json_element_to_string),
++    ne!("Lkotlinx/serialization/json/JsonElement;", "equals", "(Ljava/lang/Object;)Z", true, json_element_equals),
++    ne!("Lkotlinx/serialization/json/JsonElement;", "hashCode", "()I", true, json_element_hash_code),
+     ne!("Lkotlinx/serialization/json/JsonArray;", "<init>", "(Ljava/util/List;)V", true, json_array_init),
+     ne!("Lkotlinx/serialization/json/JsonArray;", "get", "(I)Lkotlinx/serialization/json/JsonElement;", true, json_array_get),
+     ne!("Lkotlinx/serialization/json/JsonArray;", "get", "(I)Ljava/lang/Object;", true, json_array_get),
+@@ -2830,10 +3011,14 @@ pub(crate) const SERIALIZATION_TABLE: &[NativeEntry] = &[
      ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "<init>", "(Lkotlinx/serialization/KSerializer;Lkotlinx/serialization/KSerializer;)V", true, linked_hash_map_init),
      ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, linked_hash_map_deserialize),
      ne!("Lkotlinx/serialization/internal/StringSerializer;", "deserialize", "(Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;", true, primitive_serializer_deserialize),
@@ -1930,7 +2022,7 @@ index ad3616e..e84599a 100644
      ne!("Lkotlinx/serialization/internal/LinkedHashMapSerializer;", "getDescriptor", "()Lkotlinx/serialization/descriptors/SerialDescriptor;", true, linked_hash_map_descriptor),
      ne!("Lkotlinx/serialization/json/JsonObject$Companion;", "serializer", "()Lkotlinx/serialization/KSerializer;", true, json_element_serializer_marker),
      ne!("Lkotlinx/serialization/json/JsonArray$Companion;", "serializer", "()Lkotlinx/serialization/KSerializer;", true, json_element_serializer_marker),
-@@ -2957,6 +3064,70 @@ mod tests {
+@@ -2957,6 +3142,70 @@ mod tests {
          assert_eq!(iter_has_next(vm, &[iterator]).unwrap(), JValue::Int(1));
      }
  
@@ -2001,7 +2093,7 @@ index ad3616e..e84599a 100644
      #[test]
      fn generated_dex_serializer_encodes_through_host_runtime() {
          let apk =
-@@ -2993,4 +3164,97 @@ mod tests {
+@@ -2993,4 +3242,161 @@ mod tests {
              ])
          );
      }
@@ -2097,6 +2189,70 @@ index ad3616e..e84599a 100644
 +            run_serializer_encode(vm, boolean, JValue::Int(1)).unwrap(),
 +            JsonVal::Bool(true)
 +        );
++    }
++
++    /// AllManga's `"Chapter $episodeIdNum"` (a `JsonPrimitive`) went through `Object.toString()`
++    /// and named every chapter `Chapter kotlinx.serialization.json.JsonPrimitive@<id>`.
++    /// Calls go through virtual dispatch, the way a string template reaches them.
++    #[test]
++    fn json_elements_print_and_compare_like_kotlinx() {
++        let data = std::fs::read("fixtures/classes.dex").unwrap();
++        let mut ctx = Context::new(&data).unwrap();
++        let vm = ctx.vm();
++        let json = alloc(vm, "Lkotlinx/serialization/json/Json;", Native::Opaque).unwrap();
++        let text = new_str(
++            vm,
++            r#"{"episodeIdNum":330,"half":330.5,"name":"Blue \"Lock\"","sub":true,
++                "none":null,"list":[1,"a",null],"obj":{"b":2,"a":"x"}}"#,
++        );
++        let root = json_parse_to_element(vm, &[json, text]).unwrap();
++        let member = |vm: &mut Vm, name: &str| {
++            let key = new_str(vm, name);
++            json_object_get(vm, &[root, key]).unwrap()
++        };
++
++        let cases = [
++            ("episodeIdNum", "330"),
++            ("half", "330.5"),
++            ("name", r#""Blue \"Lock\"""#),
++            ("sub", "true"),
++            ("none", "null"),
++            ("list", r#"[1,"a",null]"#),
++            ("obj", r#"{"b":2,"a":"x"}"#),
++        ];
++        for (name, expected) in cases {
++            let node = member(vm, name);
++            assert_eq!(to_string_of(vm, node).unwrap(), expected, "{name}");
++        }
++        let json_null = lazy_json_null(vm);
++        assert_eq!(to_string_of(vm, json_null).unwrap(), "null");
++        assert_eq!(
++            to_string_of(vm, root).unwrap(),
++            r#"{"episodeIdNum":330,"half":330.5,"name":"Blue \"Lock\"","sub":true,"none":null,"list":[1,"a",null],"obj":{"b":2,"a":"x"}}"#
++        );
++
++        // Equality is by content, not identity.
++        let num = member(vm, "episodeIdNum");
++        let same_num = alloc_json_node(vm, &JsonVal::Int(330)).unwrap();
++        let str_num = alloc_json_node(vm, &JsonVal::Str("330".into())).unwrap();
++        assert!(java_equals(vm, num, same_num).unwrap());
++        assert_eq!(java_hash(vm, num), java_hash(vm, same_num));
++        assert!(!java_equals(vm, num, str_num).unwrap());
++        let parsed_null = member(vm, "none");
++        assert!(java_equals(vm, parsed_null, json_null).unwrap());
++        let obj = member(vm, "obj");
++        let reordered = alloc_json_node(
++            vm,
++            &JsonVal::Object(vec![
++                ("a".into(), JsonVal::Str("x".into())),
++                ("b".into(), JsonVal::Int(2)),
++            ]),
++        )
++        .unwrap();
++        assert!(java_equals(vm, obj, reordered).unwrap());
++        assert_eq!(java_hash(vm, obj), java_hash(vm, reordered));
++        let other = new_str(vm, "330");
++        assert!(!java_equals(vm, num, other).unwrap());
 +    }
  }
 diff --git a/src/vm/object.rs b/src/vm/object.rs
