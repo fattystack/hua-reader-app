@@ -15,10 +15,13 @@ final class NovelTests: ReaderUITestCase {
         app.launch()
     }
 
-    /// The Library's title is a menu of Manga and Novels. It reads "Library" with the side showing as its value.
+    /// The Library's title drops a card of Manga and Novels. It reads "Library" with the side showing as its value.
     private var librarySection: XCUIElement { app.buttons["library-section"].firstMatch }
 
-    /// Picks `name` from the title menu.
+    /// The card under the title: the app's own, not a system menu.
+    private var sectionDropdown: XCUIElement { app.descendants(matching: .any)["library-section-dropdown"] }
+
+    /// Picks `name` from the title's dropdown.
     private func showSide(_ name: String) {
         XCTAssertTrue(librarySection.waitForExistence(timeout: 10))
         librarySection.tap()
@@ -79,7 +82,7 @@ final class NovelTests: ReaderUITestCase {
     }
 
     /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked. The side
-    /// is picked from the title's menu.
+    /// is picked from the dropdown under the title, which a tap anywhere else closes.
     func testLibrarySwitchesBetweenMangaAndNovels() {
         launchWithNovel()
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
@@ -87,9 +90,18 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertFalse(comicCard("Sample Novel").exists)
 
         librarySection.tap()
-        XCTAssertTrue(app.buttons["Novels"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionDropdown.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Novels"].firstMatch.exists)
         snap("76-library-section-menu")
+        // A tap below the card closes it and leaves the side as it was.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        XCTAssertTrue(sectionDropdown.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(librarySection.value as? String, "Manga")
+
+        librarySection.tap()
+        XCTAssertTrue(sectionDropdown.waitForExistence(timeout: 5))
         app.buttons["Novels"].firstMatch.tap()
+        XCTAssertTrue(sectionDropdown.waitForNonExistence(timeout: 5))
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 5))
         XCTAssertEqual(librarySection.value as? String, "Novels")
         XCTAssertFalse(comicCard("Sample Manga").exists)

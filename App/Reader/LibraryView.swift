@@ -24,7 +24,7 @@ struct LibraryView: View {
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
-    /// More > Labs > Light novels. On, the title is a Manga / Novels menu and the Library shows one side at a time.
+    /// More > Labs > Light novels. On, the title opens a Manga / Novels dropdown and the Library shows one side at a time.
     @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
@@ -32,6 +32,10 @@ struct LibraryView: View {
     @State private var showOptions = false
     /// The header pill is expanded. Closes on navigation and when the tab goes away (UX 16).
     @State private var menuOpen = false
+    /// The Manga / Novels dropdown under the title is showing. Closes with the header pill.
+    @State private var sectionOpen = false
+    /// The title's frame in the window, where the dropdown hangs from.
+    @State private var sectionAnchor: CGRect = .zero
     /// The local comic the Continue card opens.
     @State private var resumeID: UUID?
     @State private var pendingDeleteID: String?
@@ -74,7 +78,7 @@ struct LibraryView: View {
                 }
             }
             .themedPage()
-            // With novels on, the title is the Manga / Novels menu in the leading toolbar slot, so the bar's own goes.
+            // With novels on, the title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
             .navigationTitle(novelsOn ? "" : "Library")
             // Large type on the same row as the ☰ pill; `.large` would put the title on its own row under the bar.
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -119,9 +123,28 @@ struct LibraryView: View {
                 return true
             }
             .onAppear(perform: persistMigratedStateIfNeeded)
-            // Leaving the tab or pushing a page puts the header back to the single ☰ button.
-            .onDisappear { menuOpen = false }
-            .onChange(of: path.count) { _, _ in menuOpen = false }
+            // Leaving the tab or pushing a page puts the header back to the single ☰ button and the plain title.
+            .onDisappear {
+                menuOpen = false
+                sectionOpen = false
+            }
+            .onChange(of: path.count) { _, _ in
+                menuOpen = false
+                sectionOpen = false
+            }
+        }
+        .overlay {
+            // Over the whole stack, so the card draws over the bar and a tap anywhere, the title included, closes it.
+            if novelsOn {
+                LibrarySectionDropdown(
+                    isOpen: sectionOpen,
+                    section: state.section,
+                    counts: data.sideCounts,
+                    anchor: sectionAnchor,
+                    pick: { pickSection($0) },
+                    close: { closeSection() }
+                )
+            }
         }
         .background {
             // Left out while a full-screen reader covers the Library: its queries would refetch, and this screen
@@ -205,54 +228,40 @@ struct LibraryView: View {
         }
     }
 
-    /// The title with novels on: the side showing, large, with a chevron. Tapped, it lists Manga and Novels.
+    /// The title with novels on: the side showing, large, with a chevron. Tapped, it drops `LibrarySectionDropdown`.
     /// Each side has its own grid, category counts, search results and Continue card.
-    private func sectionMenu(_ state: LibraryScreenState) -> some View {
-        Menu {
-            Picker("Library", selection: Binding(
-                get: { state.section },
-                set: { section in
-                    var next = screen
-                    next.section = section
-                    stateRaw = next.json()
-                }
-            )) {
-                ForEach(ContentType.allCases) { type in
-                    Label(type.label, systemImage: symbol(type)).tag(type)
-                }
-            }
-        } label: {
-            HStack(alignment: .center, spacing: 6) {
-                Text(state.section.label)
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Theme.label)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.secondary)
-            }
-            .lineLimit(1)
-            // The ☰ pill keeps 206pt on the right, so the title stops growing a step above the default size.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .fixedSize()
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Library")
-        .accessibilityValue(state.section.label)
-        .accessibilityHint("Switches between manga and novels")
-        .accessibilityIdentifier("library-section")
+    private func sectionTitle(_ state: LibraryScreenState) -> some View {
+        LibrarySectionTitle(section: state.section, isOpen: sectionOpen, toggle: { toggleSection() }) { sectionAnchor = $0 }
     }
 
-    private func symbol(_ type: ContentType) -> String {
-        switch type {
-        case .manga: "books.vertical"
-        case .novel: "text.book.closed"
+    /// The dropdown opens and closes with the header pill's spring; Reduce Motion fades it.
+    private var sectionAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : LibraryHeaderMenu.grow
+    }
+
+    private func toggleSection() {
+        if menuOpen { closeMenu() }
+        withAnimation(sectionAnimation) { sectionOpen.toggle() }
+    }
+
+    private func closeSection() {
+        withAnimation(sectionAnimation) { sectionOpen = false }
+    }
+
+    /// Shows the side picked; the grid swaps at once while the dropdown closes.
+    private func pickSection(_ section: ContentType) {
+        if section != screen.section {
+            var next = screen
+            next.section = section
+            stateRaw = next.json()
         }
+        closeSection()
     }
 
     /// The side showing has no series, while the other side does (an empty Library shows `emptyLibrary`).
     private func emptySide(_ side: ContentType) -> some View {
         ContentUnavailableView {
-            Label(side == .novel ? "No novels yet" : "No manga yet", systemImage: symbol(side))
+            Label(side == .novel ? "No novels yet" : "No manga yet", systemImage: side.librarySymbol)
         } description: {
             switch side {
             case .manga: Text("Import CBZ, ZIP, PDF or images from Files or iCloud Drive, or add a series from Browse.")
@@ -488,15 +497,15 @@ struct LibraryView: View {
     @ToolbarContentBuilder
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
         // The pill draws its own glass; on iOS 26 the item's shared background would add a second, 206pt-wide one.
-        // The title menu is plain large type, like the title it stands in for, so it goes without one too.
+        // The title is plain large type, like the title it stands in for, so it goes without one too.
         if #available(iOS 26, *) {
             if novelsOn {
-                ToolbarItem(placement: .topBarLeading) { sectionMenu(state) }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }.sharedBackgroundVisibility(.hidden)
             }
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }.sharedBackgroundVisibility(.hidden)
         } else {
             if novelsOn {
-                ToolbarItem(placement: .topBarLeading) { sectionMenu(state) }
+                ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }
             }
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }
         }
@@ -692,6 +701,8 @@ private struct LibraryFeedData: Equatable {
     var resume: LibraryResume?
     /// The Manga or Novels side showing, when it has no series at all. Nil with novels off.
     var emptySide: ContentType?
+    /// Series on each side of the Library, for the Manga / Novels dropdown.
+    var sideCounts: [ContentType: Int] = [:]
     var hasUnreadUpdates = false
     /// Every comic, for the detail page pushed by id.
     var comicsByID: [UUID: ComicRecord] = [:]
@@ -759,7 +770,7 @@ private struct LibraryFeed: View, Equatable {
             extensions: extensions, novelPlugins: novelPlugins, downloadedOnly: downloadedOnly
         ).build(
             state: state,
-            // With novels off there is no Manga / Novels menu, so the Library keeps both, as it did before the menu.
+            // With novels off there is no Manga / Novels switch, so the Library keeps both, as it did before the switch.
             type: novelsOn ? state.section : nil,
             filter: filter,
             query: query,
@@ -851,6 +862,7 @@ private struct LibraryFeedBuilder {
             categories: categories.map { LibraryCategoryChoice(id: $0.id.uuidString, name: $0.name, record: $0) },
             resume: resume(type: type, all: all, comicsByID: comicsByID, savedByID: savedByID),
             emptySide: type.flatMap { side in all.contains { $0.contentType == side } ? nil : side },
+            sideCounts: all.reduce(into: [ContentType: Int]()) { counts, series in counts[series.contentType, default: 0] += 1 },
             hasUnreadUpdates: hasUnreadUpdates,
             comicsByID: Dictionary(comics.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         )
