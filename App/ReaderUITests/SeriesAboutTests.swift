@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class SeriesAboutTests: ReaderUITestCase {
     /// The folded description. Its label is the whole text, however much of it is on screen.
-    private var description: XCUIElement { app.staticTexts.matching(identifier: "series-description").firstMatch }
+    private var descriptionText: XCUIElement { app.staticTexts.matching(identifier: "series-description").firstMatch }
     /// The chevron under the description: "Show more" folded, "Show less" unfolded.
     private var toggle: XCUIElement { app.buttons["description-toggle"] }
     private var summary: XCUIElement { app.staticTexts.matching(identifier: "series-summary").firstMatch }
@@ -52,7 +52,7 @@ final class SeriesAboutTests: ReaderUITestCase {
 
     func testDescriptionUnfoldsInPlaceWithTitlesAndGenres() {
         openExternalSeries()
-        let folded = description.label
+        let folded = descriptionText.label
         XCTAssertTrue(folded.hasPrefix("A made-up series for tests."), folded)
         XCTAssertTrue(folded.contains("Alternative titles:"), folded)
         XCTAssertTrue(folded.contains("- Overgeared"), folded)
@@ -60,7 +60,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertEqual(toggle.label, "Show more")
         XCTAssertTrue(app.descendants(matching: .any)["Genres: Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality"].exists)
         XCTAssertTrue(app.buttons["Virtual Reality"].exists, "every genre is a chip")
-        XCTAssertLessThan(description.frame.height, 80, "three lines while folded")
+        XCTAssertLessThan(descriptionText.frame.height, 80, "three lines while folded")
         snap("01-external-series-description-folded")
 
         // The description grows on the page; there is no About page any more.
@@ -85,7 +85,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         // The text itself folds it back.
         for _ in 0..<5 where !summary.isHittable { app.swipeDown() }
         summary.tap()
-        XCTAssertTrue(description.waitForExistence(timeout: 2))
+        XCTAssertTrue(descriptionText.waitForExistence(timeout: 2))
         XCTAssertEqual(toggle.label, "Show more")
     }
 
@@ -116,8 +116,8 @@ final class SeriesAboutTests: ReaderUITestCase {
         let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
         XCTAssertTrue(series.waitForExistence(timeout: 10))
         series.tap()
-        XCTAssertTrue(description.waitForExistence(timeout: 10))
-        XCTAssertTrue(description.label.contains("- Overgeared"), description.label)
+        XCTAssertTrue(descriptionText.waitForExistence(timeout: 10))
+        XCTAssertTrue(descriptionText.label.contains("- Overgeared"), descriptionText.label)
         XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres: Fantasy'")).firstMatch.exists)
         snap("07-komga-series-description")
@@ -129,7 +129,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         let series = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
         XCTAssertTrue(series.waitForExistence(timeout: 10))
         series.tap()
-        XCTAssertTrue(description.waitForExistence(timeout: 10))
+        XCTAssertTrue(descriptionText.waitForExistence(timeout: 10))
         app.buttons["Add to Library"].tap()
         XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
 
@@ -137,8 +137,8 @@ final class SeriesAboutTests: ReaderUITestCase {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(description.waitForExistence(timeout: 10))
-        XCTAssertTrue(description.label.contains("- Overgeared"), description.label)
+        XCTAssertTrue(descriptionText.waitForExistence(timeout: 10))
+        XCTAssertTrue(descriptionText.label.contains("- Overgeared"), descriptionText.label)
         XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
         snap("09-komga-series-from-library")
 
@@ -156,7 +156,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         XCTAssertTrue(series.waitForExistence(timeout: 10))
         series.tap()
         XCTAssertTrue(app.staticTexts["1 chapter"].waitForExistence(timeout: 10))
-        XCTAssertFalse(description.exists)
+        XCTAssertFalse(descriptionText.exists)
         XCTAssertFalse(toggle.exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres:'")).firstMatch.exists)
         snap("08-empty-metadata-series")
@@ -165,7 +165,7 @@ final class SeriesAboutTests: ReaderUITestCase {
     /// The Greatest Estate Developer as Asura Scans sends it: the stats line, the summary and a dash list of translated titles.
     func testDescriptionListsStatsAndFilteredTitlesWhenUnfolded() {
         openExternalSeries("The Greatest Estate Developer")
-        let folded = description.label
+        let folded = descriptionText.label
         XCTAssertTrue(folded.hasPrefix("When civil engineering student"), "the summary comes first: \(folded)")
         // Then the stats, then the titles, as the folded text reads them.
         let parts = ["build a better future?", "Rank: #3", "Rating: 9.91", "Bookmarks: 117.8K", "Alternative titles:", "- The Greatest Estate Designer"]
@@ -194,7 +194,7 @@ final class SeriesAboutTests: ReaderUITestCase {
     /// With no title in the reader's languages none is listed until Show all is tapped.
     func testNoTitleInTheReadersLanguagesLeavesShowAll() {
         openExternalSeries("The Greatest Estate Developer", titleLanguages: "hi")
-        XCTAssertFalse(description.label.contains("- "), description.label)
+        XCTAssertFalse(descriptionText.label.contains("- "), descriptionText.label)
         toggle.tap()
         XCTAssertTrue(app.staticTexts["Alternative titles:"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["The Greatest Estate Designer"].exists)
@@ -208,8 +208,8 @@ final class SeriesAboutTests: ReaderUITestCase {
     /// No genres, no titles and no summary, only a stats line: it shows in full, with nothing to unfold.
     func testSeriesWithOnlyStatsShowsThem() {
         openExternalSeries("Fixture Popular Four", ready: "series-description")
-        XCTAssertTrue(description.label.hasPrefix("Rank: #3"), description.label)
-        XCTAssertTrue(description.label.hasSuffix("Rating: 9.91"), description.label)
+        XCTAssertTrue(descriptionText.label.hasPrefix("Rank: #3"), descriptionText.label)
+        XCTAssertTrue(descriptionText.label.hasSuffix("Rating: 9.91"), descriptionText.label)
         XCTAssertFalse(toggle.exists)
         snap("16-stats-only-series")
     }
@@ -225,9 +225,9 @@ final class SeriesAboutTests: ReaderUITestCase {
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fixture Chapter Two'")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         book.tap()
-        XCTAssertTrue(description.waitForExistence(timeout: 10))
-        XCTAssertTrue(description.label.hasPrefix("A hero rises."), description.label)
-        XCTAssertTrue(description.label.hasSuffix("Rating: 8.5"), description.label)
+        XCTAssertTrue(descriptionText.waitForExistence(timeout: 10))
+        XCTAssertTrue(descriptionText.label.hasPrefix("A hero rises."), descriptionText.label)
+        XCTAssertTrue(descriptionText.label.hasSuffix("Rating: 8.5"), descriptionText.label)
         snap("18-opds-book-description")
         toggle.tap()
         XCTAssertTrue(app.staticTexts["Rank: #12"].waitForExistence(timeout: 2))
