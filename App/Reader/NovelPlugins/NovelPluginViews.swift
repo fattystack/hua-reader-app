@@ -46,13 +46,16 @@ extension SavedSeries {
         return entry
     }
 
-    /// Saves the novel to the Library, or brings back one that was removed. The novel's page and a hold in its source's
-    /// grid both add through here.
+    /// Saves the novel to the Library, in `categoryID` (nil for none), or brings back one that was removed. The novel's
+    /// page and a hold in its source's grid both add through here.
     @discardableResult
-    static func addNovelPlugin(_ context: ModelContext, pluginID: String, novel: NovelPluginNovel, chapterCount: Int = 0) -> SavedSeries {
+    static func addNovelPlugin(
+        _ context: ModelContext, pluginID: String, novel: NovelPluginNovel, chapterCount: Int = 0, categoryID: String? = nil
+    ) -> SavedSeries {
         let saved = novelPluginEntry(context, pluginID: pluginID, novel: novel)
         saved.inLibrary = true
         saved.addedAt = .now
+        saved.categoryID = categoryID
         saved.title = novel.name
         saved.thumbnailURL = novel.cover
         if chapterCount > 0 { saved.chapterCount = chapterCount }
@@ -464,6 +467,7 @@ struct NovelPluginNovelView: View {
     @State private var sourceName = ""
     /// The page drawn from the copy saved last time, while the source is asked again.
     @State private var showingCached = false
+    @State private var library = ExternalLibraryController()
     @Namespace private var zoom
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
@@ -562,6 +566,7 @@ struct NovelPluginNovelView: View {
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)
+        .externalLibraryDialogs(library)
         .onAppear { downloads.load(novelKey: novelKey) }
         .fullScreenCover(item: $reading) { start in
             // No zoom transition: on iOS 18 it closes the cover on a sideways swipe, which page turns would set off.
@@ -678,13 +683,14 @@ struct NovelPluginNovelView: View {
         }, showsQueue: false)
     }
 
-    /// Removing goes through `SeriesLibraryControl.remove` and never reaches here.
+    /// Asks for a category first when the Library has any, as a manga series page does. Removing goes through
+    /// `SeriesLibraryControl.remove` and never reaches here.
     private func addToLibrary() {
         guard entry?.inLibrary != true else { return }
-        SavedSeries.addNovelPlugin(modelContext, pluginID: route.pluginID, novel: novel, chapterCount: chapters.count)
         let key = novelKey
-        Task.detached(priority: .utility) { NovelChapterStore.keepForLibrary(novelKey: key) }
-        AccessibilityNotification.Announcement("Added to Library").post()
+        library.addNovel(novel, pluginID: route.pluginID, chapterCount: chapters.count, context: modelContext) {
+            Task.detached(priority: .utility) { NovelChapterStore.keepForLibrary(novelKey: key) }
+        }
     }
 
     private func book(start: NovelLocation) -> NovelBook {

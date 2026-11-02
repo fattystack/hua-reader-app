@@ -144,37 +144,64 @@ extension SavedSeries {
     }
 }
 
-/// The add flow shared by the series page and the Browse screens: the series page asks for a category when the Library
-/// has any; a hold in Browse adds at once. Both show the toast. Attach `externalLibraryDialogs` once per screen.
+/// The add flow shared by the series pages and the Browse screens: when the Library has categories, adding (the series
+/// page's button or a hold on a Browse cover) opens `LibraryCategoryDialog` to pick one; with none it adds at once. Both
+/// show the toast. Attach `externalLibraryDialogs` once per screen.
 @MainActor @Observable
 final class ExternalLibraryController {
+    /// A series waiting on the category dialog.
     struct Pending: Identifiable {
-        let pkg: String
-        let source: Int
-        let series: ExternalSeries
-        let chapterCount: Int
-        var id: String { series.url }
+        let id: String
+        /// The series' title, under the dialog's heading.
+        let title: String
+        /// Saves the series in the Library, in the category picked: its id, or nil for none.
+        let save: @MainActor (ModelContext, String?) -> Void
     }
 
     var toast: String?
     var pending: Pending?
-    var categories: [CategoryRecord] = []
 
     func add(_ series: ExternalSeries, pkg: String, source: Int, chapterCount: Int = 0, context: ModelContext) {
-        let pending = Pending(pkg: pkg, source: source, series: series, chapterCount: chapterCount)
-        let all = (try? context.fetch(FetchDescriptor<CategoryRecord>(sortBy: [SortDescriptor(\.name)]))) ?? []
-        guard !all.isEmpty else { return confirm(pending, category: nil, context: context) }
-        categories = all
-        self.pending = pending
+        let key = SavedSeries.externalKey(pkg: pkg, source: source, url: series.url)
+        add(Pending(id: key, title: series.title) { context, category in
+            SavedSeries.addExternal(
+                context, pkg: pkg, source: source, series: series, chapterCount: chapterCount, categoryID: category
+            )
+        }, context: context)
+    }
+
+    /// A plugin novel, the same way. `saved` runs once it is in the Library.
+    func addNovel(
+        _ novel: NovelPluginNovel, pluginID: String, chapterCount: Int = 0, context: ModelContext,
+        saved: @escaping @MainActor () -> Void = {}
+    ) {
+        add(Pending(id: "novel|\(pluginID)|\(novel.path)", title: novel.name) { context, category in
+            SavedSeries.addNovelPlugin(context, pluginID: pluginID, novel: novel, chapterCount: chapterCount, categoryID: category)
+            saved()
+        }, context: context)
+    }
+
+    /// Asks for a category when the Library has any, and adds straight away when it has none.
+    func add(_ pending: Pending, context: ModelContext) {
+        let categories = (try? context.fetch(FetchDescriptor<CategoryRecord>())) ?? []
+        guard !categories.isEmpty else { return confirm(pending, category: nil, context: context) }
+        // The dialog fades in over the page by itself; the full-screen cover it sits in must not slide up.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { self.pending = pending }
     }
 
     func confirm(_ pending: Pending, category: String?, context: ModelContext) {
-        SavedSeries.addExternal(
-            context, pkg: pending.pkg, source: pending.source, series: pending.series,
-            chapterCount: pending.chapterCount, categoryID: category
-        )
+        pending.save(context, category)
         toast = "Added to Library"
         AccessibilityNotification.Announcement("Added to Library").post()
+    }
+
+    /// Takes the dialog away once it has faded out, with no slide.
+    func closeDialog() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { pending = nil }
     }
 
     func remove(_ saved: SavedSeries, context: ModelContext) {
@@ -182,14 +209,15 @@ final class ExternalLibraryController {
         AccessibilityNotification.Announcement("Removed from Library").post()
     }
 
-    /// A hold on a Browse cover: adds the series straight away, with no category to pick, or takes a saved one out.
-    /// Nothing to confirm either way; the toast says which happened, and holding again undoes it.
+    /// A hold on a Browse cover: adds the series, through the category dialog when the Library has categories and at once
+    /// when it has none, or takes a saved one out with nothing to confirm. The toast says which happened, and holding
+    /// again undoes it.
     func toggle(_ series: ExternalSeries, pkg: String, source: Int, saved: SavedSeries?, context: ModelContext) {
         if let saved {
             remove(saved, context: context)
             toast = "Removed from Library"
         } else {
-            confirm(Pending(pkg: pkg, source: source, series: series, chapterCount: 0), category: nil, context: context)
+            add(series, pkg: pkg, source: source, context: context)
         }
     }
 
@@ -199,9 +227,7 @@ final class ExternalLibraryController {
             remove(saved, context: context)
             toast = "Removed from Library"
         } else {
-            SavedSeries.addNovelPlugin(context, pluginID: pluginID, novel: novel)
-            toast = "Added to Library"
-            AccessibilityNotification.Announcement("Added to Library").post()
+            addNovel(novel, pluginID: pluginID, context: context)
         }
     }
 }
@@ -215,18 +241,15 @@ private struct ExternalLibraryDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(
-                "Add to Library",
-                isPresented: Binding(get: { controller.pending != nil }, set: { if !$0 { controller.pending = nil } }),
-                titleVisibility: .visible,
-                presenting: controller.pending
-            ) { pending in
-                ForEach(controller.categories) { category in
-                    Button(category.name) { controller.confirm(pending, category: category.id.uuidString, context: context) }
-                }
-                Button("None") { controller.confirm(pending, category: nil, context: context) }
-            } message: { pending in
-                Text("Choose a category for “\(pending.series.title)”.")
+            // A cover rather than an overlay, so the dim reaches over the navigation and tab bars and nothing behind
+            // takes a tap while the dialog is up.
+            .fullScreenCover(item: $controller.pending) { pending in
+                LibraryCategoryDialog(
+                    title: pending.title,
+                    add: { category in controller.confirm(pending, category: category, context: context) },
+                    close: { controller.closeDialog() }
+                )
+                .presentationBackground(.clear)
             }
             .overlay(alignment: .bottom) {
                 if let message = controller.toast {
@@ -249,6 +272,221 @@ private struct ExternalLibraryDialogs: ViewModifier {
     }
 }
 
+/// Where an added series goes when the Library has categories: a card in the middle of a dimmed screen with a row per
+/// category, Cancel and Add. A series sits in one category, so picking a row clears the one picked before, and tapping the
+/// picked row clears it; Add with nothing picked files the series under no category. The gear opens the category manager,
+/// and the rows follow whatever is made, renamed or deleted there. A tap on the dim cancels.
+private struct LibraryCategoryDialog: View {
+    let title: String
+    /// Saves the series in the category picked (nil for none).
+    let add: (String?) -> Void
+    /// Takes the dialog off screen once it has faded out.
+    let close: () -> Void
+
+    @Query(sort: \CategoryRecord.name) private var categories: [CategoryRecord]
+    @State private var picked: String?
+    @State private var shown = false
+    @State private var closing = false
+    @State private var managing = false
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let radius: CGFloat = 28
+    private static let inset: CGFloat = 22
+    /// Seconds the dialog takes to fade out.
+    private static let fadeOut = 0.15
+
+    /// The picked category while it still exists: one deleted from the manager counts as nothing picked.
+    private var choice: String? {
+        guard let picked, categories.contains(where: { $0.id.uuidString == picked }) else { return nil }
+        return picked
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(shown ? 0.4 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { finish(adding: false) }
+                .accessibilityHidden(true)
+            card
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .scaleEffect(shown || reduceMotion ? 1 : 0.94)
+                .opacity(shown ? 1 : 0)
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0)) { shown = true }
+        }
+        .sheet(isPresented: $managing) { CategoryManagerView() }
+        .sensoryFeedback(.selection, trigger: picked) { _, _ in hapticsEnabled }
+        .task(id: closing) {
+            guard closing else { return }
+            try? await Task.sleep(for: .seconds(Self.fadeOut + 0.02))
+            close()
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+            }
+            .frame(maxHeight: 400)
+            buttons
+        }
+        .background(Theme.groupedRow, in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { finish(adding: false) }
+        .accessibilityIdentifier("library-category-dialog")
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add to Library")
+                    .font(Theme.sectionHeader)
+                    .foregroundStyle(Theme.label)
+                    .accessibilityAddTraits(.isHeader)
+                Text(title)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(2)
+            }
+            .padding(.top, 2)
+            Spacer(minLength: 0)
+            Button { managing = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, -8)
+            .padding(.trailing, -12)
+            .accessibilityLabel("Manage categories")
+        }
+        .padding(.top, Self.inset)
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, 10)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            if categories.isEmpty {
+                Text("No categories")
+                    .font(Theme.row)
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .padding(.horizontal, Self.inset)
+            }
+            ForEach(categories) { category in
+                row(category)
+            }
+        }
+    }
+
+    private func row(_ category: CategoryRecord) -> some View {
+        let id = category.id.uuidString
+        let selected = choice == id
+        return Button {
+            picked = selected ? nil : id
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22))
+                    .foregroundStyle(selected ? Theme.accent : Theme.secondary)
+                    .accessibilityHidden(true)
+                Text(category.name)
+                    .font(Theme.row)
+                    .foregroundStyle(Theme.label)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Self.inset)
+            .padding(.vertical, 4)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(DialogRowStyle())
+        .accessibilityLabel(category.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Cancel on the left and Add on the right, or Add over Cancel when the text is too large for one line.
+    private var buttons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                cancelButton
+                Spacer(minLength: 0)
+                addButton(stacked: false)
+            }
+            VStack(spacing: 8) {
+                addButton(stacked: true)
+                cancelButton
+            }
+        }
+        .padding(.horizontal, Self.inset - 6)
+        .padding(.top, 12)
+        .padding(.bottom, Self.inset - 6)
+    }
+
+    private var cancelButton: some View {
+        Button { finish(adding: false) } label: {
+            Text("Cancel")
+                .font(Theme.row.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library-category-cancel")
+    }
+
+    /// The one accent-filled control in the dialog. Stacked, it spans the card and wraps rather than clip.
+    private func addButton(stacked: Bool) -> some View {
+        Button { finish(adding: true) } label: {
+            Text(choice == nil ? "Add without category" : "Add")
+                .font(Theme.row.weight(.semibold))
+                .foregroundStyle(Theme.onAccent)
+                .lineLimit(stacked ? nil : 1)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                .frame(maxWidth: stacked ? .infinity : nil, minHeight: 44)
+                .background(Theme.accent, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library-category-add")
+    }
+
+    /// Saves (when adding) straight away, so the page behind already shows the series as saved, then fades the dialog
+    /// out; the task on `closing` takes it off screen once the fade is done. A second tap while it fades does nothing.
+    private func finish(adding: Bool) {
+        guard !closing else { return }
+        closing = true
+        if adding { add(choice) }
+        withAnimation(.easeOut(duration: Self.fadeOut)) { shown = false }
+    }
+}
+
+/// A dialog row: the row lights up a little while pressed, as a list row does.
+private struct DialogRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Theme.label.opacity(configuration.isPressed ? 0.08 : 0))
+    }
+}
+
 /// The button style for a Browse cover: it shrinks to 0.97 while held and eases back. Reduce Motion skips the scale.
 /// A style, not a gesture: a gesture on the cover would claim the touch from the scroll view.
 struct CoverPressStyle: ButtonStyle {
@@ -267,7 +505,7 @@ extension ButtonStyle where Self == CoverPressStyle {
 }
 
 /// Browse covers and search rows: a tap opens the series, and holding the button still for `HoldPress.duration` runs
-/// `onHold` with nothing to confirm. It reads the button's own pressed state instead of adding a gesture, so a drag that
+/// `onHold`. It reads the button's own pressed state instead of adding a gesture, so a drag that
 /// starts on a cover still scrolls the grid, and the release that ends a hold does not also open the series.
 /// `look` draws the button as it would on its own.
 struct LibraryHoldStyle<Look: ButtonStyle>: PrimitiveButtonStyle {
@@ -379,16 +617,16 @@ extension View {
         modifier(ExternalLibraryDialogs(controller: controller))
     }
 
-    /// A hold on the button runs `toggle` (add to the Library, or take out when `saved`), with nothing to confirm; VoiceOver
-    /// gets the same as a named action. Sets the button style, so pass the look the button would otherwise have as `style`.
+    /// A hold on the button runs `toggle` (add to the Library, or take out when `saved`); VoiceOver gets the same as a
+    /// named action. Sets the button style, so pass the look the button would otherwise have as `style`.
     func libraryHold<Look: ButtonStyle>(saved: Bool, style: Look, toggle: @escaping () -> Void) -> some View {
         buttonStyle(LibraryHoldStyle(look: style, onHold: toggle))
             .accessibilityValue(saved ? "In Library" : "")
             .accessibilityAction(named: saved ? "Remove from Library" : "Add to Library", toggle)
     }
 
-    /// Holding the cover adds the series to the Library at once, or takes a saved one out; no menu, no category to pick.
-    /// Sets the button style, so pass the look the button would otherwise have as `style`.
+    /// Holding the cover adds the series to the Library (through the category dialog when the Library has categories, at
+    /// once when it has none), or takes a saved one out with nothing to confirm. Sets the button style, so pass the look the button would otherwise have as `style`.
     func externalLibraryActions<Look: ButtonStyle>(
         _ controller: ExternalLibraryController, pkg: String, source: Int, series: ExternalSeries, saved: SavedSeries?,
         style: Look
