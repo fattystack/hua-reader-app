@@ -129,7 +129,7 @@ index 302ec6f..58e1881 100644
          // add-int/lit16 v0, v1, -1
          assert_eq!(
 diff --git a/src/keiyoushi.rs b/src/keiyoushi.rs
-index a3d3400..d6ed532 100644
+index a3d3400..07b4c6f 100644
 --- a/src/keiyoushi.rs
 +++ b/src/keiyoushi.rs
 @@ -56,6 +56,8 @@ pub struct Manga {
@@ -149,7 +149,54 @@ index a3d3400..d6ed532 100644
  }
  
  #[derive(Debug, Clone)]
-@@ -539,11 +542,12 @@ impl Keiyoushi {
+@@ -99,6 +102,46 @@ pub struct FilterDef {
+     pub options: Vec<String>,
+ }
+ 
++/// One of a source's own filters (`getFilterList()`), as an app shows it: its name and its kind with the state.
++#[derive(Debug, Clone, PartialEq)]
++pub struct FilterNode {
++    pub name: String,
++    pub value: FilterValue,
++}
++
++#[derive(Debug, Clone, PartialEq)]
++pub enum FilterValue {
++    Header,
++    Separator,
++    Text(String),
++    CheckBox(bool),
++    /// `Filter.TriState.STATE_*`: 0 ignore, 1 include, 2 exclude.
++    TriState(i32),
++    /// The options as the source labels them (`toString()` of each value) and the chosen index.
++    Select { values: Vec<String>, index: i32 },
++    /// The chosen option and whether it is ascending; None when the source starts with nothing chosen.
++    Sort { values: Vec<String>, selection: Option<(i32, bool)> },
++    Group(Vec<FilterNode>),
++    /// A filter of a kind not listed above. It keeps its place and its state.
++    Other,
++}
++
++#[derive(Clone, Copy, PartialEq)]
++enum NodeKind {
++    Header,
++    Separator,
++    Text,
++    CheckBox,
++    TriState,
++    Select,
++    Sort,
++    Group,
++    Other,
++}
++
++/// Groups inside groups are followed this deep, so a list that contains itself can't loop.
++const MAX_FILTER_DEPTH: u32 = 4;
++
+ impl Keiyoushi {
+     pub fn new(data: &[u8]) -> Result<Self, ContextError> {
+         Ok(Keiyoushi {
+@@ -539,11 +582,12 @@ impl Keiyoushi {
      pub fn pages(&mut self, src: &Source, chapter: &Chapter) -> Result<Vec<PageRef>, JvmError> {
          let (url, name) = (chapter.url.clone(), chapter.name.clone());
          let cid = self.ctx.vm().ensure_class_by_desc(SCHAPTER)?;
@@ -167,7 +214,7 @@ index a3d3400..d6ed532 100644
          if let Some(list) = self.try_fetch_observable(
              src,
              "fetchPageList",
-@@ -688,6 +692,7 @@ impl Keiyoushi {
+@@ -688,6 +732,7 @@ impl Keiyoushi {
                  status,
                  thumbnail_url,
                  url,
@@ -175,7 +222,7 @@ index a3d3400..d6ed532 100644
                  ..
              }) => Ok(Some(Manga {
                  title,
-@@ -698,6 +703,7 @@ impl Keiyoushi {
+@@ -698,6 +743,7 @@ impl Keiyoushi {
                  status,
                  thumbnail_url,
                  url,
@@ -183,7 +230,7 @@ index a3d3400..d6ed532 100644
              })),
              _ => Ok(None),
          }
-@@ -715,14 +721,17 @@ impl Keiyoushi {
+@@ -715,14 +761,17 @@ impl Keiyoushi {
                  url,
                  date_upload,
                  scanlator,
@@ -201,7 +248,7 @@ index a3d3400..d6ed532 100644
                  });
              }
          }
-@@ -898,6 +907,31 @@ impl Keiyoushi {
+@@ -898,6 +947,31 @@ impl Keiyoushi {
          FilterKind::Plain
      }
  
@@ -233,7 +280,7 @@ index a3d3400..d6ed532 100644
      fn alloc_manga(&mut self, m: &Manga) -> Result<JValue, JvmError> {
          let cid = self.ctx.vm().ensure_class_by_desc(SMANGA)?;
          let payload = Native::SManga {
-@@ -910,7 +944,7 @@ impl Keiyoushi {
+@@ -910,7 +984,7 @@ impl Keiyoushi {
              thumbnail_url: m.thumbnail_url.clone(),
              url: m.url.clone(),
              update_strategy: JValue::Null,
@@ -242,7 +289,61 @@ index a3d3400..d6ed532 100644
          };
          Ok(JValue::Obj(self.ctx.vm().arena.alloc(
              cid,
-@@ -1012,11 +1046,12 @@ impl Keiyoushi {
+@@ -993,6 +1067,53 @@ impl Keiyoushi {
+         filters: &[FilterState],
+     ) -> Result<MangaPages, JvmError> {
+         let flist = self.build_filter_list(filters)?;
++        self.search_coro_list(src, page, query, flist)
++    }
++
++    /// `getFilterList()` read as a tree: every filter's kind, name, options and starting state.
++    pub fn filter_tree(&mut self, src: &Source) -> Result<Vec<FilterNode>, JvmError> {
++        let flist = self.source_filter_list(src)?;
++        let items = self.filter_items(flist)?;
++        Ok(items.into_iter().map(|f| self.read_filter_node(f, 0)).collect())
++    }
++
++    /// `getSearchManga` with the source's own filter list, as mihon searches: a fresh `getFilterList()` with
++    /// `states` written onto its filters. Extensions find their filters by class (`filterIsInstance<GenreFilter>()`),
++    /// so only the list the source built itself works. Each state goes to the filter at the same place, and only
++    /// when the kind and name still match: a source that loaded its genres since the app read the list keeps the
++    /// rest at their defaults. With no states the source's defaults are used, and a source whose list can't be
++    /// built then searches with an empty one.
++    pub fn search_coro_filtered(
++        &mut self,
++        src: &Source,
++        page: i32,
++        query: &str,
++        states: Option<&[FilterNode]>,
++    ) -> Result<MangaPages, JvmError> {
++        let built = self
++            .source_filter_list(src)
++            .and_then(|list| self.filter_items(list).map(|items| (list, items)));
++        let flist = match (built, states) {
++            (Ok((list, items)), Some(states)) => {
++                for (item, want) in items.iter().zip(states) {
++                    self.write_filter_node(*item, want, 0)?;
++                }
++                list
++            }
++            (Ok((list, _)), None) => list,
++            (Err(e), Some(_)) => return Err(e),
++            (Err(_), None) => self.build_filter_list(&[])?,
++        };
++        self.search_coro_list(src, page, query, flist)
++    }
++
++    fn search_coro_list(
++        &mut self,
++        src: &Source,
++        page: i32,
++        query: &str,
++        flist: JValue,
++    ) -> Result<MangaPages, JvmError> {
+         let query_obj = self.ctx.vm().alloc_string(query);
+         let cont = self.suspend_cont()?;
+         let out = self.ctx.invoke_on(
+@@ -1012,11 +1133,12 @@ impl Keiyoushi {
      ) -> Result<Vec<PageRef>, JvmError> {
          let (url, name) = (chapter.url.clone(), chapter.name.clone());
          let cid = self.ctx.vm().ensure_class_by_desc(SCHAPTER)?;
@@ -260,7 +361,7 @@ index a3d3400..d6ed532 100644
          let cont = self.suspend_cont()?;
          let out = self.ctx.invoke_on(
              src.inst,
-@@ -1035,6 +1070,7 @@ impl Keiyoushi {
+@@ -1035,6 +1157,7 @@ impl Keiyoushi {
          &mut self,
          src: &Source,
          manga: &Manga,
@@ -268,7 +369,7 @@ index a3d3400..d6ed532 100644
          fetch_details: bool,
          fetch_chapters: bool,
      ) -> Result<JValue, JvmError> {
-@@ -1043,10 +1079,22 @@ impl Keiyoushi {
+@@ -1043,10 +1166,22 @@ impl Keiyoushi {
              .ctx
              .vm()
              .ensure_class_by_desc("Ljava/util/ArrayList;")?;
@@ -292,7 +393,7 @@ index a3d3400..d6ed532 100644
          ));
          let cont = self.suspend_cont()?;
          self.ctx.invoke_on(
-@@ -1065,7 +1113,7 @@ impl Keiyoushi {
+@@ -1065,7 +1200,7 @@ impl Keiyoushi {
  
      /// `getMangaUpdate(..., true, false)` read as a manga.
      pub fn manga_update_details(&mut self, src: &Source, manga: &Manga) -> Result<Manga, JvmError> {
@@ -301,7 +402,7 @@ index a3d3400..d6ed532 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1079,13 +1127,46 @@ impl Keiyoushi {
+@@ -1079,13 +1214,46 @@ impl Keiyoushi {
              .ok_or_else(|| JvmError::Resolution("getMangaUpdate: not a SManga".into()))
      }
  
@@ -349,7 +450,7 @@ index a3d3400..d6ed532 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1103,6 +1184,16 @@ impl Keiyoushi {
+@@ -1103,6 +1271,16 @@ impl Keiyoushi {
      /// Build the request through the source's imageRequest so its Referer,
      /// Origin and any source-specific headers reach image hosts too.
      pub fn image_data(&mut self, src: &Source, url: &str) -> Result<Vec<u8>, JvmError> {
@@ -366,7 +467,7 @@ index a3d3400..d6ed532 100644
          let client = self
              .ctx
              .invoke_on(src.inst, "getClient", "()Lokhttp3/OkHttpClient;", &[])?;
-@@ -1116,8 +1207,8 @@ impl Keiyoushi {
+@@ -1116,8 +1294,8 @@ impl Keiyoushi {
              Some(Native::SPPage {
                  index: 0,
                  name: String::new(),
@@ -377,8 +478,190 @@ index a3d3400..d6ed532 100644
              }),
          ));
          let mut req = self.ctx.invoke_on(
+@@ -1203,3 +1381,181 @@ fn empty_chapter(url: String, name: String) -> Native {
+         memo: JValue::Null,
+     }
+ }
++
++/// Reading and writing a source's own filter objects in place.
++impl Keiyoushi {
++    fn source_filter_list(&mut self, src: &Source) -> Result<JValue, JvmError> {
++        self.ctx.invoke_on(
++            src.inst,
++            "getFilterList",
++            "()Leu/kanade/tachiyomi/source/model/FilterList;",
++            &[],
++        )
++    }
++
++    fn filter_items(&mut self, flist: JValue) -> Result<Vec<JValue>, JvmError> {
++        match self.ctx.vm().payload_of(flist) {
++            Some(Native::SFilterList(items)) => Ok(items),
++            _ => Err(JvmError::Resolution("getFilterList: not a FilterList".into())),
++        }
++    }
++
++    /// The nearest `Filter` kind in the object's class chain. Extensions subclass these (`class GenreFilter :
++    /// Filter.Group<Genre>`), so the extension's own class names never decide.
++    fn node_kind(&mut self, v: JValue) -> Option<NodeKind> {
++        if v.is_null() {
++            return None;
++        }
++        let vm = self.ctx.vm();
++        let mut c = Some(vm.arena.objects.get(v.as_obj() as usize)?.class);
++        while let Some(id) = c {
++            let class = vm.classes.get(id as usize)?;
++            let kind = match vm.str_of(class.descriptor) {
++                "Leu/kanade/tachiyomi/source/model/Filter$Header;" => Some(NodeKind::Header),
++                "Leu/kanade/tachiyomi/source/model/Filter$Separator;" => Some(NodeKind::Separator),
++                "Leu/kanade/tachiyomi/source/model/Filter$Text;" => Some(NodeKind::Text),
++                "Leu/kanade/tachiyomi/source/model/Filter$CheckBox;" => Some(NodeKind::CheckBox),
++                "Leu/kanade/tachiyomi/source/model/Filter$TriState;" => Some(NodeKind::TriState),
++                "Leu/kanade/tachiyomi/source/model/Filter$Select;" => Some(NodeKind::Select),
++                "Leu/kanade/tachiyomi/source/model/Filter$Sort;" => Some(NodeKind::Sort),
++                "Leu/kanade/tachiyomi/source/model/Filter$Group;" => Some(NodeKind::Group),
++                d if d == FILTER => Some(NodeKind::Other),
++                _ => None,
++            };
++            if kind.is_some() {
++                return kind;
++            }
++            c = class.superclass.filter(|s| *s != id);
++        }
++        None
++    }
++
++    fn read_filter_node(&mut self, v: JValue, depth: u32) -> FilterNode {
++        let kind = self.node_kind(v);
++        let Some(Native::SFilter {
++            name,
++            state,
++            is_checked,
++            children,
++            options,
++            text_value,
++        }) = kind.and_then(|_| self.ctx.vm().payload_of(v))
++        else {
++            return FilterNode { name: String::new(), value: FilterValue::Other };
++        };
++        let value = match kind.unwrap_or(NodeKind::Other) {
++            NodeKind::Header => FilterValue::Header,
++            NodeKind::Separator => FilterValue::Separator,
++            NodeKind::Text => FilterValue::Text(text_value),
++            NodeKind::CheckBox => FilterValue::CheckBox(is_checked),
++            NodeKind::TriState => FilterValue::TriState(state),
++            NodeKind::Select => FilterValue::Select {
++                values: self.option_labels(&options),
++                index: state,
++            },
++            NodeKind::Sort => {
++                let selection = match children.first().and_then(|s| self.ctx.vm().payload_of(*s)) {
++                    Some(Native::SortSelection { index, ascending }) => Some((index, ascending)),
++                    _ => None,
++                };
++                FilterValue::Sort { values: self.option_labels(&options), selection }
++            }
++            NodeKind::Group if depth < MAX_FILTER_DEPTH => {
++                FilterValue::Group(children.iter().map(|c| self.read_filter_node(*c, depth + 1)).collect())
++            }
++            NodeKind::Group | NodeKind::Other => FilterValue::Other,
++        };
++        FilterNode { name, value }
++    }
++
++    /// A Select's values are any objects; the app shows what `toString()` gives, as mihon does.
++    fn option_labels(&mut self, options: &[JValue]) -> Vec<String> {
++        let mut out = Vec::with_capacity(options.len());
++        for o in options {
++            if let Some(s) = self.ctx.vm().str_of_jvalue(*o) {
++                out.push(s);
++                continue;
++            }
++            let label = match o {
++                JValue::Obj(id) => self
++                    .ctx
++                    .invoke_on(*id, "toString", "()Ljava/lang/String;", &[])
++                    .ok()
++                    .and_then(|s| self.ctx.vm().str_of_jvalue(s)),
++                _ => None,
++            };
++            out.push(label.unwrap_or_default());
++        }
++        out
++    }
++
++    fn filter_payload_mut(&mut self, v: JValue) -> Option<&mut Native> {
++        if v.is_null() {
++            return None;
++        }
++        self.ctx.vm().arena.objects.get_mut(v.as_obj() as usize)?.native.as_mut()
++    }
++
++    /// Puts `want`'s state on the filter object `v` when it is the same kind and name. Values out of range are left alone.
++    fn write_filter_node(&mut self, v: JValue, want: &FilterNode, depth: u32) -> Result<(), JvmError> {
++        let Some(kind) = self.node_kind(v) else { return Ok(()) };
++        let Some(Native::SFilter { name, children, options, .. }) = self.ctx.vm().payload_of(v) else {
++            return Ok(());
++        };
++        if name != want.name {
++            return Ok(());
++        }
++        let count = options.len() as i32;
++        match (kind, &want.value) {
++            (NodeKind::Text, FilterValue::Text(text)) => {
++                if let Some(Native::SFilter { text_value, .. }) = self.filter_payload_mut(v) {
++                    *text_value = text.clone();
++                }
++            }
++            (NodeKind::CheckBox, FilterValue::CheckBox(on)) => {
++                if let Some(Native::SFilter { is_checked, .. }) = self.filter_payload_mut(v) {
++                    *is_checked = *on;
++                }
++            }
++            (NodeKind::TriState, FilterValue::TriState(s)) if (0..=2).contains(s) => {
++                if let Some(Native::SFilter { state, .. }) = self.filter_payload_mut(v) {
++                    *state = *s;
++                }
++            }
++            (NodeKind::Select, FilterValue::Select { index, .. }) if (0..count).contains(index) => {
++                if let Some(Native::SFilter { state, .. }) = self.filter_payload_mut(v) {
++                    *state = *index;
++                }
++            }
++            (NodeKind::Sort, FilterValue::Sort { selection, .. }) => {
++                let chosen = match selection {
++                    Some((index, ascending)) if (0..count).contains(index) => {
++                        let cid = self
++                            .ctx
++                            .vm()
++                            .ensure_class_by_desc("Leu/kanade/tachiyomi/source/model/Filter$Sort$Selection;")?;
++                        let obj = self.ctx.vm().alloc_instance(cid)?;
++                        self.ctx.vm().arena.objects[obj as usize].native =
++                            Some(Native::SortSelection { index: *index, ascending: *ascending });
++                        JValue::Obj(obj)
++                    }
++                    Some(_) => return Ok(()),
++                    None => JValue::Null,
++                };
++                if let Some(Native::SFilter { children, .. }) = self.filter_payload_mut(v) {
++                    match children.first_mut() {
++                        Some(slot) => *slot = chosen,
++                        None => children.push(chosen),
++                    }
++                }
++            }
++            (NodeKind::Group, FilterValue::Group(wanted)) if depth < MAX_FILTER_DEPTH => {
++                for (child, w) in children.iter().zip(wanted) {
++                    self.write_filter_node(*child, w, depth + 1)?;
++                }
++            }
++            _ => {}
++        }
++        Ok(())
++    }
++}
 diff --git a/src/vm/class.rs b/src/vm/class.rs
-index 4636f8e..2f4c826 100644
+index 4636f8e..38e8831 100644
 --- a/src/vm/class.rs
 +++ b/src/vm/class.rs
 @@ -695,7 +695,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
@@ -483,7 +766,21 @@ index 4636f8e..2f4c826 100644
      shim!(
          "Lkotlin/time/Duration;",
          Some("Ljava/lang/Object;"),
-@@ -1956,11 +2028,37 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1821,10 +1893,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+         &[],
+         ACC_INTERFACE | ACC_ABSTRACT
+     ),
++    // A suspend lambda is its own continuation (kotlin's SuspendLambda extends ContinuationImpl): code that launches
++    // one and hands it to coroutineScope/withContext casts it to Continuation.
+     shim!(
+         "Lkotlin/coroutines/jvm/internal/SuspendLambda;",
+         Some("Ljava/lang/Object;"),
+-        &[],
++        &["Lkotlin/coroutines/Continuation;"],
+         0
+     ),
+     shim!(
+@@ -1956,11 +2030,37 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          &[],
          0
      ),
@@ -522,7 +819,7 @@ index 4636f8e..2f4c826 100644
          0,
          [sdef!(
              "Companion",
-@@ -1979,7 +2077,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1979,7 +2079,7 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
      shim!(
          "Lkotlinx/serialization/json/JsonArray;",
          Some("Lkotlinx/serialization/json/JsonElement;"),
@@ -531,7 +828,7 @@ index 4636f8e..2f4c826 100644
          0
      ),
      #[cfg(feature = "tachiyomi")]
-@@ -1994,7 +2092,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -1994,7 +2094,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Lkotlinx/serialization/json/JsonNull;",
          Some("Lkotlinx/serialization/json/JsonPrimitive;"),
          &[],
@@ -545,7 +842,7 @@ index 4636f8e..2f4c826 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -2112,6 +2215,18 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -2112,6 +2217,18 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          0
      ),
      #[cfg(feature = "tachiyomi")]
@@ -564,7 +861,7 @@ index 4636f8e..2f4c826 100644
      shim!(
          "Lkotlinx/serialization/internal/StringSerializer;",
          Some("Ljava/lang/Object;"),
-@@ -3281,7 +3396,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -3281,7 +3398,12 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          "Leu/kanade/tachiyomi/AppInfo;",
          Some("Ljava/lang/Object;"),
          &[],
@@ -578,7 +875,7 @@ index 4636f8e..2f4c826 100644
      ),
      #[cfg(feature = "tachiyomi")]
      shim!(
-@@ -3712,6 +3832,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
+@@ -3712,6 +3834,17 @@ pub static SHIM_CLASSES: &[ShimDef] = &[
          &[],
          ACC_INTERFACE | ACC_ABSTRACT
      ),
@@ -1208,7 +1505,7 @@ index 10f0593..45e48da 100644
  
  #[test]
 diff --git a/src/vm/native/keiyoushi.rs b/src/vm/native/keiyoushi.rs
-index c0ecda0..0f7b8b7 100644
+index c0ecda0..5378ae0 100644
 --- a/src/vm/native/keiyoushi.rs
 +++ b/src/vm/native/keiyoushi.rs
 @@ -66,6 +66,14 @@ impl HttpResp {
@@ -1282,6 +1579,35 @@ index c0ecda0..0f7b8b7 100644
  }
  
  pub(crate) fn schapter_set_memo(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1430,8 +1464,9 @@ pub(crate) fn filter_group_state_obj(vm: &mut Vm, args: &[JValue]) -> R {
+ }
+ 
+ pub(crate) fn filter_tristate_is_excluded(vm: &mut Vm, args: &[JValue]) -> R {
++    // Filter.TriState.STATE_EXCLUDE is 2 (0 ignore, 1 include).
+     match payload(vm, args[0]) {
+-        Some(Native::SFilter { state, .. }) => Ok(JValue::Int(i32::from(state == &-1))),
++        Some(Native::SFilter { state, .. }) => Ok(JValue::Int(i32::from(state == &2))),
+         _ => Err(npe(vm)),
+     }
+ }
+@@ -1884,6 +1919,17 @@ mod tests {
+         assert!(check_network_url(vm, "https://evil.example/path").is_err());
+     }
+ 
++    #[test]
++    fn tristate_exclude_is_state_two() {
++        let data = std::fs::read("fixtures/classes.dex").unwrap();
++        let mut ctx = Context::new(&data).unwrap();
++        let vm = ctx.vm();
++        let f = alloc(vm, "Leu/kanade/tachiyomi/source/model/Filter$TriState;", filter_new("Gore".into(), false, 2)).unwrap();
++        assert_eq!(filter_tristate_is_excluded(vm, &[f]).unwrap(), JValue::Int(1));
++        assert_eq!(filter_tristate_is_included(vm, &[f]).unwrap(), JValue::Int(0));
++        assert_eq!(filter_tristate_is_ignored(vm, &[f]).unwrap(), JValue::Int(0));
++    }
++
+     #[test]
+     fn manga_and_chapter_memo_round_trip() {
+         let data = std::fs::read("fixtures/classes.dex").unwrap();
 diff --git a/src/vm/native/kotlin/collections.rs b/src/vm/native/kotlin/collections.rs
 index d3c0c2d..80e1741 100644
 --- a/src/vm/native/kotlin/collections.rs

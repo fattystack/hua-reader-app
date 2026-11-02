@@ -16,10 +16,16 @@ typedef char *(*DexHttpCallback)(void *user, const char *request_json);
 DexEngine *dex_open(const char *apk_path, char **err);
 void dex_close(DexEngine *e);
 void dex_set_http(DexEngine *e, DexHttpCallback cb, void *user);
-char *dex_sources_json(DexEngine *e);
+char *dex_sources_json(DexEngine *e); /* [{"index","name","lang","base_url","manga_update","supports_latest"}] */
 char *dex_popular_json(DexEngine *e, int32_t source, int32_t page);
 char *dex_latest_json(DexEngine *e, int32_t source, int32_t page);
-char *dex_search_json(DexEngine *e, int32_t source, int32_t page, const char *query);
+/* The source's own filters from a fresh getFilterList(): [{"type","name",...}], type one of header, separator, text
+   ("text"), checkbox ("checked"), tristate ("state" 0 ignore/1 include/2 exclude), select ("values","state"),
+   sort ("values","sort":{"index","ascending"}|null), group ("filters"), other. */
+char *dex_filters_json(DexEngine *e, int32_t source);
+/* filters_json: NULL for the source's defaults, or the dex_filters_json array with states changed. Each state is put on
+   the source's filter at the same place when its type and name match. */
+char *dex_search_json(DexEngine *e, int32_t source, int32_t page, const char *query, const char *filters_json);
 char *dex_image_json(DexEngine *e, int32_t source, const char *page_url, const char *image_url); /* {"body_b64"} via imageRequest + host HTTP */
 /* Details and chapters in one call: {"manga", "chapters"}. chapters_json is the chapters saved so far (array). */
 char *dex_update_json(DexEngine *e, int32_t source, const char *manga_json, const char *chapters_json);

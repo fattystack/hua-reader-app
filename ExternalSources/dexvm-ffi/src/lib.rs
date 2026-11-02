@@ -2,7 +2,7 @@
 use base64::Engine as _;
 use dexvm::permission::{FilesystemPermission, Permission, ProcessPermission};
 use dexvm::vm::object::JsonVal;
-use dexvm::keiyoushi::{Chapter, HttpData, HttpResp, Keiyoushi, Manga, Source};
+use dexvm::keiyoushi::{Chapter, FilterNode, FilterValue, HttpData, HttpResp, Keiyoushi, Manga, Source};
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -112,10 +112,14 @@ pub unsafe extern "C" fn dex_open(path: *const c_char, err: *mut *mut c_char) ->
     let r = catch_unwind(AssertUnwindSafe(|| {
         let mut ext = Keiyoushi::open(&cstr(path)).map_err(|e| format!("{e:?}"))?;
         // Third-party code: keep network (it only reaches the app's HTTP callback), drop files, processes and env.
+        // The one place on disk it keeps is its own cache folder, a fresh temporary one per engine, as an Android app
+        // has: sources such as Asura Scans make a folder there for the genres they fetch, and getFilterList fails without it.
         let ctx = ext.ctx();
         ctx.revoke(&Permission::Filesystem(FilesystemPermission::Any));
         ctx.revoke(&Permission::Process(ProcessPermission::Any));
         ctx.revoke(&Permission::Env);
+        let cache = ctx.vm().cache_root_path().to_string();
+        ctx.grant(Permission::Filesystem(FilesystemPermission::Path(cache)));
         Ok::<_, String>(ext)
     }));
     match r {
@@ -169,7 +173,9 @@ pub unsafe extern "C" fn dex_sources_json(e: *mut DexEngine) -> *mut c_char {
             let name = e.ext.source_name(s).unwrap_or_default();
             let lang = e.ext.source_lang(s).unwrap_or_default();
             let base = e.ext.source_base_url(s).unwrap_or_default();
-            v.push(json!({"index":i,"name":name,"lang":lang,"base_url":base,"manga_update":e.update[i]}));
+            // Mihon offers Latest only when the source says it has one; a source that can't answer keeps it.
+            let latest = e.ext.supports_latest(s).unwrap_or(true);
+            v.push(json!({"index":i,"name":name,"lang":lang,"base_url":base,"manga_update":e.update[i],"supports_latest":latest}));
         }
         Ok(Value::Array(v))
     })
@@ -195,13 +201,69 @@ pub unsafe extern "C" fn dex_latest_json(e: *mut DexEngine, s: i32, page: i32) -
     })
 }
 
+/// A source filter as JSON. `type` is the kind; `state` (select index or tri-state), `checked`, `text` and `sort`
+/// carry the state; `values` are a select's or sort's options; `filters` are a group's children.
+fn filter_v(f: &FilterNode) -> Value {
+    let name = &f.name;
+    match &f.value {
+        FilterValue::Header => json!({"type":"header","name":name}),
+        FilterValue::Separator => json!({"type":"separator","name":name}),
+        FilterValue::Text(text) => json!({"type":"text","name":name,"text":text}),
+        FilterValue::CheckBox(on) => json!({"type":"checkbox","name":name,"checked":on}),
+        FilterValue::TriState(state) => json!({"type":"tristate","name":name,"state":state}),
+        FilterValue::Select { values, index } => json!({"type":"select","name":name,"values":values,"state":index}),
+        FilterValue::Sort { values, selection } => json!({"type":"sort","name":name,"values":values,
+            "sort":selection.map(|(index, ascending)| json!({"index":index,"ascending":ascending}))}),
+        FilterValue::Group(children) => json!({"type":"group","name":name,"filters":children.iter().map(filter_v).collect::<Vec<_>>()}),
+        FilterValue::Other => json!({"type":"other","name":name}),
+    }
+}
+
+/// The reverse of `filter_v`. Only kinds and states are read back; options come from the source's own list.
+fn filter_from(v: &Value) -> FilterNode {
+    let int = |k: &str| v[k].as_i64().unwrap_or(0) as i32;
+    let value = match v["type"].as_str().unwrap_or("") {
+        "header" => FilterValue::Header,
+        "separator" => FilterValue::Separator,
+        "text" => FilterValue::Text(v["text"].as_str().unwrap_or("").to_string()),
+        "checkbox" => FilterValue::CheckBox(v["checked"].as_bool().unwrap_or(false)),
+        "tristate" => FilterValue::TriState(int("state")),
+        "select" => FilterValue::Select { values: vec![], index: int("state") },
+        "sort" => FilterValue::Sort {
+            values: vec![],
+            selection: v["sort"].as_object().map(|s| {
+                (s.get("index").and_then(Value::as_i64).unwrap_or(0) as i32, s.get("ascending").and_then(Value::as_bool).unwrap_or(false))
+            }),
+        },
+        "group" => FilterValue::Group(v["filters"].as_array().map(|a| a.iter().map(filter_from).collect()).unwrap_or_default()),
+        _ => FilterValue::Other,
+    };
+    FilterNode { name: v["name"].as_str().unwrap_or("").to_string(), value }
+}
+
+/// The source's own filters, read from a fresh `getFilterList()`: an array of `filter_v` objects.
 #[no_mangle]
-pub unsafe extern "C" fn dex_search_json(e: *mut DexEngine, s: i32, page: i32, query: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn dex_filters_json(e: *mut DexEngine, s: i32) -> *mut c_char {
     let e = &mut *e;
-    let q = cstr(query);
     guard(|| {
         let s = src(e, s)?;
-        let p = e.ext.search_coro(&s, page, &q, &[]).map_err(|x| e.ext.describe_error(&x))?;
+        let tree = e.ext.filter_tree(&s).map_err(|x| e.ext.describe_error(&x))?;
+        Ok(Value::Array(tree.iter().map(filter_v).collect()))
+    })
+}
+
+/// `filters_json` is NULL for the source's default filters, or an array as `dex_filters_json` gives it with the states
+/// changed; each state is written onto the source's own filter at the same place.
+#[no_mangle]
+pub unsafe extern "C" fn dex_search_json(e: *mut DexEngine, s: i32, page: i32, query: *const c_char, filters_json: *const c_char) -> *mut c_char {
+    let e = &mut *e;
+    let q = cstr(query);
+    let states: Option<Vec<FilterNode>> = (!filters_json.is_null()).then(|| {
+        serde_json::from_str::<Vec<Value>>(&cstr(filters_json)).unwrap_or_default().iter().map(filter_from).collect()
+    });
+    guard(|| {
+        let s = src(e, s)?;
+        let p = e.ext.search_coro_filtered(&s, page, &q, states.as_deref()).map_err(|x| e.ext.describe_error(&x))?;
         Ok(json!({"has_next":p.has_next,"mangas":p.mangas.iter().map(manga_v).collect::<Vec<_>>()}))
     })
 }
@@ -309,6 +371,31 @@ mod tests {
         }
         fn details(&mut self, _: &Manga) -> Result<Manga, String> { self.classic_calls += 1; Err("mangaDetailsParse missing".into()) }
         fn chapters(&mut self, _: &Manga) -> Result<Vec<Chapter>, String> { self.classic_calls += 1; Ok(vec![]) }
+    }
+
+    #[test]
+    fn filter_json_round_trips_every_kind() {
+        let tree = vec![
+            FilterNode { name: "Note".into(), value: FilterValue::Header },
+            FilterNode { name: String::new(), value: FilterValue::Separator },
+            FilterNode { name: "Min Chapters".into(), value: FilterValue::Text("10".into()) },
+            FilterNode { name: "Status".into(), value: FilterValue::Select { values: vec![], index: 2 } },
+            FilterNode { name: "Sort By".into(), value: FilterValue::Sort { values: vec![], selection: Some((3, true)) } },
+            FilterNode { name: "Order".into(), value: FilterValue::Sort { values: vec![], selection: None } },
+            FilterNode {
+                name: "Genres".into(),
+                value: FilterValue::Group(vec![
+                    FilterNode { name: "Action".into(), value: FilterValue::CheckBox(true) },
+                    FilterNode { name: "Gore".into(), value: FilterValue::TriState(2) },
+                ]),
+            },
+            FilterNode { name: "Odd".into(), value: FilterValue::Other },
+        ];
+        let json = Value::Array(tree.iter().map(filter_v).collect());
+        let back: Vec<FilterNode> = json.as_array().unwrap().iter().map(filter_from).collect();
+        assert_eq!(back, tree);
+        assert_eq!(json[4]["sort"], json!({"index":3,"ascending":true}));
+        assert_eq!(json[5]["sort"], Value::Null);
     }
 
     #[test]
