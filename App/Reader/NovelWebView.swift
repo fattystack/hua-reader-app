@@ -382,6 +382,9 @@ enum NovelPageScript {
       }, { passive: true });
       window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
+        // The book's own stylesheets are in by now, so what shows and what doesn't is known for certain. The end card
+        // may not be in yet; then setChapters trims again once it is.
+        trimEnd();
         layout();
         if (pendingTarget !== null) { restore(pendingTarget); pendingTarget = null; }
         report();
@@ -445,6 +448,57 @@ enum NovelPageScript {
         children.forEach(function (child) { el.appendChild(child); });
         return el;
       }
+      // Chapters often end in things that show nothing: empty paragraphs, a run of line breaks, an empty box left
+      // where a site's ad was. In pages they spill past the last line into a column of their own, and the end card,
+      // which starts a new column, comes one blank page later. So they are taken out, and the bottom margins and
+      // padding around the last of the text go too, as WebKit carries a margin across a column break.
+      var blankText = /^[\s\u200b\u200c\u200d\u2060]*$/;
+      var shows = { IMG: 1, SVG: 1, VIDEO: 1, AUDIO: 1, CANVAS: 1, PICTURE: 1, OBJECT: 1, EMBED: 1, IFRAME: 1, HR: 1, TABLE: 1, MATH: 1, INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1 };
+      var breaks = { BR: 1, WBR: 1 };
+      var unseen = { SCRIPT: 1, STYLE: 1, TEMPLATE: 1, LINK: 1, META: 1, TITLE: 1 };
+      function generates(el, pseudo) {
+        var c = window.getComputedStyle(el, pseudo).content;
+        return !!c && c !== 'none' && c !== 'normal';
+      }
+      function blank(node) {
+        if (node.nodeType === 3) { return blankText.test(node.data); }
+        if (node.nodeType !== 1) { return true; }
+        var tag = node.tagName.toUpperCase();
+        if (breaks[tag] || unseen[tag]) { return true; }
+        if (shows[tag]) { return false; }
+        var style = window.getComputedStyle(node);
+        if (style.display === 'none') { return true; }
+        // A picture or a rule drawn by the book's stylesheet shows, text or not.
+        if (style.backgroundImage !== 'none') { return false; }
+        if (parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth) || parseFloat(style.borderLeftWidth) || parseFloat(style.borderRightWidth)) { return false; }
+        if (generates(node, '::before') || generates(node, '::after')) { return false; }
+        for (var child = node.firstChild; child; child = child.nextSibling) { if (!blank(child)) { return false; } }
+        return true;
+      }
+      // Elements from another namespace (an EPUB's epub:switch) have no inline style; they are left as they are.
+      function important(node, name, value) {
+        if (node.style) { node.style.setProperty(name, value, 'important'); }
+      }
+      function trimEnd() {
+        if (!document.body) { return; }
+        var node = endBox ? endBox.previousSibling : document.body.lastChild;
+        while (node && node !== startBox) {
+          var before = node.previousSibling;
+          var tag = node.nodeType === 1 ? node.tagName.toUpperCase() : '';
+          if (blank(node)) {
+            // Stylesheets and the like stay where they are; they take no room.
+            if (node.nodeType === 3 || breaks[tag]) { node.remove(); }
+            else if (node.nodeType === 1 && !unseen[tag]) { important(node, 'display', 'none'); }
+            node = before;
+            continue;
+          }
+          if (node.nodeType !== 1) { return; }
+          important(node, 'margin-bottom', '0');
+          important(node, 'padding-bottom', '0');
+          if (shows[tag]) { return; }
+          node = node.lastChild;
+        }
+      }
       window.__novel = {
         setStyle: function (css, isPaged) {
           paged = !!isPaged;
@@ -499,6 +553,9 @@ enum NovelPageScript {
             ? [finished, card('Next', next, 'next'), line('hint', 'Swipe to continue')]
             : [finished, card('Next', 'No next chapter', null)]);
           document.body.appendChild(endBox);
+          // Until the book's stylesheets are in, an ornament they draw looks empty and would be hidden for good, so
+          // a chapter still loading is trimmed by the load handler instead.
+          if (document.readyState === 'complete') { trimEnd(); }
           report();
         }
       };
