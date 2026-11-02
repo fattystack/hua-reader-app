@@ -382,7 +382,8 @@ enum NovelPageScript {
       }, { passive: true });
       window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
-        // The book's own stylesheets are in by now, so what shows and what doesn't is known for certain.
+        // The book's own stylesheets are in by now, so what shows and what doesn't is known for certain. The end card
+        // may not be in yet; then setChapters trims again once it is.
         trimEnd();
         layout();
         if (pendingTarget !== null) { restore(pendingTarget); pendingTarget = null; }
@@ -552,7 +553,9 @@ enum NovelPageScript {
             ? [finished, card('Next', next, 'next'), line('hint', 'Swipe to continue')]
             : [finished, card('Next', 'No next chapter', null)]);
           document.body.appendChild(endBox);
-          trimEnd();
+          // Until the book's stylesheets are in, an ornament they draw looks empty and would be hidden for good, so
+          // a chapter still loading is trimmed by the load handler instead.
+          if (document.readyState === 'complete') { trimEnd(); }
           report();
         }
       };
