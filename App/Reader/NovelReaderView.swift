@@ -253,10 +253,7 @@ struct NovelBookReader: View {
                     nextChapter: nextAction,
                     onSettings: { showSettings = true }
                 )
-                .padding(.horizontal, 20)
-                .padding(.leading, safeArea.leading)
-                .padding(.trailing, safeArea.trailing)
-                .padding(.bottom, 34)
+                .readerBottomBarPlacement(safeArea: safeArea)
             }
         }
         .ignoresSafeArea()

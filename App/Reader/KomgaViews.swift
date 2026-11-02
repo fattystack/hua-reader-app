@@ -810,6 +810,8 @@ struct RemoteReaderView: View {
                 cropBorders: readerOverrideBinding($settings, scope: modeKey, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
                 scopeTitle: modeKey == nil ? nil : seriesName ?? title ?? "this book",
+                bookmarks: chapterID.isEmpty ? [] : RemoteBookmarks.pages(chapterID),
+                jump: { goTo($0); showDisplay = false },
                 chapters: sequence.ordered,
                 currentChapterID: chapterID,
                 previousChapter: previousChapter,
@@ -970,15 +972,16 @@ struct RemoteReaderView: View {
                     page: page,
                     count: count,
                     rtl: mode == .rtl,
+                    bookmark: chapterID.isEmpty ? nil : ReaderBookmarkButton(
+                        isOn: { [chapterID, page] in RemoteBookmarks.pages(chapterID).contains(page) },
+                        toggle: { [chapterID, page] in RemoteBookmarks.toggle(page: page, chapterID: chapterID) }
+                    ),
                     goTo: goTo,
                     previousChapter: previousChapter.map { link in { openNeighbor(link.id, motion: .backward) } },
                     nextChapter: nextChapter.map { link in { openNeighbor(link.id, motion: .forward) } },
                     onSettings: { showDisplay = true }
                 )
-                    .padding(.horizontal, 20)
-                    .padding(.leading, safeArea.leading)
-                    .padding(.trailing, safeArea.trailing)
-                    .padding(.bottom, 34)
+                    .readerBottomBarPlacement(safeArea: safeArea)
             }
         }
         .ignoresSafeArea()

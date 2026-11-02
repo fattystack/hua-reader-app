@@ -110,20 +110,51 @@ struct ReaderTopBar: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .padding(.top, safeArea.top)
-        .padding(.leading, safeArea.leading)
-        .padding(.trailing, safeArea.trailing)
+        .padding(.top, safeArea.lacksTopBand ? 12 : safeArea.top)
+        .padding(.leading, safeArea.lacksTopBand ? safeArea.cornerSide : safeArea.leading)
+        .padding(.trailing, safeArea.lacksTopBand ? safeArea.cornerSide : safeArea.trailing)
         .padding(.bottom, 10)
         .background(Theme.readerTopBarFill)
         .background(.ultraThinMaterial)
     }
 }
 
+extension EdgeInsets {
+    /// The screen reports no status-bar band at the top, as the foldable iPhone's displays do: their camera and
+    /// status bar sit in a top corner and come through as a side inset. Every other iPhone and iPad reports 20pt or
+    /// more on top in portrait, and the notch side in landscape, so they keep the plain safe-area layout.
+    var lacksTopBand: Bool { top < 20 && UIDevice.current.userInterfaceIdiom == .phone }
+
+    /// One inset for both sides on such a screen, so the top bar's close button clears the rounded corner and the
+    /// titles stay centered on the screen instead of shifting away from the camera side.
+    var cornerSide: CGFloat { max(leading, trailing, 12) }
+}
+
+extension View {
+    /// Places the reader's bottom bar: 20pt from the sides and 34pt off the bottom, clear of the notch in landscape.
+    /// On a screen without a top band (the foldable iPhone) the side inset belongs to the camera in the top corner,
+    /// not to the bottom of the screen, so the bar ignores it, stays centered, and stops at 600pt wide when open.
+    @ViewBuilder
+    func readerBottomBarPlacement(safeArea: EdgeInsets) -> some View {
+        if safeArea.lacksTopBand {
+            frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.bottom, max(safeArea.bottom, 28))
+        } else {
+            padding(.horizontal, 20)
+                .padding(.leading, safeArea.leading)
+                .padding(.trailing, safeArea.trailing)
+                .padding(.bottom, 34)
+        }
+    }
+}
+
 /// v5 control bar, three floating pieces with 12pt of page between them: the bookmark disc, the pill with the page
 /// slider and "14 / 22" between the chapter arrows, and the settings disc. The 44pt buttons sit 8pt inside their
 /// 60pt discs, so the bar keeps v4's outer edges. Right-to-left flips the slider and the arrows so both follow the
-/// reading order: there the left arrow is the next chapter. No bookmark disc when the reader has no bookmarks
-/// (streamed chapters). The arrows are hidden when the chapter has no neighbor on either side, and a missing
+/// reading order: there the left arrow is the next chapter. No bookmark disc when the reader has no chapter to
+/// keep bookmarks on. The arrows are hidden when the chapter has no neighbor on either side, and a missing
 /// neighbor greys out its arrow.
 struct ReaderBottomBar: View {
     let page: Int
