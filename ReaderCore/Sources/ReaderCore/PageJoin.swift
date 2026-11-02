@@ -4,7 +4,7 @@ import Foundation
 /// each a separate image. Scroll reading stacks them anyway, but paged reading would give every piece a page of its
 /// own, so the paged reader puts them back together.
 /// Only what is plainly one cut page is joined: pieces of the same width, one of them a strip flatter than any page or
-/// two-page spread, none of them a whole page by itself, and together the shape of the chapter's other pages.
+/// two-page spread, together the shape of the chapter's other pages, and closer to it than the tallest piece alone.
 public enum PageJoin {
     /// On unless turned off in More > Reader.
     public static let enabledKey = "readerJoinSplitPages"
@@ -15,8 +15,6 @@ public enum PageJoin {
     static let defaultPageAspect = 1.42
     /// Images this shape count as whole pages when measuring the chapter. Webtoon strips and spreads fall outside.
     static let wholePageAspects = 1.2...2.0
-    /// A piece is shorter than the chapter's pages by at least this factor; a page this tall is whole on its own.
-    static let pieceShortfall = 0.94
     /// How far the joined pieces may be from the chapter's page shape.
     static let tolerance = 0.12
     /// A page is cut into at most this many pieces.
@@ -47,34 +45,45 @@ public enum PageJoin {
     }
 
     /// The chapter's page shape: the median of its whole pages. Pieces are left out (an image beside a strip of its
-    /// width), so a chapter where every page was cut still measures from its uncut pages, or falls back to B5.
+    /// width). With too few whole pages, as when a source cut every page at one height, a top piece and the strip
+    /// under it count as one page too, so the shape is the cut pages' own rather than a guess. Failing that, B5.
     static func pageAspect(sizes: [PixelSize?], aspects: [Double?]) -> Double {
         var whole: [Double] = []
+        var cut: [Double] = []
         for index in aspects.indices {
-            guard let aspect = aspects[index], wholePageAspects.contains(aspect) else { continue }
+            guard let aspect = aspects[index] else { continue }
+            if index > 0, aspect < stripAspect, let above = aspects[index - 1], above >= stripAspect,
+               sameWidth(sizes[index - 1], sizes[index]), wholePageAspects.contains(above + aspect) {
+                cut.append(above + aspect)
+            }
+            guard wholePageAspects.contains(aspect) else { continue }
             let besideStrip = [index - 1, index + 1].contains { other in
                 guard aspects.indices.contains(other), let neighbor = aspects[other], neighbor < stripAspect else { return false }
                 return sameWidth(sizes[index], sizes[other])
             }
             if !besideStrip { whole.append(aspect) }
         }
-        guard whole.count >= 3 else { return defaultPageAspect }
-        whole.sort()
-        return whole[whole.count / 2]
+        let measured = whole.count >= 3 ? whole : whole + cut
+        guard measured.count >= 3 else { return defaultPageAspect }
+        return measured.sorted()[measured.count / 2]
     }
 
     /// The end (exclusive) of the pieces from `start` on that make one page, or nil when `start` does not begin a cut page.
     static func joinedEnd(from start: Int, sizes: [PixelSize?], aspects: [Double?], page: Double) -> Int? {
         var total = 0.0
+        var tallest = 0.0
         var hasStrip = false
         for index in start..<min(sizes.count, start + maxPieces) {
-            guard let aspect = aspects[index], sameWidth(sizes[start], sizes[index]), aspect <= page * pieceShortfall else {
-                return nil
-            }
+            guard let aspect = aspects[index], sameWidth(sizes[start], sizes[index]) else { return nil }
             total += aspect
+            tallest = max(tallest, aspect)
             hasStrip = hasStrip || aspect < stripAspect
             if total > page * (1 + tolerance) { return nil }
-            if index > start, hasStrip, total >= page * (1 - tolerance) { return index + 1 }
+            if index > start, hasStrip, total >= page * (1 - tolerance) {
+                // A piece that is already the page's shape is a whole page, and the strip under it (a banner) is not
+                // part of it. A top piece cut just short of a page still joins: the two are nearer the page than it is.
+                return abs(total - page) < abs(tallest - page) ? index + 1 : nil
+            }
         }
         return nil
     }

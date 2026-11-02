@@ -515,6 +515,7 @@ struct ReaderQuickSettings: View {
     @Binding var scale: ReaderScale
     @Binding var background: ReaderBackground
     @Binding var cropBorders: Bool
+    @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
     var scopeTitle: String? = nil
     var previousChapter: ReaderChapterLink? = nil
     var nextChapter: ReaderChapterLink? = nil
@@ -678,7 +679,7 @@ struct ReaderQuickSettings: View {
 
     private var swatches: some View {
         HStack(spacing: 6) {
-            ForEach(ReaderBackground.allCases) { choice in
+            ForEach(ReaderBackground.allCases.filter { $0 != .custom }) { choice in
                 let selected = background == choice
                 let traits: AccessibilityTraits = selected ? [.isSelected] : []
                 Button {
@@ -696,6 +697,18 @@ struct ReaderQuickSettings: View {
                 .accessibilityLabel("\(choice.label) background")
                 .accessibilityAddTraits(traits)
             }
+            // Any color: picking one makes it the background.
+            ColorPicker("Custom background", selection: Binding(
+                get: { ReaderBackground.customBinding($customBackground).wrappedValue },
+                set: {
+                    ReaderBackground.customBinding($customBackground).wrappedValue = $0
+                    background = .custom
+                }
+            ), supportsOpacity: false)
+            .labelsHidden()
+            .padding(3)
+            .overlay { Circle().strokeBorder(background == .custom ? Theme.accent : Color.clear, lineWidth: 3) }
+            .frame(width: 32, height: 32)
         }
     }
 
@@ -939,6 +952,7 @@ struct ReaderSettingsPage<More: View>: View {
     @AppStorage(ReaderTapLayout.key) private var tapLayout = ReaderTapLayout.sides
     @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var background = ReaderBackground.black
+    @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
     @AppStorage(PageLayoutSettings.cropBordersKey) private var cropBorders = false
     @AppStorage(PageJoin.enabledKey) private var joinPages = true
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
@@ -960,6 +974,9 @@ struct ReaderSettingsPage<More: View>: View {
                 ReaderMenuRow(title: "Tap zones", selection: $tapLayout, options: ReaderTapLayout.allCases) { $0.label }
                 ReaderMenuRow(title: "Side padding", selection: $sidePadding, options: PageLayoutSettings.sidePaddingOptions) { "\($0)%" }
                 ReaderMenuRow(title: "Background", selection: $background, options: ReaderBackground.allCases) { $0.label }
+                if background == .custom {
+                    ColorPicker("Custom color", selection: ReaderBackground.customBinding($customBackground), supportsOpacity: false)
+                }
                 Toggle("Crop borders", isOn: $cropBorders)
                 Toggle("Join split pages", isOn: $joinPages)
                 Toggle("Keep screen on", isOn: $keepAwake)
