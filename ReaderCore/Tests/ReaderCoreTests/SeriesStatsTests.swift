@@ -40,10 +40,15 @@ import Testing
     }
 
     @Test func whatTheHeaderCannotShowStaysInTheDescription() {
-        let stats = stats([("Rating", "N/A"), ("Status", "Ongoing"), ("Rank", "#1"), ("Rank", "#2"), ("Rating", "8")])
+        let stats = stats([("Rating", "N/A"), ("Status", "Ongoing"), ("Rank", "N/A"), ("Rank", "#1"), ("Rank", "#2"), ("Rating", "8")])
         #expect(stats.rank == "#1")
         #expect(stats.rating?.text == "8")
-        #expect(stats.other == [.init(label: "Rating", value: "N/A"), .init(label: "Status", value: "Ongoing"), .init(label: "Rank", value: "#2")])
+        #expect(stats.other == [
+            .init(label: "Rating", value: "N/A"), .init(label: "Status", value: "Ongoing"),
+            .init(label: "Rank", value: "N/A"), .init(label: "Rank", value: "#2"),
+        ])
+        #expect(SeriesStats([.init(label: "Rank", value: "#1,204")]).rank == "#1,204")
+        #expect(SeriesStats([.init(label: "Rank", value: "#")]).rank == nil)
     }
 
     @Test func noStatsIsEmpty() {

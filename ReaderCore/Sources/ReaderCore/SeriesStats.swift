@@ -17,7 +17,7 @@ public struct SeriesStats: Equatable, Sendable {
     /// Bookmarks, follows or favourites: "117.8K".
     public var followers: String?
     public var views: String?
-    /// Stats the header does not show, in the source's order: unknown labels, a second rating, a rating with no number.
+    /// Stats the header does not show, in the source's order: unknown labels, a second rating, a rating or rank with no number.
     public var other: [SeriesDescription.Stat] = []
 
     /// True when the header has nothing to show.
@@ -40,7 +40,13 @@ public struct SeriesStats: Equatable, Sendable {
             case .rating? where rating == nil:
                 if let stars = Self.stars(value) { rating = Rating(stars: stars, text: value) } else { other.append(stat) }
             case .rank? where rank == nil:
-                rank = value.allSatisfy(\.isNumber) ? "#" + value : value
+                // "#3" or "3"; "N/A" has no place behind the trophy.
+                let number = value.hasPrefix("#") ? String(value.dropFirst()) : value
+                if number.first?.isNumber == true, number.allSatisfy({ $0.isNumber || $0 == "," }) {
+                    rank = "#" + number
+                } else {
+                    other.append(stat)
+                }
             case .followers? where followers == nil:
                 followers = value
             case .views? where views == nil:
