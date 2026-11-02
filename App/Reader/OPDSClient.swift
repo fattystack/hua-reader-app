@@ -168,9 +168,10 @@ enum ServerClient {
     /// Where the answer for `url` is kept: per server, so two accounts on the same address never see each other's.
     /// The request is only a key; it is never sent.
     private static func savedKey(_ url: URL, source: ServerSource) -> URLRequest {
-        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        parts?.queryItems = (parts?.queryItems ?? []) + [URLQueryItem(name: "reader-saved-for", value: source.id.uuidString)]
-        return URLRequest(url: parts?.url ?? url)
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return URLRequest(url: url) }
+        let items = parts.queryItems ?? []
+        parts.queryItems = items + [URLQueryItem(name: "reader-saved-for", value: source.id.uuidString)]
+        return URLRequest(url: parts.url ?? url)
     }
 
     /// The answer saved for `url`, when it was a success.
