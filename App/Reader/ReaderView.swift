@@ -2,20 +2,58 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
+/// The color around the pages: wherever a page doesn't fill the screen, like the margin of a printed book.
 enum ReaderBackground: String, CaseIterable, Identifiable {
-    case black, gray, white
+    case black, gray, white, custom
+
+    /// The reader's own color for Custom, as "RRGGBB".
+    static let customColorKey = "readerCustomBackground"
+    static let defaultCustomHex = "F4ECD8"
 
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
-    var color: Color {
+    var color: Color { Color(uiColor) }
+    var uiColor: UIColor {
         switch self {
         case .black: .black
-        case .gray: Color(white: 0.4)
+        case .gray: UIColor(white: 0.4, alpha: 1)
         case .white: .white
+        case .custom: Self.customUIColor
         }
     }
-    var uiColor: UIColor { UIColor(color) }
-    var foreground: Color { self == .white ? .black : .white }
+    /// Spinners and text on the background: dark on a light color, light on a dark one.
+    var foreground: Color {
+        var white: CGFloat = 0
+        uiColor.getWhite(&white, alpha: nil)
+        return white > 0.6 ? .black : .white
+    }
+
+    static var customUIColor: UIColor {
+        uiColor(hex: UserDefaults.standard.string(forKey: customColorKey) ?? defaultCustomHex) ?? .black
+    }
+
+    static func uiColor(hex: String) -> UIColor? {
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
+        return UIColor(
+            red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255, alpha: 1
+        )
+    }
+
+    static func hex(_ color: Color) -> String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        let byte = { (part: CGFloat) in Int((min(max(part, 0), 1) * 255).rounded()) }
+        return String(format: "%02X%02X%02X", byte(red), byte(green), byte(blue))
+    }
+
+    /// Reads and writes the Custom color, for a ColorPicker.
+    static func customBinding(_ hex: Binding<String>) -> Binding<Color> {
+        Binding(
+            get: { Color(uiColor(hex: hex.wrappedValue) ?? .black) },
+            set: { hex.wrappedValue = ReaderBackground.hex($0) }
+        )
+    }
 }
 
 struct ReaderView: View {
@@ -28,6 +66,8 @@ struct ReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    /// Read so the pages redraw when the Custom color changes.
+    @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
@@ -266,7 +306,10 @@ struct ReaderView: View {
         try? modelContext.save()
     }
 
-    private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
+    private var background: ReaderBackground {
+        _ = customBackground
+        return ReaderBackground(rawValue: display.background) ?? .black
+    }
 
     private var missing: some View {
         VStack(spacing: 16) {

@@ -16,6 +16,18 @@ import Testing
         #expect(PageJoin.groups(sizes) == [0..<2, 2..<4, 4..<6])
     }
 
+    @Test func aChapterCutJustShortOfEachPageJoins() {
+        // Every page cut at 1390 px with the page number left in a thin strip: 1.39 alone was taken for a whole page
+        // against the B5 fallback, so in spreads the strip sat beside its own top as a page of its own.
+        let sizes = [page(1000, 1390), page(1000, 95), page(1000, 1390), page(1000, 90), page(1000, 1390), page(1000, 100)]
+        #expect(PageJoin.groups(sizes) == [0..<2, 2..<4, 4..<6])
+    }
+
+    @Test func aTopCutJustShortOfTheChaptersPagesJoins() {
+        let sizes = [page(1000, 1490), page(1000, 1490), page(1000, 1390), page(1000, 100), page(1000, 1490)]
+        #expect(PageJoin.groups(sizes) == [0..<1, 1..<2, 2..<4, 4..<5])
+    }
+
     @Test func aPageCutInThreeIsJoined() {
         let sizes = [page(800, 1136), page(800, 480), page(800, 480), page(800, 176), page(800, 1136)]
         #expect(PageJoin.groups(sizes) == [0..<1, 1..<4, 4..<5])

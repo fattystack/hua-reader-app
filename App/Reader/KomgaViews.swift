@@ -621,6 +621,8 @@ struct RemoteReaderView: View {
     @Environment(\.displayScale) private var displayScale
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
+    /// Read so the pages redraw when the Custom color changes.
+    @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
@@ -866,7 +868,10 @@ struct RemoteReaderView: View {
         }
     }
 
-    private var background: ReaderBackground { ReaderBackground(rawValue: display.background) ?? .black }
+    private var background: ReaderBackground {
+        _ = customBackground
+        return ReaderBackground(rawValue: display.background) ?? .black
+    }
 
     @ViewBuilder
     private func reader(size: CGSize) -> some View {
