@@ -195,7 +195,13 @@ struct LibraryView: View {
                     if let side = data.emptySide {
                         // Nothing on this side at all, so neither the filters nor the search are why it is empty.
                         emptySide(side).padding(.top, 32)
-                    } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ContentUnavailableView.search(text: query)
+                            .padding(.top, 32)
+                    } else if state.filters.activeCount == 0 {
+                        // Nothing is filtered or searched: the pill picked simply holds no series.
+                        emptyPill(data).padding(.top, 32)
+                    } else {
                         ContentUnavailableView {
                             Label("No series match", systemImage: "line.3.horizontal.decrease")
                         } description: {
@@ -204,9 +210,6 @@ struct LibraryView: View {
                             Button("Clear filters", action: clearFilters)
                         }
                         .padding(.top, 32)
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                            .padding(.top, 32)
                     }
                 } else if display.grid {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.gridRowGap) {
@@ -270,6 +273,25 @@ struct LibraryView: View {
         } actions: {
             Button("Import") { importer.requestPicker() }
                 .accessibilityLabel(side == .novel ? "Import novels" : "Import manga")
+        }
+    }
+
+    /// The pill picked holds no series, with nothing filtered or searched. All is the series in no category, so it is
+    /// empty once every series is in one.
+    private func emptyPill(_ data: LibraryFeedData) -> some View {
+        let name = data.categories.first { CategoryFilter.category($0.id) == data.filter }?.name
+        return ContentUnavailableView {
+            if let name {
+                Label("Nothing in \(name)", systemImage: "folder")
+            } else {
+                Label("Every series is in a category", systemImage: "folder")
+            }
+        } description: {
+            if name != nil {
+                Text("Pick this category when you add a series, or use Edit categories on a series' page.")
+            } else {
+                Text("All lists the series in no category. Pick a category above to see the rest.")
+            }
         }
     }
 
@@ -840,10 +862,11 @@ private struct LibraryFeedBuilder {
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
         let shown = LibraryCatalog.sorted(
-            LibraryCatalog.filtered(all, type: type, category: resolved, filters: state.filters, query: query),
+            LibraryCatalog.filtered(all, type: type, category: Self.listed(resolved), filters: state.filters, query: query),
             by: state.ordering
         )
-        // Default (uncategorised) is not a pill in v4; those series are under All, so its count isn't worked out.
+        // Default (uncategorised) is not a pill in v4: All lists those series. The pills carry no counts, so the All
+        // tab keeps the count of every series.
         let tabs = LibraryCatalog.tabs(
             series: all,
             type: type,
@@ -878,6 +901,12 @@ private struct LibraryFeedBuilder {
         default:
             return filter
         }
+    }
+
+    /// What the pill picked lists. All is the series in no category: one put in a category shows under its own pill
+    /// only, not under All as well. With no categories every series is in none, so All still lists the whole Library.
+    private static func listed(_ pill: CategoryFilter) -> CategoryFilter {
+        pill == .all ? .uncategorized : pill
     }
 
     /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
