@@ -56,7 +56,7 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         switch title {
         case Self.titles[0]: (description, genre) = (Self.longDescription, "Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality")
         case Self.estate: (description, genre) = (Self.estateDescription, "Manhwa, Action, Adventure, Comedy, Fantasy")
-        // Nothing but a stats line and no genres: the description still has to show it.
+        // Nothing but a stats line and no genres: the header shows the stats, and there is no description.
         case Self.titles[3]: (description, genre) = ("Rank: #3 • Rating: 9.91", "")
         default: (description, genre) = ("A made-up series for tests.", "")
         }
