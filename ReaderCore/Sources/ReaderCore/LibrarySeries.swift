@@ -320,7 +320,8 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
         self.coverChapterID = coverChapterID
     }
 
-    public var started: Bool { lastReadAt != nil || read > 0 }
+    /// Opened, or with chapters marked read (an extension series can have those without ever being opened here).
+    public var started: Bool { lastReadAt != nil || read > 0 || finishedChapters > 0 }
 
     public var status: SeriesStatus {
         if onHold { return .onHold }
@@ -395,7 +396,8 @@ public struct LibrarySavedInput: Equatable, Sendable, Identifiable {
     public var onHold: Bool
     public var contentType: ContentType
     /// How many chapters are read, for a source that keeps each chapter's state on its own (an installed extension).
-    /// Nil counts every chapter up to `lastChapter` as read.
+    /// Unread and finished count from it, while "Ch. X of Y" still shows `lastChapter`. Nil counts every chapter up to
+    /// `lastChapter` as read.
     public var readChapters: Int?
 
     public init(
@@ -663,20 +665,27 @@ public enum LibraryCatalog {
     private static func makeSaved(_ item: LibrarySavedInput, downloads: [LibraryChapterInput]) -> LibrarySeries {
         let ordered = orderedChapters(downloads)
         let total = max(item.chapterCount, 0)
-        let reached = max(item.readChapters ?? item.lastChapter, 0)
+        let reached = max(item.lastChapter, 0)
+        // Chapters actually read, for a source that keeps each one's state; else every chapter up to the one read last.
+        let readCount = item.readChapters.map { max($0, 0) }
         let lastReadAt = ([item.lastReadAt] + ordered.compactMap(\.lastReadAt)).compactMap { $0 }.max()
-        let started = lastReadAt != nil || reached > 0
+        let started = lastReadAt != nil || reached > 0 || (readCount ?? 0) > 0
+        // `read` is the position for "Ch. X of Y"; `finished` is how many chapters are done, which unread counts from.
         let read: Int
+        let finished: Int
         let unread: Int
         if total == 0 {
             read = reached
+            finished = 0
             unread = 0
         } else if !started {
             read = 0
+            finished = 0
             unread = total
         } else {
             read = min(reached, total)
-            unread = total - read
+            finished = min(readCount ?? read, total)
+            unread = total - finished
         }
         return LibrarySeries(
             origin: .saved(item.id),
@@ -690,7 +699,7 @@ public enum LibraryCatalog {
             total: total,
             downloaded: ordered.count,
             read: read,
-            finishedChapters: total == 0 ? 0 : read,
+            finishedChapters: finished,
             onHold: item.onHold || ordered.contains(where: \.onHold),
             chapterIDs: ordered.map(\.id),
             coverChapterID: coverID(ordered),

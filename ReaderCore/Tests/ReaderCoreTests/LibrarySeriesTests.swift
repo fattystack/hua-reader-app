@@ -96,7 +96,8 @@ import Testing
         #expect(grouped[0].sourceDetail == "On this iPhone · 3 downloaded")
     }
 
-    /// An extension series counts the chapters actually read, not every chapter up to the one read last.
+    /// An extension series counts the chapters actually read, not every chapter up to the one read last. Its list line
+    /// still says where the reader is.
     @Test func savedSeriesWithPerChapterReadsCountsOnlyThose() {
         func input(_ id: String, readChapters: Int?) -> LibrarySavedInput {
             LibrarySavedInput(
@@ -105,8 +106,23 @@ import Testing
             )
         }
         let series = LibraryCatalog.series(chapters: [], saved: [input("a", readChapters: 1), input("b", readChapters: nil)])
-        #expect(series.first { $0.title == "a" }?.badge == ChapterBadge(unread: 879, total: 880))
-        #expect(series.first { $0.title == "b" }?.badge == ChapterBadge(unread: 3, total: 880))
+        let perChapter = series.first { $0.title == "a" }
+        let byPosition = series.first { $0.title == "b" }
+        #expect(perChapter?.badge == ChapterBadge(unread: 879, total: 880))
+        #expect(perChapter?.listStatus == "Ch. 877 of 880 · 879 unread")
+        #expect(perChapter?.finishedChapters == 1)
+        #expect(perChapter?.status == .reading)
+        #expect(byPosition?.badge == ChapterBadge(unread: 3, total: 880))
+        #expect(byPosition?.listStatus == "Ch. 877 of 880 · 3 unread")
+
+        // Chapters marked read without opening any still start the series, and all of them read finishes it.
+        let marked = LibrarySavedInput(
+            id: "c", title: "c", addedAt: day, lastReadAt: nil, categoryID: nil, source: .external,
+            lastChapter: 0, chapterCount: 4, onHold: false, readChapters: 4
+        )
+        let done = LibraryCatalog.series(chapters: [], saved: [marked])[0]
+        #expect(done.status == .completed)
+        #expect(done.badge == ChapterBadge(unread: nil, total: 4))
     }
 
     @Test func onHoldOverridesChapterStateAndFinishedSeriesDropsTheUnreadHalf() {
