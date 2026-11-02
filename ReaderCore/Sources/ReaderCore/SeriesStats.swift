@@ -69,14 +69,14 @@ public struct SeriesStats: Equatable, Sendable {
     /// scores out of 10 and gives a series 4.2 shows 4.2 stars rather than 2.1.
     static func stars(_ value: String) -> Double? {
         guard let match = score.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { return nil }
-        func number(_ group: Int) -> Double? {
+        func capture(_ group: Int) -> Double? {
             Range(match.range(at: group), in: value).flatMap { Double(value[$0].replacingOccurrences(of: ",", with: ".")) }
         }
-        guard let number = number(1) else { return nil }
+        guard let number = capture(1) else { return nil }
         let scale: Double
         if match.range(at: 2).location != NSNotFound {
             scale = 100
-        } else if let out = number(3) {
+        } else if let out = capture(3) {
             scale = out
         } else if number <= 5 {
             scale = 5
