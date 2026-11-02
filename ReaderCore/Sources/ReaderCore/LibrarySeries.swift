@@ -394,13 +394,17 @@ public struct LibrarySavedInput: Equatable, Sendable, Identifiable {
     public var chapterCount: Int
     public var onHold: Bool
     public var contentType: ContentType
+    /// How many chapters are read, for a source that keeps each chapter's state on its own (an installed extension).
+    /// Nil counts every chapter up to `lastChapter` as read.
+    public var readChapters: Int?
 
     public init(
         id: String, title: String, alternativeTitles: [String] = [], addedAt: Date, lastReadAt: Date?,
         categoryID: String?, source: LibrarySourceKind, lastChapter: Int, chapterCount: Int, onHold: Bool,
-        contentType: ContentType = .manga
+        contentType: ContentType = .manga, readChapters: Int? = nil
     ) {
         self.contentType = contentType
+        self.readChapters = readChapters
         self.id = id
         self.title = title
         self.alternativeTitles = alternativeTitles
@@ -659,7 +663,7 @@ public enum LibraryCatalog {
     private static func makeSaved(_ item: LibrarySavedInput, downloads: [LibraryChapterInput]) -> LibrarySeries {
         let ordered = orderedChapters(downloads)
         let total = max(item.chapterCount, 0)
-        let reached = max(item.lastChapter, 0)
+        let reached = max(item.readChapters ?? item.lastChapter, 0)
         let lastReadAt = ([item.lastReadAt] + ordered.compactMap(\.lastReadAt)).compactMap { $0 }.max()
         let started = lastReadAt != nil || reached > 0
         let read: Int

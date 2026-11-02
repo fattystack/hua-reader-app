@@ -96,6 +96,19 @@ import Testing
         #expect(grouped[0].sourceDetail == "On this iPhone · 3 downloaded")
     }
 
+    /// An extension series counts the chapters actually read, not every chapter up to the one read last.
+    @Test func savedSeriesWithPerChapterReadsCountsOnlyThose() {
+        func input(_ id: String, readChapters: Int?) -> LibrarySavedInput {
+            LibrarySavedInput(
+                id: id, title: id, addedAt: day, lastReadAt: day, categoryID: nil, source: .external,
+                lastChapter: 877, chapterCount: 880, onHold: false, readChapters: readChapters
+            )
+        }
+        let series = LibraryCatalog.series(chapters: [], saved: [input("a", readChapters: 1), input("b", readChapters: nil)])
+        #expect(series.first { $0.title == "a" }?.badge == ChapterBadge(unread: 879, total: 880))
+        #expect(series.first { $0.title == "b" }?.badge == ChapterBadge(unread: 3, total: 880))
+    }
+
     @Test func onHoldOverridesChapterStateAndFinishedSeriesDropsTheUnreadHalf() {
         let held = saved("h", "Static Bloom", .external, chapters: 120, reached: 106, read: 4, onHold: true)
         let done = saved("m", "Moth Lantern", .opds, chapters: 30, reached: 30, read: 9)

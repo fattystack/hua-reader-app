@@ -23,6 +23,8 @@ struct ChapterNeighborInfo: Equatable {
 struct ChapterTransitionModel: Equatable {
     var finishedTitle: String = ""
     var tracked: Bool = false
+    /// Finishing also reaches tracking. False for a source with no tracking: the card then says only that it was marked read.
+    var syncsTracking: Bool = true
     var next: ChapterNeighborInfo?
     var previous: ChapterNeighborInfo?
     /// "Ch 13" for the pull ring. Empty when there is no next chapter.
@@ -101,12 +103,15 @@ final class ChapterLinkCache {
 }
 
 enum ChapterCatalog {
-    static func model(currentTitle: String, sequence: ChapterLinkSequence, currentID: String, tracked: Bool) -> ChapterTransitionModel {
+    static func model(
+        currentTitle: String, sequence: ChapterLinkSequence, currentID: String, tracked: Bool, syncsTracking: Bool = true
+    ) -> ChapterTransitionModel {
         let next = sequence.next(of: currentID)
         let previous = sequence.previous(of: currentID)
         return ChapterTransitionModel(
             finishedTitle: ChapterNavigation.displayTitle(currentTitle),
             tracked: tracked && Privacy.recordsProgress,
+            syncsTracking: syncsTracking,
             next: next.map(info),
             previous: previous.map(info),
             pull: next.map { ChapterNavigation.pullLabel($0.title) } ?? "",
@@ -263,7 +268,7 @@ struct ChapterTransitionCards: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Marked as read · synced to tracking")
+                    Text(model.syncsTracking ? "Marked as read · synced to tracking" : "Marked as read")
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(ChapterPalette.label2)

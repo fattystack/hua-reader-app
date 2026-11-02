@@ -599,6 +599,8 @@ struct RemoteReaderView: View {
     var chapterID: String = ""
     /// True when finishing a chapter should mark it read and sync tracking, as the last page already does.
     var recordsRead: Bool = true
+    /// False for a source with no tracking, so the end card does not say finishing was synced to it.
+    var syncsTracking: Bool = true
     var onOpenChapter: (String, ChapterMotion) async throws -> Void = { _, _ in }
     /// True when this view was created to replace another chapter. The pages then slide in once `open` shows them.
     var arriving: Bool = false
@@ -656,7 +658,7 @@ struct RemoteReaderView: View {
         fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
         finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server",
         title: String? = nil, series: String? = nil, modeKey: String? = nil,
-        chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true,
+        chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true, syncsTracking: Bool = true,
         onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
         arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
     ) {
@@ -675,6 +677,7 @@ struct RemoteReaderView: View {
         self.chapters = chapters
         self.chapterID = chapterID.isEmpty ? (cache ?? title ?? "") : chapterID
         self.recordsRead = recordsRead
+        self.syncsTracking = syncsTracking
         self.onOpenChapter = onOpenChapter
         self.arriving = arriving
         self.arrivalMotion = arrivalMotion
@@ -928,7 +931,9 @@ struct RemoteReaderView: View {
     }
 
     private var transitionModel: ChapterTransitionModel {
-        ChapterCatalog.model(currentTitle: title ?? "", sequence: sequence, currentID: chapterID, tracked: recordsRead)
+        ChapterCatalog.model(
+            currentTitle: title ?? "", sequence: sequence, currentID: chapterID, tracked: recordsRead, syncsTracking: syncsTracking
+        )
     }
 
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: chapterID) }
