@@ -306,12 +306,13 @@ struct FeedMenuLabel: View {
 /// A chapter with its pages, ready for the reader.
 private struct ExternalReading: Identifiable {
     let chapter: ExternalChapter
-    let pages: [ExternalPage]
+    /// The page list; nil for a downloaded copy.
+    let pages: ExternalChapterPages?
     /// The downloaded copy's page files, read instead of the source when the chapter is on this device.
     var files: [URL]? = nil
     /// The 0-based page the reader opens at: the saved one when this chapter was left part way.
     var start = 0
-    var count: Int { files?.count ?? pages.count }
+    var count: Int { files?.count ?? pages?.count ?? 0 }
     var id: String { chapter.url }
 }
 
@@ -560,9 +561,10 @@ private struct ExternalSeriesDetail: View {
             RemoteReaderView(
                 cache: ExternalChapterDownload.cacheKey(pkg: route.pkg, source: route.source, chapter: item.chapter),
                 count: item.count, start: item.start,
-                fetch: { [pkg = route.pkg, source = route.source, pages = item.pages, files = item.files] index in
+                fetch: { [pages = item.pages, files = item.files] index in
                     if let files { return try Data(contentsOf: files[index]) }
-                    return try await ExternalSources.adapter(pkg).image(source: source, page: pages[index])
+                    guard let pages else { throw ExternalSourceError(message: "This chapter has no pages.") }
+                    return try await pages.image(at: index)
                 },
                 save: { _ in },
                 visit: { [chapter = item.chapter, count = item.count] page in recordRead(chapter, page: page, pageCount: count) },
@@ -648,10 +650,10 @@ private struct ExternalSeriesDetail: View {
         }
         if let files = downloadedFiles(chapter) {
             chapterShift = motion
-            shownReading = ExternalReading(chapter: chapter, pages: [], files: files)
+            shownReading = ExternalReading(chapter: chapter, pages: nil, files: files)
             return
         }
-        let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
+        let pages = try await ExternalChapterPages.open(pkg: route.pkg, source: route.source, chapter: chapter)
         failure = nil
         chapterShift = motion
         shownReading = ExternalReading(chapter: chapter, pages: pages)
@@ -670,7 +672,7 @@ private struct ExternalSeriesDetail: View {
         return files.isEmpty || files.count != manifest.pages.count ? nil : files
     }
 
-    /// Asks the source for the chapter's pages, then shows the reader; the row spins meanwhile.
+    /// Gets the chapter's page list (the saved one when it was opened before), then shows the reader; the row spins meanwhile.
     private func open(_ chapter: ExternalChapter) {
         guard opening == nil else { return }
         // A downloaded chapter opens from the device: no request, so it works without a connection.
@@ -682,7 +684,7 @@ private struct ExternalSeriesDetail: View {
         opening = chapter
         Task {
             do {
-                let pages = try await ExternalChapterDownload.pages(pkg: route.pkg, source: route.source, chapter: chapter)
+                let pages = try await ExternalChapterPages.open(pkg: route.pkg, source: route.source, chapter: chapter)
                 failure = nil
                 failedChapter = nil
                 reading = ExternalReading(chapter: chapter, pages: pages, start: startPage(of: chapter))
