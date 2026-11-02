@@ -286,7 +286,7 @@ struct LibraryView: View {
         )
     }
 
-    /// Pushes a series destination from somewhere other than a row.
+    /// Pushes a series destination from somewhere other than a row, and from the rows of extension and plugin series.
     private func open(_ destination: LibraryDestination) {
         switch destination {
         case .comic(let id): path.append(id)
@@ -295,6 +295,7 @@ struct LibraryView: View {
         case .opds(let location): path.append(location)
         case .external(let route): path.append(route)
         case .novelPlugin(let route): path.append(route)
+        case .savedSource: open(destination.resolved)
         case .blocked: break
         }
     }
@@ -322,6 +323,9 @@ struct LibraryView: View {
             NavigationLink(value: route, label: label)
         case .novelPlugin(let route):
             NavigationLink(value: route, label: label)
+        case .savedSource:
+            // The route is decoded from the stored series here, on the tap, not for every card on every build.
+            Button(action: { open(entry.destination) }, label: label)
         case .blocked:
             Button(action: {}, label: label)
         }
@@ -797,14 +801,15 @@ private struct LibraryFeedBuilder {
             LibraryCatalog.filtered(all, type: type, category: resolved, filters: state.filters, query: query),
             by: state.ordering
         )
-        // Default (uncategorised) is not a pill in v4; those series are under All.
+        // Default (uncategorised) is not a pill in v4; those series are under All, so its count isn't worked out.
         let tabs = LibraryCatalog.tabs(
             series: all,
             type: type,
             categories: categories.map { ($0.id.uuidString, $0.name) },
             filters: state.filters,
-            query: query
-        ).filter { $0.filter != .uncategorized }
+            query: query,
+            includesDefault: false
+        )
         let comicsByID = Dictionary(comics.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
         let savedByID = Dictionary(savedSeries.map { (stableID($0), $0) }, uniquingKeysWith: { first, _ in first })
         return LibraryFeedData(
@@ -953,7 +958,7 @@ private struct LibraryFeedBuilder {
     }
 
     private func destination(_ saved: SavedSeries) -> LibraryDestination {
-        .of(saved, servers: servers, extensions: extensions, novelPlugins: novelPlugins)
+        .of(saved, servers: servers, extensions: extensions, novelPlugins: novelPlugins, deferred: true)
     }
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
@@ -999,23 +1004,30 @@ enum LibraryDestination: Equatable {
     case opds(OPDSLocation)
     case external(ExternalSeriesRoute)
     case novelPlugin(NovelPluginNovelRoute)
+    /// An extension or plugin series whose source is installed; `resolved` decodes its route from the stored series.
+    case savedSource(SavedSeries)
     case blocked(String)
 
     /// A saved or streamed series' page on the server or source it came from. `resumes` asks the page to open its
-    /// Continue chapter once it has loaded.
+    /// Continue chapter once it has loaded. `deferred` leaves an extension or plugin series' route undecoded
+    /// (`savedSource`) for a screen that builds every series at once, such as the Library on each keystroke.
     static func of(
         _ saved: SavedSeries, servers: [ServerRecord], extensions: [InstalledExtensionRecord],
-        novelPlugins: [InstalledNovelPluginRecord], resumes: Bool = false
+        novelPlugins: [InstalledNovelPluginRecord], resumes: Bool = false, deferred: Bool = false
     ) -> LibraryDestination {
         if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
             let installed = novelPlugins.contains { $0.pluginID == pluginID && $0.hasFile }
-            guard installed, var route = saved.novelPluginRoute else { return .blocked("Source not installed") }
+            guard installed else { return .blocked("Source not installed") }
+            if deferred { return .savedSource(saved) }
+            guard var route = saved.novelPluginRoute else { return .blocked("Source not installed") }
             route.resumes = resumes
             return .novelPlugin(route)
         }
         if saved.isExternal {
             let installed = extensions.contains { $0.pkg == saved.externalPkg && $0.hasFile }
-            guard installed, var route = saved.externalRoute else { return .blocked("Source not installed") }
+            guard installed, saved.externalSeries != nil else { return .blocked("Source not installed") }
+            if deferred { return .savedSource(saved) }
+            guard var route = saved.externalRoute else { return .blocked("Source not installed") }
             route.resumes = resumes
             return .external(route)
         }
@@ -1038,6 +1050,14 @@ enum LibraryDestination: Equatable {
     var isBlocked: Bool {
         if case .blocked = self { return true }
         return false
+    }
+
+    /// What a `savedSource` card opens; any other destination as it is.
+    var resolved: LibraryDestination {
+        guard case .savedSource(let saved) = self else { return self }
+        if let route = saved.novelPluginRoute { return .novelPlugin(route) }
+        if let route = saved.externalRoute { return .external(route) }
+        return .blocked("Source not installed")
     }
 }
 

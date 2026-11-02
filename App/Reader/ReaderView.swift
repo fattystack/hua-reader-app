@@ -61,6 +61,7 @@ struct ReaderView: View {
     @State private var chapterMotion = ChapterMotion.forward
     @State private var notedFinish = false
     @State private var chapterCache = ChapterLinkCache()
+    @State private var records = ComicRecordIndex()
     /// The open chapter's series, or just the chapter when it has none: the chapter list and the chapter switch only
     /// ever need those. A query of the whole library would refetch it on every save made while reading.
     @Query private var library: [ComicRecord]
@@ -91,8 +92,10 @@ struct ReaderView: View {
         record(readingID ?? comic.id) ?? comic
     }
 
+    /// A dictionary lookup: `current` is read over a hundred times as the settings sheet opens, and scanning a long
+    /// series for it each time cost tens of milliseconds at a thousand chapters.
     private func record(_ id: UUID) -> ComicRecord? {
-        library.first { $0.id == id } ?? (id == comic.id ? comic : nil)
+        records.record(id, in: library) ?? (id == comic.id ? comic : nil)
     }
 
     /// Mode, scale, background and crop are kept per series; a comic with no series keeps its own.
@@ -577,3 +580,25 @@ struct ReaderView: View {
     }
 }
 
+
+/// The reader's records by id, built once per answer of its query rather than searched on every read. The answer is
+/// told apart by its count and its first and last records, which a save while reading leaves alone.
+final class ComicRecordIndex {
+    private struct Signature: Equatable {
+        let count: Int
+        let first: PersistentIdentifier?
+        let last: PersistentIdentifier?
+    }
+
+    private var signature: Signature?
+    private var byID: [UUID: ComicRecord] = [:]
+
+    func record(_ id: UUID, in library: [ComicRecord]) -> ComicRecord? {
+        let current = Signature(count: library.count, first: library.first?.persistentModelID, last: library.last?.persistentModelID)
+        if current != signature {
+            signature = current
+            byID = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        return byID[id]
+    }
+}

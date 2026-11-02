@@ -574,6 +574,8 @@ public enum LibraryCatalog {
         _ items: [LibrarySeries], type: ContentType? = nil, category: CategoryFilter, filters: LibraryFilters, query: String
     ) -> [LibrarySeries] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Folded once here, not once per series.
+        let search = TitleSearch.Query(term)
         return items.filter { series in
             if let type, series.contentType != type { return false }
             guard category.includes(categoryID: series.categoryID) else { return false }
@@ -583,12 +585,22 @@ public enum LibraryCatalog {
             if !filters.statuses.isEmpty, !filters.statuses.contains(series.status) { return false }
             if !filters.sources.isEmpty, !filters.sources.contains(series.source) { return false }
             if term.isEmpty { return true }
-            return TitlePreferences.matches(term, title: series.title, alternativeTitles: series.alternativeTitles)
+            return TitleSearch.matches(search, title: series.title, alternativeTitles: series.alternativeTitles)
         }
     }
 
     public static func sorted(_ items: [LibrarySeries], by ordering: LibraryOrdering) -> [LibrarySeries] {
-        items.sorted { lhs, rhs in
+        if ordering.sort == .title {
+            // Each title is lowercased and split once, not on each of the n log n comparisons.
+            let keyed = items.map { (series: $0, key: NaturalSortKey($0.title)) }
+            return keyed.sorted { lhs, rhs in
+                let rank = NaturalSortKey.compare(lhs.key, rhs.key)
+                let directed = ordering.reversed ? -rank : rank
+                if directed == 0 { return lhs.series.id < rhs.series.id }
+                return directed < 0
+            }.map(\.series)
+        }
+        return items.sorted { lhs, rhs in
             let rank = compare(lhs, rhs, sort: ordering.sort)
             let directed = ordering.reversed ? -rank : rank
             if directed == 0 { return lhs.id < rhs.id }
@@ -612,28 +624,31 @@ public enum LibraryCatalog {
     }
 
     /// Counts follow every filter except category, so each tab shows how many series it would list on this side.
+    /// One pass: the series are filtered once, then counted by category. `includesDefault` false leaves out the
+    /// Default (uncategorized) tab for a screen that doesn't show it.
     public static func tabs(
         series: [LibrarySeries],
         type: ContentType? = nil,
         categories: [(id: String, name: String)],
         filters: LibraryFilters,
-        query: String
+        query: String,
+        includesDefault: Bool = true
     ) -> [LibraryTab] {
-        var specs: [(title: String, filter: CategoryFilter)] = [
-            ("All", .all),
-            ("Default", .uncategorized),
-        ]
+        let matching = filtered(series, type: type, category: .all, filters: filters, query: query)
+        var uncategorized = 0
+        var byCategory: [String: Int] = [:]
+        for item in matching {
+            if let id = item.categoryID { byCategory[id, default: 0] += 1 } else { uncategorized += 1 }
+        }
+        var tabs = [LibraryTab(id: CategoryFilter.all.storageKey, title: "All", filter: .all, count: matching.count)]
+        if includesDefault {
+            tabs.append(LibraryTab(id: CategoryFilter.uncategorized.storageKey, title: "Default", filter: .uncategorized, count: uncategorized))
+        }
         for category in categories {
-            specs.append((category.name, .category(category.id)))
+            let filter = CategoryFilter.category(category.id)
+            tabs.append(LibraryTab(id: filter.storageKey, title: category.name, filter: filter, count: byCategory[category.id] ?? 0))
         }
-        return specs.map { title, filter in
-            LibraryTab(
-                id: filter.storageKey,
-                title: title,
-                filter: filter,
-                count: filtered(series, type: type, category: filter, filters: filters, query: query).count
-            )
-        }
+        return tabs
     }
 
     private static func normalized(_ name: String?) -> String? {

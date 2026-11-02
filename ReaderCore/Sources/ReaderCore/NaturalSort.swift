@@ -46,6 +46,22 @@ public func naturalSort<T>(_ items: [T], by key: (T) -> String) -> [T] {
         .map(\.item)
 }
 
+/// A string split once for `naturalCompare` order, for sorts that compare each one many times.
+struct NaturalSortKey: Sendable {
+    let text: String
+    let chunks: [String]
+
+    init(_ text: String) {
+        self.text = text
+        chunks = splitChunks(text.lowercased())
+    }
+
+    /// The same answer as `naturalCompare(lhs.text, rhs.text)`.
+    static func compare(_ lhs: NaturalSortKey, _ rhs: NaturalSortKey) -> Int {
+        compareChunks(lhs.chunks, rhs.chunks, lhs.text, rhs.text)
+    }
+}
+
 private func splitChunks(_ value: String) -> [String] {
     var chunks: [String] = []
     var current = ""
