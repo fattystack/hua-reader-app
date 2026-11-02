@@ -45,6 +45,10 @@ public struct OPDSStream: Hashable, Sendable {
     public var url: URL
     public var count: Int
 
+    /// Most pages a streamed book may have. No real book comes near it; a server's count above it is not believed, since
+    /// the reader lists every page up front and an absurd count would hang the app.
+    public static let maxPages = 50_000
+
     public init(url: URL, count: Int) {
         self.url = url
         self.count = count
@@ -294,7 +298,8 @@ public enum OPDSParser {
             if rel == "http://vaemendis.net/opds-pse/stream" {
                 // The href holds a {pageNumber} placeholder, which is not a valid URL until filled in.
                 let href = (attributes["href"] ?? "").replacingOccurrences(of: "{pageNumber}", with: "0")
-                if let first = OPDSParser.resolve(href, base), let count = attributes["pse:count"].flatMap(Int.init), count > 0 {
+                if let first = OPDSParser.resolve(href, base), let count = attributes["pse:count"].flatMap(Int.init),
+                   count > 0, count <= OPDSStream.maxPages {
                     entry?.stream = OPDSStream(url: first, count: count)
                 }
             } else if rel.hasPrefix("http://opds-spec.org/acquisition") {

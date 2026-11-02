@@ -63,6 +63,35 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(ComicArchive.maxUncompressedArchiveBytes, 2 * 1024 * 1024 * 1024)
     }
 
+    /// A crafted archive can say its pages are small and inflate to far more. The bytes that come out are what count
+    /// against both limits, and the page cut off isn't left behind.
+    func testPageThatInflatesPastItsClaimedSizeIsStopped() throws {
+        let url = try makeArchive(entries: [("a.png", fakePNG(width: 8, height: 8) + Data(count: 1 << 20))], method: .deflate)
+        var bytes = [UInt8](try Data(contentsOf: url))
+        func claim(_ size: UInt32, at offset: Int) {
+            for i in 0..<4 { bytes[offset + i] = UInt8(truncatingIfNeeded: size >> UInt32(8 * i)) }
+        }
+        let eocd = try XCTUnwrap((0...(bytes.count - 22)).reversed().first { bytes[$0..<($0 + 4)].elementsEqual([0x50, 0x4B, 0x05, 0x06]) })
+        let cd = (0..<4).reduce(0) { $0 | Int(bytes[eocd + 16 + $1]) << (8 * $1) }
+        XCTAssertEqual(Array(bytes[0..<4]), [0x50, 0x4B, 0x03, 0x04])
+        XCTAssertEqual(Array(bytes[cd..<(cd + 4)]), [0x50, 0x4B, 0x01, 0x02])
+        claim(64, at: 22) // local file header: uncompressed size
+        claim(64, at: cd + 24) // central directory: uncompressed size
+        try Data(bytes).write(to: url)
+
+        let pages = try ComicArchive.listPages(at: url, maxPageBytes: 4096, maxTotalBytes: 1 << 30)
+        XCTAssertEqual(pages.map(\.uncompressedSize), [64])
+        let destination = url.deletingLastPathComponent().appendingPathComponent("inflated.png")
+        XCTAssertThrowsError(try ComicArchive.extract(pages: pages, from: url, to: [destination], maxPageBytes: 4096, maxTotalBytes: 1 << 30)) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .pageTooLarge("a.png"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertThrowsError(try ComicArchive.extract(pages: pages, from: url, to: [destination], maxPageBytes: 1 << 30, maxTotalBytes: 4096)) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .archiveTooLarge)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testTruncatedZipIsRejected() throws {
         let good = try makeArchive(entries: [("a.png", fakePNG(width: 8, height: 8))], method: .none)
         let bytes = try Data(contentsOf: good)

@@ -47,6 +47,26 @@ final class KavitaTests: XCTestCase {
         XCTAssertTrue(feed.entries[0].acquisitions.isEmpty)
     }
 
+    /// A page count no book has is not believed: the entry gets no stream, and its download link still works.
+    func testAbsurdStreamPageCountIsIgnored() throws {
+        func feed(count: String) throws -> OPDSFeed {
+            let xml = """
+            <feed xmlns="http://www.w3.org/2005/Atom" xmlns:pse="http://vaemendis.net/opds-pse/ns"><title>S</title>
+            <entry><title>Ch 1</title><id>c</id>
+            <link rel="http://vaemendis.net/opds-pse/stream" pse:count="\(count)" type="image/jpeg" href="/image?pageNumber={pageNumber}"/>
+            <link rel="http://opds-spec.org/acquisition" type="application/zip" href="/download/1"/>
+            </entry></feed>
+            """
+            return try OPDSParser.parse(Data(xml.utf8), url: URL(string: "https://host.test/opds")!)
+        }
+        XCTAssertEqual(try feed(count: "\(OPDSStream.maxPages)").entries[0].stream?.count, OPDSStream.maxPages)
+        for absurd in ["\(OPDSStream.maxPages + 1)", "\(Int.max)"] {
+            let entry = try feed(count: absurd).entries[0]
+            XCTAssertNil(entry.stream, absurd)
+            XCTAssertEqual(entry.acquisitions.count, 1)
+        }
+    }
+
     func testCacheKeyIsPerServerAndPathSafe() throws {
         let a = KavitaAPI(base: URL(string: "https://a.test")!), b = KavitaAPI(base: URL(string: "https://b.test")!)
         XCTAssertNotEqual(a.cacheKey(chapter: 4), b.cacheKey(chapter: 4))

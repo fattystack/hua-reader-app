@@ -132,13 +132,44 @@ public enum ComicArchive {
             if actual > maxPageBytes { throw ComicArchiveError.pageTooLarge(page.path) }
             let (sum, overflow) = total.addingReportingOverflow(actual)
             if overflow || sum > maxTotalBytes { throw ComicArchiveError.archiveTooLarge }
-            total = sum
+            // The sizes above are what the archive says. A crafted one can claim small pages that inflate to gigabytes,
+            // so the bytes that actually come out are counted against the same limits as they are written.
+            let budget = min(maxPageBytes, maxTotalBytes - total)
+            let written: UInt64
             do {
-                _ = try archive.extract(match, to: destinations[offset])
+                written = try write(match, of: archive, to: destinations[offset], limit: budget)
+            } catch is LimitExceeded {
+                // A budget below the page limit was cut by what the archive as a whole may still take.
+                throw budget < maxPageBytes ? ComicArchiveError.archiveTooLarge : ComicArchiveError.pageTooLarge(page.path)
             } catch {
                 throw ComicArchiveError.extractionFailed(page.path)
             }
+            total += written
         }
+    }
+
+    private struct LimitExceeded: Error {}
+
+    /// Streams one file entry into `url`, stopping as soon as more than `limit` bytes have come out, whatever its header
+    /// claimed. A file cut short is removed.
+    private static func write(_ entry: Entry, of archive: Archive, to url: URL, limit: UInt64) throws -> UInt64 {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard fileManager.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        var written: UInt64 = 0
+        do {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            _ = try archive.extract(entry) { chunk in
+                written += UInt64(chunk.count)
+                if written > limit { throw LimitExceeded() }
+                try handle.write(contentsOf: chunk)
+            }
+        } catch {
+            try? fileManager.removeItem(at: url)
+            throw error
+        }
+        return written
     }
 
     static func enforceLimits(_ pages: [ArchivePage], maxPageBytes: UInt64, maxTotalBytes: UInt64) throws {
