@@ -144,10 +144,48 @@ enum ServerClient {
         if !(200..<300).contains(http.statusCode) { throw ServerError.http(http.statusCode) }
     }
 
-    static func data(_ url: URL, source: ServerSource) async throws -> Data {
+    /// How `data` uses the saved answers. Feeds and lists are asked again with If-None-Match / If-Modified-Since, so an
+    /// unchanged one comes back as a 304 with no body and the saved copy is used. Covers are shown from the saved copy
+    /// without asking. Book pages skip it: the reader keeps its own copy of each page.
+    enum CacheUse: Sendable {
+        case revalidate, reuse, none
+    }
+
+    /// Server answers kept on disk, under Caches so the system can reclaim them. Only storage: requests still go through
+    /// the shared session, and the conditional headers are set here, so a 304 always reaches `data`.
+    // URLCache is thread-safe.
+    nonisolated(unsafe) private static let saved: URLCache = {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ServerResponses", isDirectory: true)
+        return URLCache(memoryCapacity: 4 << 20, diskCapacity: 200 << 20, directory: folder)
+    }()
+
+    /// The answer saved for `url`, when it was a success.
+    private static func savedAnswer(_ url: URL) -> CachedURLResponse? {
+        guard let answer = saved.cachedResponse(for: URLRequest(url: url)),
+              let http = answer.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        return answer
+    }
+
+    /// What the server last sent for `url`, without asking it: for showing a list at once while it is asked again.
+    static func savedData(_ url: URL) -> Data? { savedAnswer(url)?.data }
+
+    static func data(_ url: URL, source: ServerSource, cache use: CacheUse = .revalidate) async throws -> Data {
+        let stored = use == .none ? nil : savedAnswer(url)
+        if use == .reuse, let stored { return stored.data }
+        var request = request(url, source: source)
+        if use != .none {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if let validators = stored?.response as? HTTPURLResponse {
+                if let tag = validators.value(forHTTPHeaderField: "ETag") { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+                if let date = validators.value(forHTTPHeaderField: "Last-Modified") { request.setValue(date, forHTTPHeaderField: "If-Modified-Since") }
+            }
+        }
         do {
-            let (data, response) = try await URLSession.shared.data(for: request(url, source: source))
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let stored, (response as? HTTPURLResponse)?.statusCode == 304 { return stored.data }
             try check(response)
+            if use != .none { saved.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url)) }
             return data
         } catch let error as ServerError {
             throw error
@@ -199,5 +237,11 @@ enum ServerClient {
     static func feed(_ url: URL, source: ServerSource) async throws -> OPDSFeed {
         let data = try await data(url, source: source)
         return try OPDSParser.parse(data, url: url)
+    }
+
+    /// The feed as the server last sent it, parsed off the main thread; nil when none was saved.
+    static func savedFeed(_ url: URL) async -> OPDSFeed? {
+        guard let data = savedData(url) else { return nil }
+        return try? OPDSParser.parse(data, url: url)
     }
 }

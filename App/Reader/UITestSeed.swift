@@ -52,6 +52,11 @@ enum UITestSeed {
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("external"))
         try? FileManager.default.removeItem(at: ExternalOfflineCache.root)
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SourceCovers"))
+        // Saved server answers and series pages show before the server is asked; a run must not see the last run's.
+        for saved in ["ServerResponses", "KomgaSeries", "NovelDetails", "NovelCovers"] {
+            try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(saved))
+        }
+        try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "NovelDetails", directoryHint: .isDirectory))
         for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, Privacy.downloadedOnlyKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey, Labs.novelsKey, NovelReaderSettings.key] {
             UserDefaults.standard.removeObject(forKey: key)
         }

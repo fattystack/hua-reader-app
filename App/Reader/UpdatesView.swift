@@ -397,8 +397,10 @@ private struct NewChaptersSegment: View {
         refreshing = true
         defer { refreshing = false }
         _ = await ChapterAlerts.refresh(container: modelContext.container, notify: false)
-        // Saved extension series open from the device, so this is one of the times their chapter lists are asked again.
+        // Saved extension series and plugin novels open from the device, so this is one of the times their chapter
+        // lists are asked again.
         await ExternalSeriesRefresh.refreshLibrary(container: modelContext.container)
+        await NovelPluginRefresh.refreshLibrary(container: modelContext.container)
     }
 
     @ViewBuilder

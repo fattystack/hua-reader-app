@@ -322,7 +322,6 @@ struct KomgaBooksView: View {
         // shortcut: Komga series carry no content type yet, so the sheet always searches manga.
         .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title, novel: false) }
         .task(id: reload) { await load() }
-        .task { await loadSimilar() }
         .komgaAlert($errorMessage)
         .fullScreenCover(item: $reading, onDismiss: { reload += 1; readingChapter = nil; chapterShift = nil }) { original in
             let book = readingChapter ?? original
@@ -512,9 +511,18 @@ struct KomgaBooksView: View {
     }
 
     private func load() async {
+        // The list as last loaded shows at once, without the spinner, while the server is asked again behind it.
+        let (server, seriesID) = (route.server.source.id, route.series.id)
+        if books.isEmpty, let kept = await KomgaSeriesSnapshot.read(server: server, series: seriesID), books.isEmpty {
+            if route.series.metadata == nil, fetched == nil { fetched = kept.series }
+            parsed = Self.parse(series)
+            books = kept.books
+            loaded = true
+        }
         do {
-            if route.series.metadata == nil {
-                fetched = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source)
+            if route.series.metadata == nil,
+               let answer: KomgaSeries = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source) {
+                fetched = answer
             }
             parsed = Self.parse(series)
             let all = try await komgaBooks(route)
@@ -524,10 +532,41 @@ struct KomgaBooksView: View {
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
             }
+            let kept = KomgaSeriesSnapshot(series: fetched, books: all)
+            Task.detached(priority: .utility) { kept.save(server: server, series: seriesID) }
         } catch {
             errorMessage = LoadFailure.reason(error)
         }
         loaded = true
+        // Off the open path: the shelf asks for 200 series, so it waits until the chapters are in.
+        if similar.isEmpty { await loadSimilar() }
+    }
+}
+
+/// A Komga series page as last loaded (the series when its route came without metadata, and the books), so it shows at
+/// once the next time while the server is asked again. Under Caches: if the system clears it, the page just loads.
+struct KomgaSeriesSnapshot: Codable, Sendable {
+    var series: KomgaSeries?
+    var books: [KomgaBook]
+
+    /// Nil for an id that isn't safe in a file name.
+    private static func file(server: UUID, series: String) -> URL? {
+        guard KomgaAPI.isValidID(series) else { return nil }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("KomgaSeries", isDirectory: true)
+            .appendingPathComponent("\(server.uuidString)-\(series).json", isDirectory: false)
+    }
+
+    /// Reads and decodes off the main thread.
+    static func read(server: UUID, series: String) async -> KomgaSeriesSnapshot? {
+        guard let saved = Self.file(server: server, series: series), let data = try? Data(contentsOf: saved) else { return nil }
+        return try? JSONDecoder().decode(KomgaSeriesSnapshot.self, from: data)
+    }
+
+    func save(server: UUID, series: String) {
+        guard let file = Self.file(server: server, series: series), let data = try? JSONEncoder().encode(self) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
     }
 }
 
@@ -654,7 +693,8 @@ struct RemoteReaderView: View {
     ) {
         self.init(cache: cache, count: count, start: start, parallel: 4, fetch: { index in
             guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
-            return try await ServerClient.data(url, source: source)
+            // The reader keeps each page in its own folder, so pages stay out of the saved answers.
+            return try await ServerClient.data(url, source: source, cache: .none)
         }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey,
            chapters: chapters, chapterID: chapterID, recordsRead: recordsRead, onOpenChapter: onOpenChapter,
            arriving: arriving, arrivalMotion: arrivalMotion)

@@ -161,6 +161,14 @@ struct OPDSFeedView: View {
         let mine = generation
         loading = true
         defer { if mine == generation { loading = false } }
+        // The feed as last seen shows at once while the server is asked again; an unchanged feed comes back as a 304.
+        var showingSaved = false
+        if !append, entries.isEmpty, let saved = await ServerClient.savedFeed(url), mine == generation {
+            entries = saved.entries
+            next = saved.next
+            if !showingSearch { search = saved.search }
+            showingSaved = true
+        }
         do {
             let feed = try await ServerClient.feed(url, source: location.source)
             guard mine == generation else { return }
@@ -169,8 +177,9 @@ struct OPDSFeedView: View {
             if !showingSearch { search = feed.search }
         } catch {
             guard mine == generation, let reason = LoadFailure.reason(error) else { return }
-            if !append { entries = [] }
-            next = nil
+            // The saved feed stays up; the alert still says the server couldn't be reached.
+            if !append, !showingSaved { entries = [] }
+            if !showingSaved { next = nil }
             errorMessage = reason
         }
     }
@@ -605,12 +614,13 @@ struct OPDSThumbnail: View {
     var body: some View {
         thumbnail
         // Downsampled off the main thread and kept in memory, so long catalog lists scroll without decoding on the main thread.
+        // The bytes are kept on disk too, so a cover seen before shows without asking the server.
         .task(id: url) {
             image = nil // a reused row must not keep the previous entry's thumbnail
             guard let url else { return }
             let key = "server:\(url.absoluteString)"
             if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
-            guard let data = try? await ServerClient.data(url, source: source),
+            guard let data = try? await ServerClient.data(url, source: source, cache: .reuse),
                   let loaded = await RemoteCoverCache.decode(data, key: key) else { return }
             image = loaded
         }

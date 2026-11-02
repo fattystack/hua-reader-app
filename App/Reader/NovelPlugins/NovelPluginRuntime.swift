@@ -171,6 +171,7 @@ final class NovelPluginRuntime: NSObject, WKNavigationDelegate {
             let descriptor = try NovelPluginReply.decode(NovelPluginDescriptor.self, from: reply ?? "")
             guard pages[pluginID] === page else { throw Self.stopped }
             page.descriptor = descriptor
+            Task.detached(priority: .utility) { NovelPlugins.saveDescriptor(descriptor, for: pluginID) }
             touch(page)
             closeIdlePages()
             return descriptor
