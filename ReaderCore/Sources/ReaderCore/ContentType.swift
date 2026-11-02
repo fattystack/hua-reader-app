@@ -7,7 +7,7 @@ public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    /// The Library switch's wording.
+    /// The wording of the Library's title and its Manga / Novels menu.
     public var label: String {
         switch self {
         case .manga: "Manga"
@@ -26,7 +26,7 @@ public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
 
 /// Experimental features, each behind a switch under More > Labs. Off by default, so a build ships with them hidden.
 public enum Labs {
-    /// EPUB novels: import, the text reader, and the Library's Manga / Novels switch.
+    /// EPUB novels: import, the text reader, and the Library's Manga / Novels menu.
     public static let novelsKey = "labs.novels"
 
     public static func novelsEnabled(_ defaults: UserDefaults = .standard) -> Bool {
