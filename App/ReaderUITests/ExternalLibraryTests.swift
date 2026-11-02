@@ -128,6 +128,8 @@ final class ExternalLibraryTests: ReaderUITestCase {
         cover.press(forDuration: 1.0)
         XCTAssertTrue(dialog.waitForExistence(timeout: 5), "with categories a hold asks first")
         XCTAssertTrue(dialog.buttons["Manage categories"].exists)
+        // One category: the card is as tall as its heading, one row and the buttons. Its list used to take a fixed 400pt.
+        XCTAssertLessThan(dialog.frame.height, 320, "the list fits its rows")
         snap("13-browse-category-dialog")
         let reading = dialog.buttons["Reading"] // More still lists a "Reading" row of its own
         reading.tap()
