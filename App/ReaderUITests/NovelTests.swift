@@ -15,16 +15,19 @@ final class NovelTests: ReaderUITestCase {
         app.launch()
     }
 
-    /// The Library opens on Manga; novels are on the other side of the switch.
-    private func librarySide(_ name: String) -> XCUIElement {
-        app.segmentedControls.buttons[name]
+    /// The Library's title is a menu of Manga and Novels. It reads "Library" with the side showing as its value.
+    private var librarySection: XCUIElement { app.buttons["library-section"].firstMatch }
+
+    /// Picks `name` from the title menu.
+    private func showSide(_ name: String) {
+        XCTAssertTrue(librarySection.waitForExistence(timeout: 10))
+        librarySection.tap()
+        let item = app.buttons[name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
     }
 
-    private func showNovels() {
-        let novels = librarySide("Novels")
-        XCTAssertTrue(novels.waitForExistence(timeout: 10))
-        novels.tap()
-    }
+    private func showNovels() { showSide("Novels") }
 
     func testLabsSwitchIsOffByDefault() {
         launch(.seeded)
@@ -75,16 +78,20 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
     }
 
-    /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked.
+    /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked. The side
+    /// is picked from the title's menu.
     func testLibrarySwitchesBetweenMangaAndNovels() {
         launchWithNovel()
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 10))
-        XCTAssertTrue(librarySide("Manga").isSelected)
+        XCTAssertEqual(librarySection.value as? String, "Manga")
         XCTAssertFalse(comicCard("Sample Novel").exists)
 
-        showNovels()
+        librarySection.tap()
+        XCTAssertTrue(app.buttons["Novels"].firstMatch.waitForExistence(timeout: 5))
+        snap("76-library-section-menu")
+        app.buttons["Novels"].firstMatch.tap()
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 5))
-        XCTAssertTrue(librarySide("Novels").isSelected)
+        XCTAssertEqual(librarySection.value as? String, "Novels")
         XCTAssertFalse(comicCard("Sample Manga").exists)
         snap("75-library-novels")
 
@@ -102,7 +109,8 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 10))
         XCTAssertFalse(comicCard("Sample Manga").exists)
 
-        librarySide("Manga").tap()
+        XCTAssertEqual(librarySection.value as? String, "Novels")
+        showSide("Manga")
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
         XCTAssertFalse(comicCard("Sample Novel").exists)
     }

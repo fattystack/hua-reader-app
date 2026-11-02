@@ -24,7 +24,7 @@ struct LibraryView: View {
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
-    /// More > Labs > Light novels. On, the Library has a Manga / Novels switch and shows one side at a time.
+    /// More > Labs > Light novels. On, the title is a Manga / Novels menu and the Library shows one side at a time.
     @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
@@ -74,7 +74,8 @@ struct LibraryView: View {
                 }
             }
             .themedPage()
-            .navigationTitle("Library")
+            // With novels on, the title is the Manga / Novels menu in the leading toolbar slot, so the bar's own goes.
+            .navigationTitle(novelsOn ? "" : "Library")
             // Large type on the same row as the ☰ pill; `.large` would put the title on its own row under the bar.
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
@@ -137,10 +138,6 @@ struct LibraryView: View {
         let resume = data.resume
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if novelsOn {
-                    // Part of the header, so it sits closer to the title than the 20pt between blocks below.
-                    sectionSwitch(state).padding(.top, 12)
-                }
                 if showPills {
                     // The 44pt tap targets add 6pt above the 32pt pills, so 14 here reads as 20 from what is above.
                     categoryPills(data.tabs, selected: data.filter).padding(.top, 14)
@@ -206,33 +203,54 @@ struct LibraryView: View {
         }
     }
 
-    /// Manga or Novels. Each side has its own grid, category counts, search results and Continue card.
-    private func sectionSwitch(_ state: LibraryScreenState) -> some View {
-        Picker("Library", selection: Binding(
-            get: { state.section },
-            set: { section in
-                var next = screen
-                next.section = section
-                stateRaw = next.json()
+    /// The title with novels on: the side showing, large, with a chevron. Tapped, it lists Manga and Novels.
+    /// Each side has its own grid, category counts, search results and Continue card.
+    private func sectionMenu(_ state: LibraryScreenState) -> some View {
+        Menu {
+            Picker("Library", selection: Binding(
+                get: { state.section },
+                set: { section in
+                    var next = screen
+                    next.section = section
+                    stateRaw = next.json()
+                }
+            )) {
+                ForEach(ContentType.allCases) { type in
+                    Label(type.label, systemImage: symbol(type)).tag(type)
+                }
             }
-        )) {
-            ForEach(ContentType.allCases) { type in
-                Text(type.label).tag(type)
+        } label: {
+            HStack(alignment: .center, spacing: 6) {
+                Text(state.section.label)
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Theme.label)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.secondary)
             }
+            .lineLimit(1)
+            // The ☰ pill keeps 206pt on the right, so the title stops growing a step above the default size.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .fixedSize()
+            .contentShape(Rectangle())
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.margin)
+        .accessibilityLabel("Library")
+        .accessibilityValue(state.section.label)
+        .accessibilityHint("Switches between manga and novels")
         .accessibilityIdentifier("library-section")
+    }
+
+    private func symbol(_ type: ContentType) -> String {
+        switch type {
+        case .manga: "books.vertical"
+        case .novel: "text.book.closed"
+        }
     }
 
     /// The side showing has no series, while the other side does (an empty Library shows `emptyLibrary`).
     private func emptySide(_ side: ContentType) -> some View {
         ContentUnavailableView {
-            switch side {
-            case .manga: Label("No manga yet", systemImage: "books.vertical")
-            case .novel: Label("No novels yet", systemImage: "text.book.closed")
-            }
+            Label(side == .novel ? "No novels yet" : "No manga yet", systemImage: symbol(side))
         } description: {
             switch side {
             case .manga: Text("Import CBZ, ZIP, PDF or images from Files or iCloud Drive, or add a series from Browse.")
@@ -468,9 +486,16 @@ struct LibraryView: View {
     @ToolbarContentBuilder
     private func toolbar(_ state: LibraryScreenState) -> some ToolbarContent {
         // The pill draws its own glass; on iOS 26 the item's shared background would add a second, 206pt-wide one.
+        // The title menu is plain large type, like the title it stands in for, so it goes without one too.
         if #available(iOS 26, *) {
+            if novelsOn {
+                ToolbarItem(placement: .topBarLeading) { sectionMenu(state) }.sharedBackgroundVisibility(.hidden)
+            }
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }.sharedBackgroundVisibility(.hidden)
         } else {
+            if novelsOn {
+                ToolbarItem(placement: .topBarLeading) { sectionMenu(state) }
+            }
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }
         }
     }
@@ -732,7 +757,7 @@ private struct LibraryFeed: View, Equatable {
             extensions: extensions, novelPlugins: novelPlugins, downloadedOnly: downloadedOnly
         ).build(
             state: state,
-            // With novels off there is no switch, so the Library keeps both, as it did before the switch.
+            // With novels off there is no Manga / Novels menu, so the Library keeps both, as it did before the menu.
             type: novelsOn ? state.section : nil,
             filter: filter,
             query: query,
