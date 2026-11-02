@@ -70,8 +70,9 @@ enum NovelChapterStore {
         return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(NovelPluginDetail.self, from: $0) }
     }
 
-    /// The novel's page as last fetched, for any novel opened, so its page shows at once next time while the source is
-    /// asked again. Kept under Caches: the system may clear it, and then the page simply loads from the source.
+    /// The novel's page as last fetched, for any novel opened, so its page shows at once next time. Kept under Caches:
+    /// the system may clear it, and then the page simply loads from the source. A Library novel's goes to
+    /// `libraryDetailURL` instead.
     static func cachedDetailURL(novelKey: String) -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent("NovelDetails", isDirectory: true).appendingPathComponent(novelKey + ".json")
@@ -84,13 +85,64 @@ enum NovelChapterStore {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// The cached page, else the copy kept with downloads.
-    static func readCachedDetail(novelKey: String) -> NovelPluginDetail? {
-        if let data = try? Data(contentsOf: cachedDetailURL(novelKey: novelKey)),
-           let detail = try? JSONDecoder().decode(NovelPluginDetail.self, from: data) {
-            return detail
+    /// A Library novel's page as last fetched, under Application Support so the system never clears it.
+    static func libraryDetailURL(novelKey: String) -> URL {
+        URL.applicationSupportDirectory.appending(path: "NovelDetails", directoryHint: .isDirectory).appending(path: novelKey + ".json")
+    }
+
+    private static func detailCopies(novelKey: String) -> [URL] {
+        [
+            cachedDetailURL(novelKey: novelKey), libraryDetailURL(novelKey: novelKey),
+            folder(novelKey: novelKey).appendingPathComponent("novel.json", isDirectory: false),
+        ]
+    }
+
+    /// The newest saved copy of the novel's page and when it was fetched. Each copy is written when the source answers,
+    /// so its file date is when its list was fetched. Reads the disk: call it off the main thread.
+    static func readSavedDetail(novelKey: String) -> (detail: NovelPluginDetail, fetchedAt: Date)? {
+        let dated = detailCopies(novelKey: novelKey).compactMap { url -> (url: URL, date: Date)? in
+            guard let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return nil }
+            return (url, date)
         }
-        return readDetail(novelKey: novelKey)
+        for copy in dated.sorted(by: { $0.date > $1.date }) {
+            if let data = try? Data(contentsOf: copy.url), let detail = try? JSONDecoder().decode(NovelPluginDetail.self, from: data) {
+                return (detail, copy.date)
+            }
+        }
+        return nil
+    }
+
+    /// The newest saved copy of the novel's page.
+    static func readCachedDetail(novelKey: String) -> NovelPluginDetail? {
+        readSavedDetail(novelKey: novelKey)?.detail
+    }
+
+    /// Saves what the source just answered: Application Support for a Library novel, Caches otherwise, and beside its
+    /// downloads when there are any, so they still list offline.
+    static func saveFetchedDetail(_ detail: NovelPluginDetail, novelKey: String, inLibrary: Bool, withDownloads: Bool) {
+        if inLibrary {
+            guard let data = try? JSONEncoder().encode(detail) else { return }
+            let url = libraryDetailURL(novelKey: novelKey)
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        } else {
+            saveCachedDetail(detail, novelKey: novelKey)
+        }
+        if withDownloads { saveDetail(detail, novelKey: novelKey) }
+    }
+
+    /// A novel just added to the Library: its newest saved page is copied out of Caches, keeping its date, so it stays
+    /// when the system clears Caches and its next refresh is still due on time.
+    static func keepForLibrary(novelKey: String) {
+        let kept = libraryDetailURL(novelKey: novelKey)
+        let cached = cachedDetailURL(novelKey: novelKey)
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: cached.path) else { return }
+        let date = { (url: URL) in (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+        if let keptDate = date(kept), let cachedDate = date(cached), keptDate >= cachedDate { return }
+        try? fileManager.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fileManager.removeItem(at: kept)
+        try? fileManager.copyItem(at: cached, to: kept)
     }
 
     /// The file names in a novel's folder: what is downloaded.

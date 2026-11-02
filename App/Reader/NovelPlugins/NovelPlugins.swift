@@ -14,6 +14,22 @@ enum NovelPlugins {
     static func folder(_ pluginID: String) -> URL { root.appending(path: pluginID, directoryHint: .isDirectory) }
     static func codeURL(_ pluginID: String) -> URL { folder(pluginID).appending(path: "index.js") }
     static func storageURL(_ pluginID: String) -> URL { folder(pluginID).appending(path: "storage.json") }
+    static func descriptorURL(_ pluginID: String) -> URL { folder(pluginID).appending(path: "descriptor.json") }
+
+    /// What the plugin said about itself when its script last loaded (its name, site, and the headers covers need), so
+    /// covers and a saved novel's page don't start the plugin's web view just to ask. Nil before its first load.
+    static func savedDescriptor(_ pluginID: String) -> NovelPluginDescriptor? {
+        guard NovelPluginRepo.isValidID(pluginID), let data = try? Data(contentsOf: descriptorURL(pluginID)) else { return nil }
+        return try? JSONDecoder().decode(NovelPluginDescriptor.self, from: data)
+    }
+
+    /// Kept beside the installed script, so uninstalling removes it too. Skipped while the plugin isn't on disk yet
+    /// (install checks the script loads before writing it); the first load after that saves it.
+    static func saveDescriptor(_ descriptor: NovelPluginDescriptor, for pluginID: String) {
+        guard NovelPluginRepo.isValidID(pluginID), FileManager.default.fileExists(atPath: codeURL(pluginID).path),
+              let data = try? JSONEncoder().encode(descriptor) else { return }
+        try? data.write(to: descriptorURL(pluginID), options: .atomic)
+    }
 
     static func package(_ pluginID: String) -> String { packagePrefix + pluginID }
 

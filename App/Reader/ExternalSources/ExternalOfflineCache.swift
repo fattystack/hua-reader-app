@@ -4,7 +4,7 @@ import Foundation
 /// What sources last answered, kept in Application Support so covers, chapter lists and page lists still show
 /// without a connection. The system never purges this folder, unlike Caches.
 // Only covers of Library series and opened series pages are kept here; browse and search covers go to Caches.
-// shortcut: kept entries are never evicted or refreshed; add a size cap or a refetch if that ever matters.
+// shortcut: kept entries are never evicted; add a size cap if that ever matters.
 enum ExternalOfflineCache {
     static var root: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -112,6 +112,21 @@ enum ExternalOfflineCache {
         updates.setObject(Remembered(update), forKey: key, cost: max(1, update.chapters.count))
     }
 
+    /// When a saved series page was last checked against its source, and a digest of what the source said.
+    struct SeriesStamp: Codable, Sendable {
+        var fetchedAt: Date
+        /// SHA-256 of the stable encoding of the whole answer: details, chapters, and the source's memos.
+        var digest: String
+    }
+
+    private final class RememberedStamp: @unchecked Sendable {
+        let stamp: SeriesStamp
+        init(_ stamp: SeriesStamp) { self.stamp = stamp }
+    }
+
+    // NSCache is thread-safe.
+    nonisolated(unsafe) private static let stamps = NSCache<NSString, RememberedStamp>()
+
     /// Saves are encoded and written here, one at a time and in order: a list of thousands of chapters takes a while.
     private static let writes = DispatchQueue(label: "SourceCache.series", qos: .utility)
 
@@ -138,6 +153,50 @@ enum ExternalOfflineCache {
         remember(update, key: updateKey(pkg: pkg, source: source, seriesURL: seriesURL))
         let url = file("series", pkg, String(source), seriesURL)
         writes.async { Self.store(update, at: url) }
+    }
+
+    /// The saved series page and its stamp; the stamp is nil for a page saved before stamps were kept.
+    /// Reads the disk on a miss: call it off the main thread.
+    static func saved(pkg: String, source: Int, seriesURL: String) -> (update: ExternalUpdate, stamp: SeriesStamp?)? {
+        guard let cached = update(pkg: pkg, source: source, seriesURL: seriesURL) else { return nil }
+        return (cached, stamp(pkg: pkg, source: source, seriesURL: seriesURL))
+    }
+
+    /// Reads the disk on a miss: call it off the main thread.
+    static func stamp(pkg: String, source: Int, seriesURL: String) -> SeriesStamp? {
+        let key = updateKey(pkg: pkg, source: source, seriesURL: seriesURL)
+        if let hit = stamps.object(forKey: key) { return hit.stamp }
+        guard let found = read(SeriesStamp.self, at: file("series-stamps", pkg, String(source), seriesURL)) else { return nil }
+        stamps.setObject(RememberedStamp(found), forKey: key)
+        return found
+    }
+
+    /// The same answer always gives the same digest: keys are sorted, so a memo's dictionary can't reorder it.
+    static func digest(of update: ExternalUpdate) -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(update) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Saves what the source answered unless the saved copy already holds exactly that, and notes either way that the
+    /// source was just asked. True when the answer changed (or there was no saved copy), so the caller redraws only then.
+    /// Encodes the whole answer for the digest: call it off the main thread.
+    static func saveIfChanged(_ update: ExternalUpdate, pkg: String, source: Int, seriesURL: String, now: Date = .now) -> Bool {
+        let answered = Self.digest(of: update)
+        let old = Self.stamp(pkg: pkg, source: source, seriesURL: seriesURL)
+        let key = updateKey(pkg: pkg, source: source, seriesURL: seriesURL)
+        let page = Self.file("series", pkg, String(source), seriesURL)
+        // The page itself must still be there (in memory, or on disk) for the stamp to stand for it.
+        let held = updates.object(forKey: key) != nil || FileManager.default.fileExists(atPath: page.path)
+        let unchanged = answered != nil && old?.digest == answered && held
+        if !unchanged { saveUpdate(update, pkg: pkg, source: source, seriesURL: seriesURL) }
+        let checked = SeriesStamp(fetchedAt: now, digest: answered ?? "")
+        stamps.setObject(RememberedStamp(checked), forKey: key)
+        // After the page's own write, on the same queue: a stamp never vouches for a page not yet on disk.
+        let stampFile = Self.file("series-stamps", pkg, String(source), seriesURL)
+        writes.async { Self.store(checked, at: stampFile) }
+        return !unchanged
     }
 
     // MARK: Chapter page lists (the streamed images themselves stay in Caches, under the reader's folder)

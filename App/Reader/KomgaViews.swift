@@ -322,7 +322,6 @@ struct KomgaBooksView: View {
         // shortcut: Komga series carry no content type yet, so the sheet always searches manga.
         .sheet(isPresented: $tracking) { TrackingSheet(series: route.series.title, novel: false) }
         .task(id: reload) { await load() }
-        .task { await loadSimilar() }
         .komgaAlert($errorMessage)
         .fullScreenCover(item: $reading, onDismiss: { reload += 1; readingChapter = nil; chapterShift = nil }) { original in
             let book = readingChapter ?? original
@@ -512,9 +511,18 @@ struct KomgaBooksView: View {
     }
 
     private func load() async {
+        // The list as last loaded shows at once, without the spinner, while the server is asked again behind it.
+        let (server, seriesID) = (route.server.source.id, route.series.id)
+        if books.isEmpty, let kept = await KomgaSeriesSnapshot.read(server: server, series: seriesID), books.isEmpty {
+            if route.series.metadata == nil, fetched == nil { fetched = kept.series }
+            parsed = Self.parse(series)
+            books = kept.books
+            loaded = true
+        }
         do {
-            if route.series.metadata == nil {
-                fetched = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source)
+            if route.series.metadata == nil,
+               let answer: KomgaSeries = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source) {
+                fetched = answer
             }
             parsed = Self.parse(series)
             let all = try await komgaBooks(route)
@@ -524,10 +532,41 @@ struct KomgaBooksView: View {
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
             }
+            let kept = KomgaSeriesSnapshot(series: fetched, books: all)
+            Task.detached(priority: .utility) { kept.save(server: server, series: seriesID) }
         } catch {
             errorMessage = LoadFailure.reason(error)
         }
         loaded = true
+        // Off the open path: the shelf asks for 200 series, so it waits until the chapters are in.
+        if similar.isEmpty { await loadSimilar() }
+    }
+}
+
+/// A Komga series page as last loaded (the series when its route came without metadata, and the books), so it shows at
+/// once the next time while the server is asked again. Under Caches: if the system clears it, the page just loads.
+struct KomgaSeriesSnapshot: Codable, Sendable {
+    var series: KomgaSeries?
+    var books: [KomgaBook]
+
+    /// Nil for an id that isn't safe in a file name.
+    private static func file(server: UUID, series: String) -> URL? {
+        guard KomgaAPI.isValidID(series) else { return nil }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("KomgaSeries", isDirectory: true)
+            .appendingPathComponent("\(server.uuidString)-\(series).json", isDirectory: false)
+    }
+
+    /// Reads and decodes off the main thread.
+    static func read(server: UUID, series: String) async -> KomgaSeriesSnapshot? {
+        guard let saved = Self.file(server: server, series: series), let data = try? Data(contentsOf: saved) else { return nil }
+        return try? JSONDecoder().decode(KomgaSeriesSnapshot.self, from: data)
+    }
+
+    func save(server: UUID, series: String) {
+        guard let file = Self.file(server: server, series: series), let data = try? JSONEncoder().encode(self) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
     }
 }
 
@@ -542,6 +581,8 @@ struct RemoteReaderView: View {
     let start: Int
     /// Bytes of a 0-based page.
     let fetch: (Int) async throws -> Data
+    /// Pages downloaded at once. A server takes several; an extension's engine handles one request at a time.
+    let parallel: Int
     let save: (Int) async throws -> Void
     /// Called each time the reader reaches the last page.
     let finished: () -> Void
@@ -592,6 +633,8 @@ struct RemoteReaderView: View {
     @State private var have: Set<Int> = []
     @State private var sizes: [Int: PixelSize] = [:]
     @State private var mode = ReadingMode.ltr
+    /// The mode was guessed from fewer than three page shapes, and nobody has picked one since.
+    @State private var guessingMode = false
     /// Hidden when the chapter opens. A center tap shows the bars. The loading cover keeps its own close button.
     @State private var chrome = false
     @State private var showDisplay = false
@@ -609,7 +652,8 @@ struct RemoteReaderView: View {
     @State private var browser: BrowserRequest?
 
     init(
-        cache: String?, count: Int, start: Int, fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
+        cache: String?, count: Int, start: Int, parallel: Int = 1,
+        fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
         finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server",
         title: String? = nil, series: String? = nil, modeKey: String? = nil,
         chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true,
@@ -619,6 +663,7 @@ struct RemoteReaderView: View {
         self.cache = cache
         self.count = count
         self.start = start
+        self.parallel = max(1, parallel)
         self.fetch = fetch
         self.save = save
         self.finished = finished
@@ -646,9 +691,10 @@ struct RemoteReaderView: View {
         onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
         arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
     ) {
-        self.init(cache: cache, count: count, start: start, fetch: { index in
+        self.init(cache: cache, count: count, start: start, parallel: 4, fetch: { index in
             guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
-            return try await ServerClient.data(url, source: source)
+            // The reader keeps each page in its own folder, so pages stay out of the saved answers.
+            return try await ServerClient.data(url, source: source, cache: .none)
         }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey,
            chapters: chapters, chapterID: chapterID, recordsRead: recordsRead, onOpenChapter: onOpenChapter,
            arriving: arriving, arrivalMotion: arrivalMotion)
@@ -743,6 +789,7 @@ struct RemoteReaderView: View {
             ReaderSettingsSheet(
                 mode: Binding(get: { mode }, set: { pick in
                     mode = pick
+                    guessingMode = false
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
@@ -993,21 +1040,41 @@ struct RemoteReaderView: View {
         Task { try? await save(last) }
     }
 
-    /// The saved mode for the series, else the user's fixed default, else a guess from the page shapes.
-    /// Streamed books always read left to right before modes existed, so only the webtoon guess changes that.
-    private func initialMode() -> ReadingMode {
+    /// The saved mode for the series, else the user's fixed default. Nil leaves it to `guessedMode`.
+    private func chosenMode() -> ReadingMode? {
         if let modeKey, let saved = UserDefaults.standard.string(forKey: Self.modeDefaultsKey(modeKey)).flatMap(ReadingMode.init(rawValue:)) {
             return saved
         }
-        if let fixed = UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey).flatMap(ReadingMode.init(rawValue:)) {
-            return fixed
-        }
-        return ReadingMode.suggested(for: Array(sizes.values)) == .vertical ? .vertical : .ltr
+        return UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey).flatMap(ReadingMode.init(rawValue:))
     }
 
-    /// Downloads pages from the saved one onward into the caches folder, showing the book once the first few are in.
-    // shortcut: pages are fetched one at a time and never evicted; a very fast swipe can outrun the download,
-    // and the folder is left to the system to purge. Fetch in parallel and re-trigger loads if that bites.
+    /// A guess from the page shapes known so far.
+    /// Streamed books always read left to right before modes existed, so only the webtoon guess changes that.
+    private func guessedMode() -> ReadingMode {
+        ReadingMode.suggested(for: Array(sizes.values)) == .vertical ? .vertical : .ltr
+    }
+
+    /// Shows the book once the page it opens on is in. Once: a Retry runs `open` again and must not send the reader
+    /// back to the first page.
+    private func showIfReady(at first: Int, files: [URL]) {
+        guard urls.isEmpty, have.contains(first) else { return }
+        if let chosen = chosenMode() {
+            mode = chosen
+        } else {
+            mode = guessedMode()
+            guessingMode = sizes.count < min(3, count)
+        }
+        page = first
+        sent = first
+        visited = first
+        urls = files
+        visit(first)
+    }
+
+    /// Downloads the chapter's pages into the caches folder, showing the book as soon as the page it opens on is in.
+    /// Each free download slot takes the missing page nearest the reader (`PageFetchOrder`), so after a jump ahead
+    /// that page comes next; `parallel` pages download at once.
+    // shortcut: pages are never evicted, and the folder is left to the system to purge.
     private func open() async {
         guard count > 0 else { return dismiss() }
         guard let cache else {
@@ -1034,6 +1101,7 @@ struct RemoteReaderView: View {
             }.value
             have = scanned.0
             sizes.merge(scanned.1) { old, _ in old }
+            showIfReady(at: first, files: files)
             // Each change to `have` or `sizes` redraws the reader, so downloaded pages are shown in small batches.
             var arrived: [(index: Int, size: PixelSize?)] = []
             var published = ContinuousClock.now
@@ -1044,30 +1112,46 @@ struct RemoteReaderView: View {
                 }
                 arrived.removeAll()
                 published = .now
+                // One page can be a credits page in front of a webtoon strip, so a guess from it is made again once
+                // three pages are in, as long as the reader is still on the page it opened on.
+                if guessingMode, sizes.count >= min(3, count) {
+                    guessingMode = false
+                    if page == first { mode = guessedMode() }
+                }
             }
             // Pages already downloaded are shown even when a later page fails.
             defer { publish() }
-            for step in 0..<count {
-                let index = (first + step) % count
-                if !have.contains(index), !arrived.contains(where: { $0.index == index }) {
-                    let data = try await fetch(index)
-                    let file = files[index]
-                    let size = try await Task.detached(priority: .userInitiated) { () throws -> PixelSize? in
-                        try data.write(to: file, options: .atomic)
-                        return ImageHeader.pixelSize(of: data)
-                    }.value
-                    arrived.append((index, size))
-                    // The first pages, and any page near where the reader is, show at once.
-                    if step <= 2 || abs(index - page) <= 2 || ContinuousClock.now - published > .milliseconds(400) { publish() }
-                }
-                // Once: a Retry runs this again and must not send the reader back to the first page.
-                if step == min(2, count - 1), urls.isEmpty {
-                    mode = initialMode()
-                    page = first
-                    sent = first
-                    visited = first
-                    urls = files
-                    visit(first)
+            try await withThrowingTaskGroup(of: (index: Int, size: PixelSize?).self) { group in
+                // Pages being downloaded or already downloaded by this run.
+                var claimed = Set<Int>()
+                var running = 0
+                var downloaded = 0
+                while true {
+                    // Picked when a slot frees up, so a page turn meanwhile moves what comes next.
+                    while running < parallel, let index = PageFetchOrder.next(
+                        reader: urls.isEmpty ? first : page, count: count, isDone: { have.contains($0) || claimed.contains($0) }
+                    ) {
+                        claimed.insert(index)
+                        running += 1
+                        let file = files[index]
+                        group.addTask { @MainActor in
+                            let data = try await fetch(index)
+                            let size = try await Task.detached(priority: .userInitiated) { () throws -> PixelSize? in
+                                try data.write(to: file, options: .atomic)
+                                return ImageHeader.pixelSize(of: data)
+                            }.value
+                            return (index, size)
+                        }
+                    }
+                    guard let done = try await group.next() else { break }
+                    running -= 1
+                    downloaded += 1
+                    arrived.append(done)
+                    // The opening page, the first few, and any page near where the reader is show at once.
+                    if urls.isEmpty || downloaded <= 3 || abs(done.index - page) <= 2 || ContinuousClock.now - published > .milliseconds(400) {
+                        publish()
+                    }
+                    showIfReady(at: first, files: files)
                 }
             }
         } catch {

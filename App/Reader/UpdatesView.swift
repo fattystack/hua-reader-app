@@ -397,6 +397,13 @@ private struct NewChaptersSegment: View {
         refreshing = true
         defer { refreshing = false }
         _ = await ChapterAlerts.refresh(container: modelContext.container, notify: false)
+        // Saved extension series and plugin novels open from the device, so this is one of the times their chapter
+        // lists are asked again. A large Library from one source takes minutes, so it carries on after the spinner.
+        let container = modelContext.container
+        Task {
+            await ExternalSeriesRefresh.refreshLibrary(container: container)
+            await NovelPluginRefresh.refreshLibrary(container: container)
+        }
     }
 
     @ViewBuilder

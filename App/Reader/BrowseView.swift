@@ -670,8 +670,9 @@ private struct SourceRow: View {
         self.push = push
         self.pin = pin
         self.settings = settings
-        // Komga always has Latest, so the menu item is there on the first frame.
-        _latest = State(initialValue: source.komga.map { .komgaLatest($0) })
+        // Komga always has Latest, and an OPDS or Kavita root asked earlier this launch is remembered, so the menu
+        // item is there on the first frame.
+        _latest = State(initialValue: source.komga.map { BrowseRoute.komgaLatest($0) } ?? BrowseLatestCatalogs.known(Self.latestKey(source))?.route)
     }
 
     var body: some View {
@@ -682,8 +683,12 @@ private struct SourceRow: View {
                 Button("Source settings", systemImage: "gearshape", action: settings)
             }
             .task {
-                guard source.komga == nil, source.catalogRoot != nil else { return }
-                latest = await latestRoute()
+                // Once per launch: the row appears again on every scroll and tab switch, and a root feed rarely changes.
+                let key = Self.latestKey(source)
+                guard source.komga == nil, source.catalogRoot != nil, BrowseLatestCatalogs.known(key) == nil else { return }
+                guard let found = await latestRoute() else { return } // not reached: asked again next time
+                BrowseLatestCatalogs.remember(found.route, for: key)
+                latest = found.route
             }
     }
 
@@ -702,12 +707,31 @@ private struct SourceRow: View {
         }
     }
 
-    /// Komga always has one; OPDS and Kavita only when the root feed lists a "New" or "Latest" catalog.
-    private func latestRoute() async -> BrowseRoute? {
-        if let komga = source.komga { return .komgaLatest(komga) }
-        guard let root = source.catalogRoot,
-              let feed = try? await ServerClient.feed(root, source: source.source),
-              let entry = feed.latest, let url = entry.navigation else { return nil }
-        return .opds(OPDSLocation(source: source.source, url: url, title: entry.title))
+    private static func latestKey(_ source: BrowseSource) -> String {
+        "\(source.source.id.uuidString)\n\(source.catalogRoot?.absoluteString ?? "")"
     }
+
+    /// Komga always has one; OPDS and Kavita only when the root feed lists a "New" or "Latest" catalog.
+    /// Nil when the root feed couldn't be read; a found answer with no route is a feed without one.
+    private func latestRoute() async -> BrowseLatestCatalogs.Found? {
+        if let komga = source.komga { return BrowseLatestCatalogs.Found(route: .komgaLatest(komga)) }
+        guard let root = source.catalogRoot, let feed = try? await ServerClient.feed(root, source: source.source) else { return nil }
+        guard let entry = feed.latest, let url = entry.navigation else { return BrowseLatestCatalogs.Found(route: nil) }
+        return BrowseLatestCatalogs.Found(route: .opds(OPDSLocation(source: source.source, url: url, title: entry.title)))
+    }
+}
+
+/// The Latest catalog each OPDS and Kavita server's root feed lists, asked once per launch.
+@MainActor
+enum BrowseLatestCatalogs {
+    struct Found {
+        let route: BrowseRoute?
+    }
+
+    private static var found: [String: Found] = [:]
+
+    /// Nil when this root hasn't been asked yet this launch.
+    static func known(_ key: String) -> Found? { found[key] }
+
+    static func remember(_ route: BrowseRoute?, for key: String) { found[key] = Found(route: route) }
 }

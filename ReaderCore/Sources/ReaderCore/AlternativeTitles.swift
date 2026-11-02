@@ -213,6 +213,6 @@ public struct TitlePreferences: Equatable, Sendable {
 
     /// True when `query` is in the title or any alternative title, so hidden titles still match a search.
     public static func matches(_ query: String, title: String, alternativeTitles: [String] = []) -> Bool {
-        ([title] + alternativeTitles).contains { $0.localizedCaseInsensitiveContains(query) }
+        TitleSearch.matches(TitleSearch.Query(query), title: title, alternativeTitles: alternativeTitles)
     }
 }

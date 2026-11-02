@@ -119,10 +119,18 @@ struct NovelPluginCover: View {
             guard let url, !url.isEmpty else { return }
             let key = "novel:\(pluginID):\(url)"
             if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
-            guard let data = await Self.load(url, pluginID: pluginID),
+            guard let data = await Self.bytes(url, pluginID: pluginID, key: key),
                   let loaded = await RemoteCoverCache.decode(data, key: key), !Task.isCancelled else { return }
             image = loaded
         }
+    }
+
+    /// The cover's bytes: the copy on disk when it was fetched before, else the source's, which is then kept on disk.
+    private static func bytes(_ text: String, pluginID: String, key: String) async -> Data? {
+        if let kept = await Task.detached(priority: .userInitiated, operation: { NovelCoverStore.read(key) }).value { return kept }
+        guard let data = await load(text, pluginID: pluginID) else { return nil }
+        if !text.hasPrefix("data:") { Task.detached(priority: .utility) { NovelCoverStore.save(data, key: key) } }
+        return data
     }
 
     /// The cover's bytes; decoding happens off the main thread in `RemoteCoverCache`.
@@ -134,13 +142,33 @@ struct NovelPluginCover: View {
         guard let url = NovelPluginRepo.webURL(text), !NovelPluginFetch.isLocal(url) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
-        if let headers = try? await NovelPluginRuntime.shared.descriptor(pluginID).imageHeaders {
-            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        }
+        // The headers saved when the plugin last loaded: a grid of covers doesn't start its web view to ask.
+        let saved = await Task.detached(priority: .userInitiated, operation: { NovelPlugins.savedDescriptor(pluginID) }).value
+        let headers: [String: String]?
+        if let saved { headers = saved.imageHeaders } else { headers = try? await NovelPluginRuntime.shared.descriptor(pluginID).imageHeaders }
+        for (key, value) in headers ?? [:] { request.setValue(value, forHTTPHeaderField: key) }
         // The plugin's own session: its headers and cookies never reach the app's shared jar.
         guard let (data, response) = try? await NovelPluginFetch.session(for: pluginID).data(for: request, delegate: LocalRedirectGuard()),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maxBytes else { return nil }
         return data
+    }
+}
+
+/// Plugin novel covers kept on disk, so a cover seen before shows without a request. Under Caches, so the system can
+/// reclaim them.
+enum NovelCoverStore {
+    private static func file(_ key: String) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NovelCovers", isDirectory: true)
+            .appendingPathComponent(NovelChapterStore.hash(key), isDirectory: false)
+    }
+
+    static func read(_ key: String) -> Data? { try? Data(contentsOf: file(key)) }
+
+    static func save(_ data: Data, key: String) {
+        let url = file(key)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 }
 
@@ -540,7 +568,7 @@ struct NovelPluginNovelView: View {
             NovelBookReader { book(start: start.location) }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .refreshable { await load(force: true) }
     }
 
     private var about: SeriesAboutInfo {
@@ -649,6 +677,8 @@ struct NovelPluginNovelView: View {
     private func addToLibrary() {
         guard entry?.inLibrary != true else { return }
         SavedSeries.addNovelPlugin(modelContext, pluginID: route.pluginID, novel: novel, chapterCount: chapters.count)
+        let key = novelKey
+        Task.detached(priority: .utility) { NovelChapterStore.keepForLibrary(novelKey: key) }
         AccessibilityNotification.Announcement("Added to Library").post()
     }
 
@@ -673,17 +703,31 @@ struct NovelPluginNovelView: View {
         )
     }
 
-    /// The novel's page, then the rest of its chapter list one page at a time, for sources that split it.
-    private func load() async {
+    /// The novel's page, then the rest of its chapter list one page at a time, for sources that split it. A saved page
+    /// younger than `CacheFreshness.maxAge` is shown as it is, without starting the plugin; a pull (`force`) asks anyway.
+    private func load(force: Bool = false) async {
         let runtime = NovelPluginRuntime.shared
         let key = novelKey
-        // The page as last seen shows at once; the source is asked again behind it.
-        if detail == nil, let cached = await Task.detached(priority: .userInitiated, operation: {
-            NovelChapterStore.readCachedDetail(novelKey: key)
-        }).value, detail == nil, !cached.chapters.isEmpty {
-            detail = cached
-            chapters = cached.chapters
+        let pluginID = route.pluginID
+        // The page as last seen shows at once.
+        let kept = await Task.detached(priority: .userInitiated, operation: {
+            NovelChapterStore.readSavedDetail(novelKey: key)
+        }).value
+        if detail == nil, let kept, detail == nil, !kept.detail.chapters.isEmpty {
+            detail = kept.detail
+            chapters = kept.detail.chapters
             showingCached = true
+        }
+        if sourceName.isEmpty, let saved = await Task.detached(priority: .userInitiated, operation: {
+            NovelPlugins.savedDescriptor(pluginID)
+        }).value {
+            sourceName = saved.name
+        }
+        // A recent saved list is the list: no hidden web view, and no chapter pages asked for.
+        guard force || chapters.isEmpty || CacheFreshness.needsRefresh(fetchedAt: kept?.fetchedAt) else {
+            showingCached = false
+            failure = nil
+            return
         }
         // While a cached list is up, a paged source's first page would replace thousands of chapters with a few
         // dozen; the cached list stays until the fresh one is complete.
@@ -736,9 +780,9 @@ struct NovelPluginNovelView: View {
             saved.chapters = chapters
             let key = novelKey
             let keepWithDownloads = downloads.hasAny(novelKey: key)
+            let inLibrary = entry?.inLibrary == true
             Task.detached(priority: .utility) {
-                NovelChapterStore.saveCachedDetail(saved, novelKey: key)
-                if keepWithDownloads { NovelChapterStore.saveDetail(saved, novelKey: key) }
+                NovelChapterStore.saveFetchedDetail(saved, novelKey: key, inLibrary: inLibrary, withDownloads: keepWithDownloads)
             }
         }
         if let entry, entry.inLibrary, !chapters.isEmpty, entry.chapterCount != chapters.count {

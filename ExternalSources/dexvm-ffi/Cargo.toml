@@ -21,7 +21,9 @@ rquickjs = { version = "0.12.2", features = ["bindgen"] }
 miniz_oxide = "0.8"
 
 [profile.release]
-opt-level = "z"
+# Speed over size. On a replayed source session the interpreter ran about 1.8x faster than at "z", and the iOS
+# static library was smaller too (59.3 MB against 66.0 MB).
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "unwind"
