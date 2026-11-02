@@ -163,7 +163,15 @@ import Testing
         let links = "Story.\n\n---\n\nOriginal Webcomic:\n- Digital\n- Volumes\n\nOfficial Translations:\n- Japanese\n- Spanish\n- Korean:\n- Daum\n- KakaoPage"
         let parsed = SeriesDescription.parse(links)
         #expect(parsed.alternativeTitles.isEmpty)
-        #expect(parsed.summary == links)
+        // The whole section after the rule is link names with their links gone, so it leaves the summary.
+        #expect(parsed.summary == "Story.")
+        // Without a rule, or with prose after it, the text stays.
+        let unruled = "Story.\n\nOfficial Translations:\n- Japanese\n- Spanish"
+        #expect(SeriesDescription.parse(unruled).summary == unruled)
+        let prose = "Story.\n\n---\n\nNote:\nUpdates every Monday."
+        #expect(SeriesDescription.parse(prose).summary == prose)
+        // A bare bullet list after the rule is still a title list.
+        #expect(SeriesDescription.parse("Story.\n\n---\n- One\n- Two").alternativeTitles == ["One", "Two"])
         // A labelled list, or one with a bullet that is itself a label, is not a closing run of titles.
         #expect(SeriesDescription.parse("Story.\n\nTranslations:\n- Japanese\n- Spanish").alternativeTitles.isEmpty)
         #expect(SeriesDescription.parse("Story.\n\n- Korean:\n- Daum\n- KakaoPage").alternativeTitles.isEmpty)
