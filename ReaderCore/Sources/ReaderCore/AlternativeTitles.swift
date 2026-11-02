@@ -56,6 +56,7 @@ public struct SeriesDescription: Equatable, Sendable {
                 kept.append(trimmed)
             }
         }
+        dropLinkSection(&kept)
         var end = kept.count
         var closing: [String] = []
         while end > 0 {
@@ -80,6 +81,17 @@ public struct SeriesDescription: Equatable, Sendable {
             .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return SeriesDescription(summary: summary, alternativeTitles: titles, stats: stats)
+    }
+
+    /// Removes a closing "---" section made only of labels ("Official Translations:") and short bullets: the link list a
+    /// MangaDex-style description ends with, left as bare names once a source strips the links. Needs one label, so a
+    /// bare bullet list after the rule is still read as titles.
+    private static func dropLinkSection(_ kept: inout [String]) {
+        guard let rule = kept.lastIndex(where: { $0.count >= 3 && Set($0).count == 1 && "-*_".contains($0.first!) }) else { return }
+        let rest = kept[(rule + 1)...].filter { !$0.isEmpty }
+        let isLabel = { (line: String) in line.hasSuffix(":") && line.count <= 40 && unbulleted(line) == nil }
+        guard rest.contains(where: isLabel), rest.allSatisfy({ isLabel($0) || bulletTitle($0) != nil }) else { return }
+        kept.removeSubrange(rule...)
     }
 
     /// What follows the "- ", "• " or "* " that starts `line`, or nil when it starts with none.
