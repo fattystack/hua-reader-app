@@ -2,7 +2,8 @@ import Testing
 @testable import ReaderCore
 
 @Suite struct SeriesStatsTests {
-    private func stats(_ pairs: [(String, String)]) -> SeriesStats {
+    /// Named apart from the `stats` locals below, which would hide it from the rest of their test.
+    private func make(_ pairs: [(String, String)]) -> SeriesStats {
         SeriesStats(pairs.map { SeriesDescription.Stat(label: $0.0, value: $0.1) })
     }
 
@@ -30,7 +31,7 @@ import Testing
     }
 
     @Test func labelsAreMatchedLoosely() {
-        let stats = stats([("Score", "4.2"), ("Ranking", "12"), ("Followers", "3K"), ("Total Views", "1.2M")])
+        let stats = make([("Score", "4.2"), ("Ranking", "12"), ("Followers", "3K"), ("Total Views", "1.2M")])
         #expect(abs((stats.rating?.stars ?? 0) - 4.2) < 0.0001)
         // A bare number is a rank all the same.
         #expect(stats.rank == "#12")
@@ -40,7 +41,7 @@ import Testing
     }
 
     @Test func whatTheHeaderCannotShowStaysInTheDescription() {
-        let stats = stats([("Rating", "N/A"), ("Status", "Ongoing"), ("Rank", "N/A"), ("Rank", "#1"), ("Rank", "#2"), ("Rating", "8")])
+        let stats = make([("Rating", "N/A"), ("Status", "Ongoing"), ("Rank", "N/A"), ("Rank", "#1"), ("Rank", "#2"), ("Rating", "8")])
         #expect(stats.rank == "#1")
         #expect(stats.rating?.text == "8")
         #expect(stats.other == [
@@ -49,7 +50,7 @@ import Testing
         ])
         #expect(SeriesStats([.init(label: "Rank", value: "#1,204")]).rank == "#1,204")
         #expect(SeriesStats([.init(label: "Rank", value: "#")]).rank == nil)
-        let unnumbered = stats([("Bookmarks", "N/A"), ("Views", "none"), ("Bookmarks", "2.1K")])
+        let unnumbered = make([("Bookmarks", "N/A"), ("Views", "none"), ("Bookmarks", "2.1K")])
         #expect(unnumbered.followers == "2.1K")
         #expect(unnumbered.views == nil)
         #expect(unnumbered.other == [.init(label: "Bookmarks", value: "N/A"), .init(label: "Views", value: "none")])
@@ -57,7 +58,7 @@ import Testing
 
     @Test func noStatsIsEmpty() {
         #expect(SeriesStats([]).isEmpty)
-        #expect(stats([("Status", "Ongoing"), ("Type", "Manhwa")]).isEmpty)
+        #expect(make([("Status", "Ongoing"), ("Type", "Manhwa")]).isEmpty)
     }
 }
 
