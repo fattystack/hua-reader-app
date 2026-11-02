@@ -776,9 +776,9 @@ private struct ExternalSeriesDetail: View {
         }
         cacheChecked = true
         defer { answered = true }
-        // A recent saved list is the list. A stale one stays on screen while the source is asked: no spinner, and the
-        // chapters change only if the answer differs.
-        guard CacheFreshness.needsRefresh(fetchedAt: stored?.stamp?.fetchedAt, forced: force) else { return }
+        // A recent saved list is the list, unless it has no chapters. A stale one stays on screen while the source is
+        // asked: no spinner, and the chapters change only if the answer differs.
+        guard chapters.isEmpty || CacheFreshness.needsRefresh(fetchedAt: stored?.stamp?.fetchedAt, forced: force) else { return }
         do {
             // The saved chapters go along; the adapter makes a repeat request wait for the one already running.
             let answer = try await ExternalSeriesRefresh.run(pkg: pkg, source: source, series: route.series, known: chapters)

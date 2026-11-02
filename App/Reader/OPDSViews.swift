@@ -163,7 +163,7 @@ struct OPDSFeedView: View {
         defer { if mine == generation { loading = false } }
         // The feed as last seen shows at once while the server is asked again; an unchanged feed comes back as a 304.
         var showingSaved = false
-        if !append, entries.isEmpty, let saved = await ServerClient.savedFeed(url), mine == generation {
+        if !append, entries.isEmpty, let saved = await ServerClient.savedFeed(url, source: location.source), mine == generation {
             entries = saved.entries
             next = saved.next
             if !showingSearch { search = saved.search }

@@ -160,18 +160,26 @@ enum ServerClient {
         return URLCache(memoryCapacity: 4 << 20, diskCapacity: 200 << 20, directory: folder)
     }()
 
+    /// Where the answer for `url` is kept: per server, so two accounts on the same address never see each other's.
+    /// The request is only a key; it is never sent.
+    private static func savedKey(_ url: URL, source: ServerSource) -> URLRequest {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        parts?.queryItems = (parts?.queryItems ?? []) + [URLQueryItem(name: "reader-saved-for", value: source.id.uuidString)]
+        return URLRequest(url: parts?.url ?? url)
+    }
+
     /// The answer saved for `url`, when it was a success.
-    private static func savedAnswer(_ url: URL) -> CachedURLResponse? {
-        guard let answer = saved.cachedResponse(for: URLRequest(url: url)),
+    private static func savedAnswer(_ url: URL, source: ServerSource) -> CachedURLResponse? {
+        guard let answer = saved.cachedResponse(for: savedKey(url, source: source)),
               let http = answer.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return answer
     }
 
     /// What the server last sent for `url`, without asking it: for showing a list at once while it is asked again.
-    static func savedData(_ url: URL) -> Data? { savedAnswer(url)?.data }
+    static func savedData(_ url: URL, source: ServerSource) -> Data? { savedAnswer(url, source: source)?.data }
 
     static func data(_ url: URL, source: ServerSource, cache use: CacheUse = .revalidate) async throws -> Data {
-        let stored = use == .none ? nil : savedAnswer(url)
+        let stored = use == .none ? nil : savedAnswer(url, source: source)
         if use == .reuse, let stored { return stored.data }
         var request = request(url, source: source)
         if use != .none {
@@ -185,7 +193,7 @@ enum ServerClient {
             let (data, response) = try await URLSession.shared.data(for: request)
             if let stored, (response as? HTTPURLResponse)?.statusCode == 304 { return stored.data }
             try check(response)
-            if use != .none { saved.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url)) }
+            if use != .none { saved.storeCachedResponse(CachedURLResponse(response: response, data: data), for: savedKey(url, source: source)) }
             return data
         } catch let error as ServerError {
             throw error
@@ -240,8 +248,8 @@ enum ServerClient {
     }
 
     /// The feed as the server last sent it, parsed off the main thread; nil when none was saved.
-    static func savedFeed(_ url: URL) async -> OPDSFeed? {
-        guard let data = savedData(url) else { return nil }
+    static func savedFeed(_ url: URL, source: ServerSource) async -> OPDSFeed? {
+        guard let data = savedData(url, source: source) else { return nil }
         return try? OPDSParser.parse(data, url: url)
     }
 }
