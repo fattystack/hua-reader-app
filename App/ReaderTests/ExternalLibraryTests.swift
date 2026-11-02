@@ -265,21 +265,49 @@ final class ExternalLibraryTests: XCTestCase {
         XCTAssertEqual(entry.categoryID, category.id.uuidString)
     }
 
-    func testHoldTogglesWithoutAskingForACategory() throws {
+    func testHoldAddsAtOnceWithoutCategoriesAndRemovesWithoutAsking() throws {
         let context = ModelContext(try container())
         let controller = ExternalLibraryController()
-        context.insert(CategoryRecord(name: "Reading"))
 
         controller.toggle(series("/series/a"), pkg: pkg, source: 0, saved: nil, context: context)
-        XCTAssertNil(controller.pending, "a hold never asks, even with categories")
+        XCTAssertNil(controller.pending, "no categories, nothing to ask")
         XCTAssertEqual(controller.toast, "Added to Library")
         let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
         XCTAssertTrue(entry.inLibrary)
         XCTAssertNil(entry.categoryID)
 
+        context.insert(CategoryRecord(name: "Reading"))
         controller.toggle(series("/series/a"), pkg: pkg, source: 0, saved: entry, context: context)
+        XCTAssertNil(controller.pending, "taking a series out never asks, even with categories")
         XCTAssertEqual(controller.toast, "Removed from Library")
         XCTAssertNil(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"), "never read, so nothing is kept")
+    }
+
+    func testHoldAsksForACategoryWhenThereAreSome() throws {
+        let context = ModelContext(try container())
+        let controller = ExternalLibraryController()
+        let category = CategoryRecord(name: "Reading")
+        context.insert(category)
+
+        controller.toggle(series("/series/a"), pkg: pkg, source: 0, saved: nil, context: context)
+        let pending = try XCTUnwrap(controller.pending, "with categories a hold opens the same dialog as the series page")
+        XCTAssertEqual(pending.title, "A")
+        XCTAssertNil(controller.toast)
+        XCTAssertNil(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"), "nothing is saved until Add")
+
+        controller.confirm(pending, category: category.id.uuidString, context: context)
+        controller.closeDialog()
+        XCTAssertNil(controller.pending)
+        XCTAssertEqual(controller.toast, "Added to Library")
+        let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertTrue(entry.inLibrary)
+        XCTAssertEqual(entry.categoryID, category.id.uuidString)
+
+        // Cancel only closes the dialog.
+        controller.toggle(series("/series/b"), pkg: pkg, source: 0, saved: nil, context: context)
+        XCTAssertNotNil(controller.pending)
+        controller.closeDialog()
+        XCTAssertNil(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/b"))
     }
 
     func testHoldTogglesANovelPluginNovel() throws {
@@ -297,5 +325,26 @@ final class ExternalLibraryTests: XCTestCase {
         controller.toggleNovel(novel, pluginID: "plug", saved: entry, context: context)
         XCTAssertEqual(controller.toast, "Removed from Library")
         XCTAssertNil(SavedSeries.findNovelPlugin(context, pluginID: "plug", path: "/novel/n"), "never read, so nothing is kept")
+    }
+
+    func testHoldOnANovelAsksForACategoryWhenThereAreSome() throws {
+        let context = ModelContext(try container())
+        let controller = ExternalLibraryController()
+        let category = CategoryRecord(name: "Novels")
+        context.insert(category)
+        let novel = NovelPluginNovel(name: "N", path: "/novel/n", cover: "https://x.test/n.png")
+
+        controller.toggleNovel(novel, pluginID: "plug", saved: nil, context: context)
+        let pending = try XCTUnwrap(controller.pending)
+        XCTAssertEqual(pending.title, "N")
+        XCTAssertNil(SavedSeries.findNovelPlugin(context, pluginID: "plug", path: "/novel/n"))
+
+        controller.closeDialog()
+        controller.addNovel(novel, pluginID: "plug", chapterCount: 7, context: context) // the novel's page
+        controller.confirm(try XCTUnwrap(controller.pending), category: category.id.uuidString, context: context)
+        let entry = try XCTUnwrap(SavedSeries.findNovelPlugin(context, pluginID: "plug", path: "/novel/n"))
+        XCTAssertTrue(entry.inLibrary)
+        XCTAssertEqual(entry.categoryID, category.id.uuidString)
+        XCTAssertEqual(entry.chapterCount, 7)
     }
 }

@@ -101,6 +101,60 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Add to Library"].waitForExistence(timeout: 10), "a plain tap still opens the series page")
     }
 
+    /// Makes a category from More, so that adding a series asks where it goes.
+    private func makeCategory(_ name: String) {
+        tab("More").tap()
+        app.buttons["Categories"].tap()
+        let add = app.navigationBars.buttons["New category"] // the empty state has one too
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 5))
+    }
+
+    func testWithCategoriesAHoldAndTheSeriesPageAskForOne() {
+        installFixtureSource()
+        makeCategory("Reading")
+        tab("Browse").tap() // back on the extension's page; openFixtureGrid's second tap pops to Browse
+        openFixtureGrid()
+        let dialog = app.descendants(matching: .any)["library-category-dialog"]
+
+        // A hold opens the category dialog instead of adding at once.
+        let cover = app.buttons["Fixture Popular Two"]
+        cover.press(forDuration: 1.0)
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5), "with categories a hold asks first")
+        XCTAssertTrue(dialog.buttons["Manage categories"].exists)
+        snap("13-browse-category-dialog")
+        let reading = dialog.buttons["Reading"] // More still lists a "Reading" row of its own
+        reading.tap()
+        XCTAssertTrue(reading.isSelected)
+        snap("14-browse-category-picked")
+        app.buttons["library-category-add"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
+        XCTAssertEqual(cover.value as? String, "In Library")
+
+        // The series page's button asks the same way, and Cancel adds nothing.
+        app.buttons["Fixture Popular One"].tap()
+        let add = app.buttons["Add to Library"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        app.buttons["library-category-cancel"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(add.exists, "Cancel leaves the series out of the Library")
+
+        // Add with nothing picked files it under no category.
+        add.tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        app.buttons["library-category-add"].tap()
+        XCTAssertTrue(app.buttons["In Library"].waitForExistence(timeout: 5))
+    }
+
     func testUninstalledSourceStaysListedAsNotInstalled() {
         installFixtureSource()
         openFixtureGrid()
