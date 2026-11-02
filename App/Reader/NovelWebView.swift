@@ -382,6 +382,8 @@ enum NovelPageScript {
       }, { passive: true });
       window.addEventListener('resize', function () { turnTarget = null; layout(); report(); });
       window.addEventListener('load', function () {
+        // The book's own stylesheets are in by now, so what shows and what doesn't is known for certain.
+        trimEnd();
         layout();
         if (pendingTarget !== null) { restore(pendingTarget); pendingTarget = null; }
         report();
@@ -445,6 +447,49 @@ enum NovelPageScript {
         children.forEach(function (child) { el.appendChild(child); });
         return el;
       }
+      // Chapters often end in things that show nothing: empty paragraphs, a run of line breaks, an empty box left
+      // where a site's ad was. In pages they spill past the last line into a column of their own, and the end card,
+      // which starts a new column, comes one blank page later. So they are taken out, and the bottom margins and
+      // padding around the last of the text go too, as WebKit carries a margin across a column break.
+      var blankText = /^[\s\u200b\u200c\u200d\u2060]*$/;
+      var shows = { IMG: 1, SVG: 1, VIDEO: 1, AUDIO: 1, CANVAS: 1, PICTURE: 1, OBJECT: 1, EMBED: 1, IFRAME: 1, HR: 1, TABLE: 1, MATH: 1, INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1 };
+      var breaks = { BR: 1, WBR: 1 };
+      var unseen = { SCRIPT: 1, STYLE: 1, TEMPLATE: 1, LINK: 1, META: 1, TITLE: 1 };
+      function generates(el, pseudo) {
+        var c = window.getComputedStyle(el, pseudo).content;
+        return !!c && c !== 'none' && c !== 'normal';
+      }
+      function blank(node) {
+        if (node.nodeType === 3) { return blankText.test(node.data); }
+        if (node.nodeType !== 1) { return true; }
+        var tag = node.tagName.toUpperCase();
+        if (breaks[tag] || unseen[tag]) { return true; }
+        if (shows[tag]) { return false; }
+        if (window.getComputedStyle(node).display === 'none') { return true; }
+        if (generates(node, '::before') || generates(node, '::after')) { return false; }
+        for (var child = node.firstChild; child; child = child.nextSibling) { if (!blank(child)) { return false; } }
+        return true;
+      }
+      function trimEnd() {
+        if (!document.body) { return; }
+        var node = endBox ? endBox.previousSibling : document.body.lastChild;
+        while (node && node !== startBox) {
+          var before = node.previousSibling;
+          var tag = node.nodeType === 1 ? node.tagName.toUpperCase() : '';
+          if (blank(node)) {
+            // Stylesheets and the like stay where they are; they take no room.
+            if (node.nodeType === 3 || breaks[tag]) { node.remove(); }
+            else if (node.nodeType === 1 && !unseen[tag]) { node.style.setProperty('display', 'none', 'important'); }
+            node = before;
+            continue;
+          }
+          if (node.nodeType !== 1) { return; }
+          node.style.setProperty('margin-bottom', '0', 'important');
+          node.style.setProperty('padding-bottom', '0', 'important');
+          if (shows[tag]) { return; }
+          node = node.lastChild;
+        }
+      }
       window.__novel = {
         setStyle: function (css, isPaged) {
           paged = !!isPaged;
@@ -499,6 +544,7 @@ enum NovelPageScript {
             ? [finished, card('Next', next, 'next'), line('hint', 'Swipe to continue')]
             : [finished, card('Next', 'No next chapter', null)]);
           document.body.appendChild(endBox);
+          trimEnd();
           report();
         }
       };
