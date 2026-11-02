@@ -120,10 +120,13 @@ struct ReaderTopBar: View {
 }
 
 extension EdgeInsets {
-    /// The screen reports no status-bar band at the top, as the foldable iPhone's displays do: their camera and
-    /// status bar sit in a top corner and come through as a side inset. Every other iPhone and iPad reports 20pt or
-    /// more on top in portrait, and the notch side in landscape, so they keep the plain safe-area layout.
-    var lacksTopBand: Bool { top < 20 && UIDevice.current.userInterfaceIdiom == .phone }
+    /// The screen reports no status-bar band at the top and an inset on one side only, as the foldable iPhone's
+    /// displays do: their camera and status bar sit in a top corner and come through as a side inset. Other iPhones
+    /// report 20pt or more on top in portrait and the same inset on both sides in landscape, so they keep the plain
+    /// safe-area layout.
+    var lacksTopBand: Bool {
+        top < 20 && abs(leading - trailing) > 1 && UIDevice.current.userInterfaceIdiom == .phone
+    }
 
     /// One inset for both sides on such a screen, so the top bar's close button clears the rounded corner and the
     /// titles stay centered on the screen instead of shifting away from the camera side.
