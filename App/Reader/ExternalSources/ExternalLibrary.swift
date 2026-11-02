@@ -504,9 +504,10 @@ extension ButtonStyle where Self == CoverPressStyle {
     static var coverPress: CoverPressStyle { CoverPressStyle() }
 }
 
-/// Browse covers and search rows: a tap opens the series, and holding the button still for `HoldPress.duration` runs
-/// `onHold`. It reads the button's own pressed state instead of adding a gesture, so a drag that
-/// starts on a cover still scrolls the grid, and the release that ends a hold does not also open the series.
+/// Browse covers and search rows, and the series page's titles and genres (`holdAction`): a tap opens the series, and
+/// holding the button still for `HoldPress.duration` runs `onHold`. It reads the button's own pressed state instead of
+/// adding a gesture, so a drag that starts on a cover still scrolls the grid, and the release that ends a hold does not
+/// also open the series.
 /// `look` draws the button as it would on its own.
 struct LibraryHoldStyle<Look: ButtonStyle>: PrimitiveButtonStyle {
     let look: Look
@@ -623,6 +624,13 @@ extension View {
         buttonStyle(LibraryHoldStyle(look: style, onHold: toggle))
             .accessibilityValue(saved ? "In Library" : "")
             .accessibilityAction(named: saved ? "Remove from Library" : "Add to Library", toggle)
+    }
+
+    /// A hold on the button runs `action`, and the release that ends the hold does not also tap it; VoiceOver gets the same
+    /// as an action called `name`. Sets the button style, so pass the look the button would otherwise have as `style`.
+    func holdAction<Look: ButtonStyle>(_ name: String, style: Look, perform action: @escaping () -> Void) -> some View {
+        buttonStyle(LibraryHoldStyle(look: style, onHold: action))
+            .accessibilityAction(named: name, action)
     }
 
     /// Holding the cover adds the series to the Library (through the category dialog when the Library has categories, at

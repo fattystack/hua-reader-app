@@ -6,6 +6,8 @@ struct NovelPluginSourceRoute: Hashable {
     let pluginID: String
     let name: String
     var icon: URL?
+    /// Open on a search for this instead of a list: a genre held on one of the plugin's novel pages.
+    var query = ""
 }
 
 struct NovelPluginNovelRoute: Hashable {
@@ -331,6 +333,13 @@ struct NovelPluginSourceView: View {
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
 
+    init(route: NovelPluginSourceRoute) {
+        self.route = route
+        let query = route.query.trimmingCharacters(in: .whitespaces)
+        _text = State(initialValue: query)
+        _term = State(initialValue: query)
+    }
+
     var body: some View {
         let package = NovelPlugins.package(route.pluginID)
         let saved = Dictionary(
@@ -562,7 +571,8 @@ struct NovelPluginNovelView: View {
             cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true)),
             banner: AnyView(failureBanner),
             zoom: zoom,
-            autoResume: route.resumes && (!loadingPages || showingCached) && lastReadIsLoaded(entry: entry, location: resumeLocation)
+            autoResume: route.resumes && (!loadingPages || showingCached) && lastReadIsLoaded(entry: entry, location: resumeLocation),
+            genreSearch: { genre in sourceSearch(genre) }
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -581,9 +591,15 @@ struct NovelPluginNovelView: View {
         return SeriesAboutInfo(
             title: novel.name, author: detail?.author, artist: detail?.artist, status: detail?.statusText,
             sourceName: sourceName.isEmpty ? nil : sourceName, genres: detail?.genreList ?? [],
-            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(NovelPluginCover(pluginID: route.pluginID, url: novel.cover, fills: true))
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats
         )
+    }
+
+    /// The plugin's own screen, searching for a genre held on the page.
+    private func sourceSearch(_ genre: String) -> AnyView {
+        AnyView(NovelPluginSourceView(route: NovelPluginSourceRoute(
+            pluginID: route.pluginID, name: sourceName.isEmpty ? "Novel source" : sourceName, query: genre
+        )))
     }
 
     private func progressText(_ location: NovelLocation?) -> String? {

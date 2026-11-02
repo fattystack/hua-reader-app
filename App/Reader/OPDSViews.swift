@@ -285,8 +285,7 @@ private struct KavitaSeriesScreen: View {
         let author = entries.compactMap(\.author).first { !$0.isEmpty }
         return SeriesAboutInfo(
             title: location.title, author: author, sourceName: server?.name, summary: parsed.summary,
-            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: entries.first?.thumbnail.map { AnyView(OPDSThumbnail(url: $0, source: location.source, fills: true)) }
+            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats
         )
     }
 
@@ -663,7 +662,6 @@ struct OPDSBookView: View {
     /// The summary and titles parsed out of the entry's description, once when the page appears.
     @State private var parsed: SeriesDescription?
     @State private var openComic: UUID?
-    @State private var showingAbout = false
 
     private var acquisition: OPDSAcquisition? { book.entry.downloadAcquisition }
 
@@ -698,8 +696,7 @@ struct OPDSBookView: View {
         let parsed = self.parsed ?? parse()
         return SeriesAboutInfo(
             title: book.entry.title, author: book.entry.author, sourceName: book.series, summary: parsed.summary,
-            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(OPDSThumbnail(url: book.entry.thumbnail, source: book.source)))
+            alternativeTitles: parsed.alternativeTitles, stats: parsed.stats)
     }
 
     private func parse() -> SeriesDescription {
@@ -724,7 +721,7 @@ struct OPDSBookView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                SeriesAboutSection(info: about) { showingAbout = true }.padding(.horizontal, -Theme.margin)
+                SeriesAboutSection(info: about).padding(.horizontal, -Theme.margin)
                     .task { parsed = parse() }
                 if case .failed(let message) = queued?.state {
                     Text(message).font(.footnote).foregroundStyle(.red)
@@ -780,7 +777,6 @@ struct OPDSBookView: View {
         .themedPage()
         .navigationTitle(book.entry.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading) { item in
             RemoteReaderView(

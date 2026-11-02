@@ -56,7 +56,7 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         switch title {
         case Self.titles[0]: (description, genre) = (Self.longDescription, "Action, Adventure, Fantasy, Shounen, Game, Reincarnation, Virtual Reality")
         case Self.estate: (description, genre) = (Self.estateDescription, "Manhwa, Action, Adventure, Comedy, Fantasy")
-        // Nothing but a stats line and no genres: the About section still has to open the About page.
+        // Nothing but a stats line and no genres: the description still has to show it.
         case Self.titles[3]: (description, genre) = ("Rank: #3 • Rating: 9.91", "")
         default: (description, genre) = ("A made-up series for tests.", "")
         }
@@ -76,7 +76,11 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
     }
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         if query == "hang" { try await Task.sleep(for: .seconds(3600)) }
-        return ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }.map(series) : [])
+        // Genres match too, so a genre held on a series page finds something.
+        let found = Self.titles.map(series).filter {
+            $0.title.localizedCaseInsensitiveContains(query) || $0.genre.localizedCaseInsensitiveContains(query)
+        }
+        return ExternalSeriesPage(has_next: false, mangas: page == 1 ? found : [])
     }
 
     /// One of each kind the filter sheet draws, shaped like Asura Scans' list.

@@ -1,6 +1,5 @@
 import ReaderCore
 import SwiftUI
-import UIKit
 
 /// Settings keys and names for "Title Languages" (More > Browse).
 enum TitleLanguages {
@@ -24,14 +23,15 @@ struct SeriesAboutInfo {
     var genres: [String] = []
     var summary = ""
     var alternativeTitles: [String] = []
-    /// "Rank: #3" style numbers a source puts at the top of the description; shown under Details.
+    /// "Rank: #3" style numbers a source puts at the top of the description; listed under the summary once it is unfolded.
     var stats: [SeriesDescription.Stat] = []
-    /// The series cover, drawn small on the About page.
-    var cover: AnyView?
 
     func titles(languages: String, hideOriginal: Bool) -> (shown: [String], hidden: [String]) {
         TitlePreferences(stored: languages, hideOriginalLanguage: hideOriginal).split(alternativeTitles, sourceLanguage: sourceLanguage)
     }
+
+    /// A summary, stats or alternative titles: something for the description to show above the genres.
+    var hasDescription: Bool { !(summary.isEmpty && alternativeTitles.isEmpty && stats.isEmpty) }
 }
 
 /// Lays children out left to right and wraps to a new line when a row is full.
@@ -71,281 +71,254 @@ struct ChipFlow: Layout {
     }
 }
 
-private extension View {
-    /// The rounded grey row the About section's links sit in; at least 44 pt tall.
-    func card() -> some View {
-        padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+/// The look of something that is held rather than tapped (a title, a genre): it dims while the finger is down.
+struct DimOnPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 
-private struct Chip: View {
-    let text: String
-
-    var body: some View {
-        Text(text).font(.system(size: 12)).lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Theme.raised, in: Capsule())
-    }
-}
-
-/// Summary, one grey line of genres and the "Also known as" strip; shows nothing for a series without metadata.
-/// The links are buttons that call `openAbout`, not NavigationLinks: the section sits in one List row on the series page, and a
-/// row with a link in it takes every tap, so "More" on the summary pushed About instead of expanding, and the row grew a chevron.
+/// The description and the genres, on the series page itself; there is no page of their own.
+///
+/// Folded, the description is three lines whose last one fades out under a chevron, and the genres are one row of chips that
+/// scrolls sideways. A tap on the description or the chevron unfolds it in place: the whole summary, the source's stats
+/// ("Rank: #2"), then "Alternative titles:" with one title per line, and the chips wrap onto as many lines as they need. A tap
+/// on the unfolded text folds it again. The titles listed are those in the reader's languages (More > Advanced > Title
+/// languages); "Show all N titles" under them lists every one.
+///
+/// Holding a genre runs `searchGenre` (the series' own source, searched for it); holding an alternative title runs
+/// `searchTitle` (every source). Nil leaves that hold out. Shows nothing for a series without metadata.
 struct SeriesAboutSection: View {
     let info: SeriesAboutInfo
-    /// Pushes the About page. The caller owns the destination, outside the lazy row.
-    let openAbout: () -> Void
+    var searchTitle: ((String) -> Void)?
+    var searchGenre: ((String) -> Void)?
     @AppStorage(TitleLanguages.languagesKey) private var languages = ""
     @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
     @Environment(\.seriesAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+    /// "Show all N titles" was tapped: every alternative title is listed, not only those in the reader's languages.
+    @State private var allTitles = false
+    /// The folded text at three lines and in full, measured off screen at the same width.
+    @State private var foldedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+    /// The chips' width and the row's: the row is cut off when the chips are wider.
+    @State private var chipsWidth: CGFloat = 0
+    @State private var rowWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .subheadline) private var fadeHeight: CGFloat = 26
+    @ScaledMetric(relativeTo: .subheadline) private var paragraphGap: CGFloat = 14
 
     var body: some View {
-        let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
-        if !(info.summary.isEmpty && info.genres.isEmpty && info.alternativeTitles.isEmpty && info.stats.isEmpty) {
-            VStack(alignment: .leading, spacing: 12) {
-                if !info.summary.isEmpty { SummaryText(text: info.summary) }
-                if !info.genres.isEmpty { genreLine }
-                if !shown.isEmpty {
-                    alsoKnownAs(shown)
-                } else if info.genres.isEmpty {
-                    // No strip and no genre line to open the About page from, so keep a row that does.
-                    aboutLink
+        if info.hasDescription || !info.genres.isEmpty {
+            let split = info.titles(languages: languages, hideOriginal: hideOriginal)
+            let titles = allTitles ? info.alternativeTitles : split.shown
+            let moreTitles = allTitles ? 0 : split.hidden.count
+            let text = Self.foldedText(info, titles: titles, moreTitles: moreTitles)
+            let textCut = fullHeight > foldedHeight + 1
+            // Something is out of sight while folded: the end of the text, chips past the edge, or titles in other languages.
+            let canUnfold = textCut || (info.hasDescription && chipsWidth > rowWidth + 1) || moreTitles > 0
+            VStack(alignment: .leading, spacing: 16) {
+                if info.hasDescription {
+                    description(text: text, titles: titles, moreTitles: moreTitles, textCut: textCut, canUnfold: canUnfold)
+                        .padding(.horizontal, Theme.margin)
+                }
+                if !info.genres.isEmpty {
+                    // With no description there is nothing to unfold, so the chips wrap from the start.
+                    genres(wrapped: expanded || !info.hasDescription)
                 }
             }
-            .padding(.horizontal, Theme.margin)
             .padding(.top, 24)
         }
     }
 
-    /// "Show all N titles" when there are titles to list, else "Details" (author, status, rank and the like).
-    private var aboutLink: some View {
-        let count = info.alternativeTitles.count
-        return Button(action: openAbout) {
-            HStack(spacing: 8) {
-                Text(count > 0 ? "Show all \(count) titles" : "Details").font(.subheadline)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.chevron)
-            }
-            .card()
+    /// The description as one text, the way a source writes it: the summary, the stats, then the titles under a heading.
+    /// Folded, this is what shows (three lines of it), and what VoiceOver reads.
+    static func foldedText(_ info: SeriesAboutInfo, titles: [String], moreTitles: Int) -> String {
+        var parts: [String] = []
+        if !info.summary.isEmpty { parts.append(info.summary) }
+        if !info.stats.isEmpty { parts.append(info.stats.map { "\($0.label): \($0.value)" }.joined(separator: "\n")) }
+        if !titles.isEmpty || moreTitles > 0 {
+            parts.append((["Alternative titles:"] + titles.map { "- " + $0 }).joined(separator: "\n"))
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("about-link")
+        return parts.joined(separator: "\n\n")
     }
 
-    /// "Fantasy · Action · Drama · Seinen" on one grey line, cut with an ellipsis; opens the About page, which has them all.
-    private var genreLine: some View {
-        let genres = info.genres
-        return Button(action: openAbout) {
-            Text(genres.joined(separator: " · "))
-                .font(Theme.caption)
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Genres: " + genres.joined(separator: ", "))
-    }
+    // MARK: Description
 
-    /// The first two titles in the reader's languages and "+N" for the rest of them; other languages are on the About page.
-    private func alsoKnownAs(_ shown: [String]) -> some View {
-        let first = Array(shown.prefix(2))
-        let more = shown.count - first.count
-        return Button(action: openAbout) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Also known as").font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        Text(first.joined(separator: " · ")).lineLimit(1)
-                        if more > 0 { Text("+\(more)").foregroundStyle(accent).layoutPriority(1) }
-                    }
-                    .font(.subheadline)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.chevron)
-            }
-            .card()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Also known as")
-        .accessibilityValue(first.joined(separator: ", ") + (more > 0 ? ", and \(more) more" : ""))
-    }
-}
-
-private struct Heights: Equatable {
-    var clamped: CGFloat = 0
-    var full: CGFloat = 0
-}
-
-private struct HeightsKey: PreferenceKey {
-    static let defaultValue = Heights()
-    static func reduce(value: inout Heights, nextValue: () -> Heights) {
-        let next = nextValue()
-        value = Heights(clamped: max(value.clamped, next.clamped), full: max(value.full, next.full))
-    }
-}
-
-/// Three lines of the summary; the text or "More" expands it in place, and "Less" folds it back.
-/// "More" appears only when the text is cut off.
-private struct SummaryText: View {
-    let text: String
-    @State private var expanded = false
-    @State private var heights = Heights()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.seriesAccent) private var accent
-
-    private var canToggle: Bool { expanded || heights.full > heights.clamped + 1 }
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(text).lineLimit(expanded ? nil : 3).frame(maxWidth: .infinity, alignment: .leading)
-                .font(.subheadline)
-                .lineSpacing(1)
-                .foregroundStyle(Theme.bodyText)
-                .contentShape(Rectangle())
-                .onTapGesture { if canToggle { toggle() } }
-                // The same text clamped and unclamped, only measured, so the answer does not change while expanded.
-                .background(alignment: .top) {
-                    ZStack {
-                        Text(text).lineLimit(3).fixedSize(horizontal: false, vertical: true).hidden()
-                            .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(clamped: $0.size.height)) })
-                        Text(text).fixedSize(horizontal: false, vertical: true).hidden()
-                            .background(GeometryReader { Color.clear.preference(key: HeightsKey.self, value: Heights(full: $0.size.height)) })
-                    }
-                    .font(.subheadline)
-                    .lineSpacing(1)
-                }
-                .onPreferenceChange(HeightsKey.self) { heights = $0 }
-            if canToggle {
-                Button(expanded ? "Less" : "More", action: toggle)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(accent)
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+    /// `textCut`: the text runs past three lines, so its last line fades under the chevron. `canUnfold` with the text whole
+    /// (only chips or titles are out of sight) puts the chevron under the text instead.
+    private func description(text: String, titles: [String], moreTitles: Int, textCut: Bool, canUnfold: Bool) -> some View {
+        VStack(spacing: 0) {
+            if expanded {
+                unfolded(titles: titles, moreTitles: moreTitles)
+                chevron
+            } else {
+                Text(text)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .mask { fade(textCut) }
+                    .overlay(alignment: .bottom) { if textCut { chevron } }
                     .contentShape(Rectangle())
-                    .accessibilityIdentifier("summary-more")
+                    .onTapGesture { if canUnfold { toggle() } }
+                    .accessibilityIdentifier("series-description")
+                    .accessibilityAction { if canUnfold { toggle() } }
+                // Not before the text is measured: most text turns out cut, and the chevron would jump onto it.
+                if canUnfold, !textCut, fullHeight > 0 { chevron }
             }
         }
+        .font(.subheadline)
+        .lineSpacing(1)
+        .foregroundStyle(Theme.bodyText)
+        .background(alignment: .top) { measure(text) }
     }
+
+    /// Opaque, with the last line fading to nothing when there is more below it.
+    private func fade(_ on: Bool) -> some View {
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .black.opacity(on ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: fadeHeight)
+        }
+    }
+
+    /// Down while folded, over the faded line; up under the unfolded text.
+    private var chevron: some View {
+        Button(action: toggle) {
+            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.label)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(expanded ? "Show less" : "Show more")
+        .accessibilityIdentifier("description-toggle")
+    }
+
+    private func unfolded(titles: [String], moreTitles: Int) -> some View {
+        VStack(alignment: .leading, spacing: paragraphGap) {
+            if !info.summary.isEmpty {
+                Text(info.summary).accessibilityIdentifier("series-summary")
+            }
+            if !info.stats.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(info.stats.enumerated()), id: \.offset) { _, stat in
+                        Text(verbatim: "\(stat.label): \(stat.value)")
+                    }
+                }
+            }
+            if !titles.isEmpty || moreTitles > 0 {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Alternative titles:")
+                    ForEach(Array(titles.enumerated()), id: \.offset) { _, title in titleLine(title) }
+                    if moreTitles > 0 { showAllTitles }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggle)
+    }
+
+    /// "- Title", as the source lists it. Holding it searches every source for that title; a tap folds the text like any other.
+    @ViewBuilder
+    private func titleLine(_ title: String) -> some View {
+        let line = Text(verbatim: "- \(title)")
+            .foregroundStyle(Theme.bodyText)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        if let searchTitle {
+            Button(action: toggle) { line }
+                .holdAction("Search all sources", style: DimOnPressStyle()) { searchTitle(title) }
+                .accessibilityLabel(title)
+        } else {
+            line.accessibilityLabel(title)
+        }
+    }
+
+    private var showAllTitles: some View {
+        Button {
+            withAnimation(animation) { allTitles = true }
+        } label: {
+            Text("Show all \(info.alternativeTitles.count) titles")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("show-all-titles")
+    }
+
+    /// The folded text at three lines and in full, hidden behind the real one, so the chevron shows only when there is more.
+    private func measure(_ text: String) -> some View {
+        ZStack(alignment: .top) {
+            Text(text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foldedHeight = $0 }
+            Text(text).fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+        }
+        .font(.subheadline)
+        .lineSpacing(1)
+        .hidden()
+        .accessibilityHidden(true)
+    }
+
+    private var animation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.25) }
 
     private func toggle() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { expanded.toggle() }
+        withAnimation(animation) { expanded.toggle() }
     }
-}
 
-/// The pushed "About" page.
-struct SeriesAboutView: View {
-    let info: SeriesAboutInfo
-    @AppStorage(TitleLanguages.languagesKey) private var languages = ""
-    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
+    // MARK: Genres
 
-    var body: some View {
-        let shown = info.titles(languages: languages, hideOriginal: hideOriginal).shown
-        let details = [("Author", info.author), ("Artist", info.artist), ("Status", info.status), ("Source", info.sourceName)]
-            .compactMap { label, value in value.flatMap { $0.isEmpty ? nil : (label, $0) } } + info.stats.map { ($0.label, $0.value) }
-        List {
-            Section {
-                HStack(spacing: 16) {
-                    if let cover = info.cover {
-                        cover.frame(width: 64, height: 96)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
-                            .accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(info.title).font(.headline)
-                        let line = [info.author, info.status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !line.isEmpty { Text(line).font(.subheadline).foregroundStyle(.secondary) }
-                    }
+    /// One row of chips that scrolls sideways, or every chip wrapped onto as many lines as it takes.
+    private func genres(wrapped: Bool) -> some View {
+        Group {
+            if wrapped {
+                ChipFlow(spacing: 8) { chips }
+                    .padding(.horizontal, Theme.margin)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { chips }
+                        .padding(.horizontal, Theme.margin)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipsWidth = $0 }
                 }
-                .listRowBackground(Color.clear)
-            }
-            if !details.isEmpty {
-                Section("Details") {
-                    ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
-                        LabeledContent(detail.0, value: detail.1)
-                    }
-                }
-                .listRowBackground(Theme.groupedRow)
-            }
-            if !info.genres.isEmpty {
-                Section("Genres") {
-                    ChipFlow(spacing: 8) { ForEach(info.genres, id: \.self) { Chip(text: $0) } }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Genres: " + info.genres.joined(separator: ", "))
-                }
-                .listRowBackground(Theme.groupedRow)
-            }
-            if !info.alternativeTitles.isEmpty {
-                Section("Also known as") {
-                    ForEach(shown, id: \.self) { TitleRow(title: $0, showLanguage: true) }
-                    NavigationLink("Show all \(info.alternativeTitles.count) titles") { AllTitlesView(info: info) }
-                }
-                .listRowBackground(Theme.groupedRow)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
             }
         }
-        .themedList()
-        .navigationTitle("About")
-        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Genres: " + info.genres.joined(separator: ", "))
     }
-}
 
-/// A title with its language and a button that copies it.
-private struct TitleRow: View {
-    let title: String
-    let showLanguage: Bool
-
-    var body: some View {
-        HStack {
-            Text(title).textSelection(.enabled)
-            Spacer(minLength: 8)
-            if showLanguage {
-                Text(TitleLanguages.name(TitleLanguage.tag(title))).font(.subheadline).foregroundStyle(.secondary)
+    private var chips: some View {
+        ForEach(Array(info.genres.enumerated()), id: \.offset) { _, genre in
+            if let searchGenre {
+                // Only a hold does something; a tap on a chip is a tap on nothing.
+                Button(action: {}) { GenreChip(name: genre) }
+                    .holdAction("Search \(info.sourceName ?? "this source")", style: DimOnPressStyle()) { searchGenre(genre) }
+                    .accessibilityLabel(genre)
+            } else {
+                GenreChip(name: genre)
             }
-            Button {
-                UIPasteboard.general.string = title
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            } label: {
-                Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Copy \(title)")
         }
     }
 }
 
-/// Every alternative title by language, or only the reader's languages.
-struct AllTitlesView: View {
-    let info: SeriesAboutInfo
-    @AppStorage(TitleLanguages.languagesKey) private var languages = ""
-    @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
-    @State private var all = false
+/// A genre, outlined: the series page's row of them reads as tags rather than buttons.
+private struct GenreChip: View {
+    let name: String
 
     var body: some View {
-        let titles = all ? info.alternativeTitles : info.titles(languages: languages, hideOriginal: hideOriginal).shown
-        let groups = Dictionary(grouping: titles, by: TitleLanguage.tag)
-        let order = titles.map(TitleLanguage.tag).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        List {
-            Section {
-                Picker("Show", selection: $all) {
-                    Text("My languages").tag(false)
-                    Text("All \(info.alternativeTitles.count)").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            }
-            ForEach(order, id: \.self) { tag in
-                Section(TitleLanguages.name(tag)) {
-                    ForEach(groups[tag] ?? [], id: \.self) { TitleRow(title: $0, showLanguage: false) }
-                }
-                .listRowBackground(Theme.groupedRow)
-            }
-        }
-        .themedList()
-        .navigationTitle("All titles")
-        .navigationBarTitleDisplayMode(.inline)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Text(name)
+            .font(.subheadline)
+            .foregroundStyle(Theme.label)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .overlay { shape.strokeBorder(Theme.separator, lineWidth: 1) }
+            .contentShape(shape)
     }
 }

@@ -29,7 +29,6 @@ struct UpdatesView: View {
         .themedPage()
         .navigationTitle("Updates")
         .navigationBarTitleDisplayMode(.large)
-        .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
     }
 }
 
