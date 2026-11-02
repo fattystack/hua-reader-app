@@ -7,7 +7,7 @@ public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
-    /// The wording of the Library's title and its Manga / Novels menu.
+    /// The wording of the Library's title and its Manga / Novels dropdown.
     public var label: String {
         switch self {
         case .manga: "Manga"
