@@ -1121,6 +1121,7 @@ struct RemoteReaderView: View {
             }
             // Pages already downloaded are shown even when a later page fails.
             defer { publish() }
+            let downloader = PageDownloader(fetch: fetch)
             try await withThrowingTaskGroup(of: (index: Int, size: PixelSize?).self) { group in
                 // Pages being downloaded or already downloaded by this run.
                 var claimed = Set<Int>()
@@ -1134,14 +1135,7 @@ struct RemoteReaderView: View {
                         claimed.insert(index)
                         running += 1
                         let file = files[index]
-                        group.addTask { @MainActor in
-                            let data = try await fetch(index)
-                            let size = try await Task.detached(priority: .userInitiated) { () throws -> PixelSize? in
-                                try data.write(to: file, options: .atomic)
-                                return ImageHeader.pixelSize(of: data)
-                            }.value
-                            return (index, size)
-                        }
+                        group.addTask { try await downloader.download(index, to: file) }
                     }
                     guard let done = try await group.next() else { break }
                     running -= 1
@@ -1197,6 +1191,29 @@ struct RemoteReaderView: View {
             await push()
             dismiss()
         }
+    }
+}
+
+/// Downloads one page of a `RemoteReaderView` into its cache file, for the reader's download task group.
+/// `fetch` is not Sendable, so a child task cannot hold it; it holds this main-actor object and calls in. A child task written
+/// as a `@MainActor` closure that reads the view's `fetch` stops the compiler instead ("Pattern that the region-based isolation
+/// checker does not understand how to check").
+@MainActor
+private final class PageDownloader {
+    private let fetch: (Int) async throws -> Data
+
+    init(fetch: @escaping (Int) async throws -> Data) {
+        self.fetch = fetch
+    }
+
+    /// Fetches the 0-based page, writes it to `file` off the main thread, and reads its pixel size from the bytes.
+    func download(_ index: Int, to file: URL) async throws -> (index: Int, size: PixelSize?) {
+        let data = try await fetch(index)
+        let size = try await Task.detached(priority: .userInitiated) { () throws -> PixelSize? in
+            try data.write(to: file, options: .atomic)
+            return ImageHeader.pixelSize(of: data)
+        }.value
+        return (index, size)
     }
 }
 
