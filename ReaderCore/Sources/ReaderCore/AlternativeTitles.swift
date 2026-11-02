@@ -16,7 +16,7 @@ public struct SeriesDescription: Equatable, Sendable {
     public var stats: [Stat] = []
 
     private static let heading = try! NSRegularExpression(
-        pattern: #"^\s*(?:also known as|alternative titles?|alternative names|alternative|alt titles?|alt names|associated names|other names|other titles|aka)\s*(?::\s*|$)(.*)$"#,
+        pattern: #"^\s*(?:also known as|alternat(?:iv)?e titles?|alternat(?:iv)?e names?|alternative|alt titles?|alt names|associated names|other names?|other titles|synonyms|aka)\s*(?::\s*|$)(.*)$"#,
         options: [.caseInsensitive])
     private static let separators = [" • ", "•", " / ", "; ", " | ", ", "]
     private static let bullet = try! NSRegularExpression(pattern: #"^[-•*]\s+(\S.*)$"#)
@@ -29,6 +29,8 @@ public struct SeriesDescription: Equatable, Sendable {
     /// shortcut: a closing run of 2+ bullets under 80 characters counts as titles, so a bulleted list of notes would too.
     /// shortcut: a bullet shaped "Label: value" never joins that run, so a title with a subtitle ("Solo Leveling: Ragnarok") at
     /// the end of a heading-less list keeps the whole list in the description; under a heading it is still a title.
+    /// shortcut: a closing run under a line ending in ":" ("Official Translations:"), or holding a bullet that ends in ":",
+    /// is a labelled list of links rather than titles, so a heading the pattern above misses keeps its list in the description.
     public static func parse(_ raw: String, title: String? = nil, extraTitles: [String] = []) -> SeriesDescription {
         let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         var kept: [String] = []

@@ -167,6 +167,12 @@ import Testing
         // A labelled list, or one with a bullet that is itself a label, is not a closing run of titles.
         #expect(SeriesDescription.parse("Story.\n\nTranslations:\n- Japanese\n- Spanish").alternativeTitles.isEmpty)
         #expect(SeriesDescription.parse("Story.\n\n- Korean:\n- Daum\n- KakaoPage").alternativeTitles.isEmpty)
+        // Other spellings of the heading are still headings.
+        for heading in ["Alternate Titles:", "Synonyms:", "Other Name:"] {
+            let parsed = SeriesDescription.parse("Story.\n\n\(heading)\n- One\n- Two")
+            #expect(parsed.alternativeTitles == ["One", "Two"])
+            #expect(parsed.summary == "Story.")
+        }
     }
 
     @Test func statsLineLeavesTheSummary() {
