@@ -269,7 +269,6 @@ import Testing
     @Test func lastReadStartsAtTheFirstChapterWhenNothingWasRead() {
         let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
         #expect(LastReadResume.target(ids: ids, titles: titles, last: nil) == SeriesResumeTarget(id: "u1", verb: .start))
-        #expect(LastReadResume.states(ids: ids, titles: titles, last: nil).map(\.read) == [.unread, .unread, .unread])
         #expect(LastReadResume.target(ids: [], titles: [], last: nil) == nil)
     }
 
@@ -277,14 +276,12 @@ import Testing
         let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
         let last = LastReadChapter(title: "Ch 2", position: 2, finished: false)
         #expect(LastReadResume.target(ids: ids, titles: titles, last: last) == SeriesResumeTarget(id: "u2", verb: .resume))
-        #expect(LastReadResume.states(ids: ids, titles: titles, last: last).map(\.read) == [.read, .inProgress, .unread])
     }
 
     @Test func lastReadMovesOnOnceTheChapterIsFinished() {
         let ids = ["u1", "u2", "u3"], titles = ["Ch 1", "Ch 2", "Ch 3"]
         let last = LastReadChapter(title: "Ch 2", position: 2, finished: true)
         #expect(LastReadResume.target(ids: ids, titles: titles, last: last) == SeriesResumeTarget(id: "u3", verb: .resume))
-        #expect(LastReadResume.states(ids: ids, titles: titles, last: last).map(\.read) == [.read, .read, .unread])
         let end = LastReadChapter(title: "Ch 3", position: 3, finished: true)
         #expect(LastReadResume.target(ids: ids, titles: titles, last: end) == nil)
     }
@@ -299,5 +296,49 @@ import Testing
         #expect(LastReadResume.target(ids: ids, titles: titles, last: renamed)?.id == "u1")
         let lost = LastReadChapter(title: "Gone", position: 9, finished: false)
         #expect(LastReadResume.target(ids: ids, titles: titles, last: lost) == SeriesResumeTarget(id: "u0", verb: .start))
+    }
+
+    /// Chapters read on their own are skipped: once the chapter read last is finished, Continue opens the next one that
+    /// is not read, and Start skips chapters marked read before anything was opened.
+    @Test func lastReadSkipsChaptersAlreadyRead() {
+        let ids = ["u1", "u2", "u3", "u4"], titles = ["Ch 1", "Ch 2", "Ch 3", "Ch 4"]
+        let read: Set<String> = ["u1", "u3"]
+        let finished = LastReadChapter(title: "Ch 2", position: 2, finished: true)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: finished, isRead: read.contains)
+            == SeriesResumeTarget(id: "u4", verb: .resume))
+        // The chapter read last is resumed even when it was read before.
+        let rereading = LastReadChapter(title: "Ch 3", position: 3, finished: false)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: rereading, isRead: read.contains)
+            == SeriesResumeTarget(id: "u3", verb: .resume))
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: nil, isRead: read.contains)
+            == SeriesResumeTarget(id: "u2", verb: .start))
+        // Nothing left to open.
+        let caughtUp = LastReadChapter(title: "Ch 3", position: 3, finished: true)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: caughtUp, isRead: { $0 != "u2" }) == nil)
+        #expect(LastReadResume.target(ids: ids, titles: titles, last: nil, isRead: { _ in true }) == nil)
+    }
+
+    /// The extension page counts Next from the chapter Continue opens, which follows the chapter read last, not the read
+    /// states: with only chapter 877 finished, Next starts at 878, not at chapter 1.
+    @Test func nextCountsFromTheGivenResumeChapter() {
+        let chapters = (1...6).map { number in
+            SeriesDownloadCandidate(id: "\(number)", read: number == 3 ? .read : .unread, downloaded: number == 5)
+        }
+        #expect(SeriesDownloadPick.ids(.nextOne, in: chapters, resumeID: "4") == ["4"])
+        #expect(SeriesDownloadPick.ids(.nextFive, in: chapters, resumeID: "4") == ["4", "6"])
+        #expect(SeriesDownloadPick.ids(.unread, in: chapters, resumeID: "4") == ["1", "2", "4", "6"])
+        let rows = SeriesDownloadPick.availability(in: chapters, resumeID: "4")
+        #expect(rows[.nextOne] == .ready(1))
+        #expect(rows[.nextFive] == .ready(2))
+        #expect(rows[.unread] == .ready(4))
+        #expect(rows[.all] == .ready(5))
+
+        // Caught up: the last chapter is finished, so Next has nothing even though earlier chapters are unread.
+        #expect(SeriesDownloadPick.ids(.nextFive, in: chapters, resumeID: nil) == [])
+        let caughtUp = SeriesDownloadPick.availability(in: chapters, resumeID: nil)
+        #expect(caughtUp[.nextOne] == .allRead)
+        #expect(caughtUp[.unread] == .ready(4))
+        // An id that is not listed counts the same as none.
+        #expect(SeriesDownloadPick.ids(.nextOne, in: chapters, resumeID: "missing") == [])
     }
 }

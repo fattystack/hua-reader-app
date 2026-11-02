@@ -200,6 +200,12 @@ final class SavedSeries {
     /// How far into `lastChapter` the reader got, 0...1: a novel read from a plugin, or an extension series (1 once its
     /// last page was reached). Unused otherwise.
     var lastProgression: Double = 0
+    /// An extension series' read chapters, by chapter URL, sorted (`ChapterReadLog.storedRead`). Each chapter is read on
+    /// its own: reading one never marks the ones before it. Defaulted so stores migrate.
+    var readChapterIDs: [String] = []
+    /// An extension series' chapters opened and not finished, with the page and page count each was left on
+    /// (`ChapterReadLog.storedPages`). Kept apart from `readChapterIDs` so a page turn does not rewrite the read list.
+    var chapterPagesData: Data?
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID

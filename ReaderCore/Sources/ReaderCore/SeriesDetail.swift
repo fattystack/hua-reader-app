@@ -228,8 +228,9 @@ public struct LastReadChapter: Equatable, Sendable {
     }
 }
 
-/// Continue for a series that only remembers its last chapter: everything before it counts as read, it stays in
-/// progress until its last page, and once that is reached Continue moves on to the next chapter.
+/// Continue for a series that remembers the chapter read last: it stays in progress until its last page, and once that is
+/// reached Continue moves on to the next chapter. Which chapters are read is kept per chapter (`ChapterReadLog`), never
+/// worked out from this: reading a chapter says nothing about the ones before it.
 public enum LastReadResume {
     /// Where `last` sits in `titles` (reading order): by title, else by its saved position; nil when neither fits.
     public static func index(of last: LastReadChapter?, in titles: [String]) -> Int? {
@@ -239,32 +240,18 @@ public enum LastReadResume {
         return titles.indices.contains(byPosition) ? byPosition : nil
     }
 
-    /// Each chapter's state, in the order given.
-    public static func states(ids: [String], titles: [String], last: LastReadChapter?) -> [SeriesChapterState] {
-        let current = index(of: last, in: titles)
-        return ids.enumerated().map { offset, id in
-            guard let current else { return SeriesChapterState(id: id, read: .unread) }
-            let read: SeriesReadState
-            if offset < current {
-                read = .read
-            } else if offset == current {
-                read = last?.finished == true ? .read : .inProgress
-            } else {
-                read = .unread
-            }
-            return SeriesChapterState(id: id, read: read)
-        }
-    }
-
-    /// The chapter Start/Continue opens. Nil when there are no chapters, or the last one is finished.
-    public static func target(ids: [String], titles: [String], last: LastReadChapter?) -> SeriesResumeTarget? {
-        guard let first = ids.first else { return nil }
+    /// The chapter Start/Continue opens: the chapter read last while it is unfinished, else the first chapter after it
+    /// that is not read (`isRead`, by id). Start, before anything was read here, opens the first chapter not read.
+    /// Nil when there are no chapters, or none is left to open.
+    public static func target(
+        ids: [String], titles: [String], last: LastReadChapter?, isRead: (String) -> Bool = { _ in false }
+    ) -> SeriesResumeTarget? {
+        guard !ids.isEmpty else { return nil }
         guard let current = index(of: last, in: titles), current < ids.count else {
-            return SeriesResumeTarget(id: first, verb: .start)
+            return ids.first { !isRead($0) }.map { SeriesResumeTarget(id: $0, verb: .start) }
         }
         if last?.finished != true { return SeriesResumeTarget(id: ids[current], verb: .resume) }
-        let next = current + 1
-        return ids.indices.contains(next) ? SeriesResumeTarget(id: ids[next], verb: .resume) : nil
+        return ids[(current + 1)...].first { !isRead($0) }.map { SeriesResumeTarget(id: $0, verb: .resume) }
     }
 }
 
@@ -494,25 +481,53 @@ public enum SeriesDownloadPick {
     /// chapters already here: with 1 to 3 downloaded, Next 5 is 4 to 8, and tapping it again queues 9 to 13.
     /// Nothing when every chapter is read.
     public static func ids(_ scope: SeriesDownloadScope, in chapters: [SeriesDownloadCandidate]) -> [String] {
+        ids(scope, in: chapters, start: resumeIndex(in: chapters))
+    }
+
+    /// The same, with Next counted from `resumeID`, the chapter Continue opens, for a page whose Continue follows the
+    /// chapter read last rather than the read states. Nil `resumeID` (the last chapter is finished): Next has nothing.
+    public static func ids(_ scope: SeriesDownloadScope, in chapters: [SeriesDownloadCandidate], resumeID: String?) -> [String] {
+        ids(scope, in: chapters, start: position(of: resumeID, in: chapters))
+    }
+
+    private static func ids(_ scope: SeriesDownloadScope, in chapters: [SeriesDownloadCandidate], start: Int?) -> [String] {
         switch scope {
         case .all:
             return chapters.filter { !$0.downloaded }.map(\.id)
         case .unread:
             return chapters.filter { !$0.downloaded && $0.read != .read }.map(\.id)
         case .nextOne, .nextFive, .nextTen:
-            guard let start = resumeIndex(in: chapters) else { return [] }
+            guard let start else { return [] }
             return Array(chapters[start...].filter { !$0.downloaded }.prefix(scope.limit ?? 0).map(\.id))
         }
     }
 
     /// Every row of the Download panel, in one pass after finding where Continue opens.
     public static func availability(in chapters: [SeriesDownloadCandidate]) -> [SeriesDownloadScope: SeriesDownloadAvailability] {
-        let start = resumeIndex(in: chapters)
+        availability(in: chapters, start: resumeIndex(in: chapters))
+    }
+
+    /// The same, with Next counted from `resumeID` as in `ids(_:in:resumeID:)`.
+    public static func availability(
+        in chapters: [SeriesDownloadCandidate], resumeID: String?
+    ) -> [SeriesDownloadScope: SeriesDownloadAvailability] {
+        availability(in: chapters, start: position(of: resumeID, in: chapters))
+    }
+
+    private static func availability(
+        in chapters: [SeriesDownloadCandidate], start: Int?
+    ) -> [SeriesDownloadScope: SeriesDownloadAvailability] {
         var tally = SeriesDownloadTally()
         for (index, chapter) in chapters.enumerated() {
             tally.add(read: chapter.read, status: chapter.status, ahead: start.map { index >= $0 } ?? false)
         }
         return tally.rows
+    }
+
+    /// Where `id` sits in `chapters`; nil for a nil id or one that is not listed.
+    private static func position(of id: String?, in chapters: [SeriesDownloadCandidate]) -> Int? {
+        guard let id else { return nil }
+        return chapters.firstIndex { $0.id == id }
     }
 
     /// Where Continue opens in `chapters`; nil when every chapter is read.

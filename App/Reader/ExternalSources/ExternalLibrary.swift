@@ -62,13 +62,21 @@ extension SavedSeries {
         return LastReadChapter(title: title, position: lastChapter, finished: lastProgression >= 1)
     }
 
-    /// Notes the chapter and page being read so the series page continues there. A series not in the Library is kept
-    /// too (inLibrary false), which is how History lists it. Skipped in incognito like every other reading record.
-    static func recordExternalRead(
-        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries,
-        chapter: String, position: Int, chapterCount: Int, page: Int, pageCount: Int
-    ) {
-        guard Privacy.recordsProgress else { return }
+    /// Which chapters are read, and the page of each one part way. Setting it writes only the half that changed.
+    var externalChapterLog: ChapterReadLog {
+        get { ChapterReadLog(storedRead: readChapterIDs, storedPages: chapterPagesData) }
+        set {
+            let read = newValue.storedRead
+            if read != readChapterIDs { readChapterIDs = read }
+            let pages = newValue.storedPages
+            if pages != chapterPagesData { chapterPagesData = pages }
+        }
+    }
+
+    /// The stored entry for an extension series, made outside the Library when there is none yet.
+    private static func externalEntry(
+        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries, chapterCount: Int
+    ) -> SavedSeries {
         let entry = findExternal(context, pkg: pkg, source: source, url: series.url) ?? {
             let new = SavedSeries(serverID: UUID(), seriesID: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
             new.serverID = nil
@@ -78,19 +86,60 @@ extension SavedSeries {
             return new
         }()
         if entry.externalSeries == nil { entry.refreshExternal(series, chapterCount: chapterCount) }
-        if position > 0 { entry.lastChapter = position }
         if chapterCount > 0 { entry.chapterCount = chapterCount }
+        return entry
+    }
+
+    /// Notes the chapter and page being read so the series page continues there, and marks that one chapter read once
+    /// its last page is reached; the chapters before it are left as they are. `chapterID` is nil for a chapter the
+    /// source does not list (a downloaded copy shown while offline): only Continue and History are updated then.
+    /// A series not in the Library is kept too (inLibrary false), which is how History lists it. Skipped in incognito
+    /// like every other reading record.
+    static func recordExternalRead(
+        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries,
+        chapter: String, chapterID: String?, position: Int, chapterCount: Int, page: Int, pageCount: Int
+    ) {
+        guard Privacy.recordsProgress else { return }
+        let entry = externalEntry(context, pkg: pkg, source: source, series: series, chapterCount: chapterCount)
+        if position > 0 { entry.lastChapter = position }
         entry.lastChapterTitle = chapter
         entry.lastPage = max(0, page)
         // How far into the chapter, so reaching its last page moves Continue on to the next one.
         entry.lastProgression = pageCount > 0 ? min(1, Double(page + 1) / Double(pageCount)) : 0
+        if let chapterID {
+            var log = entry.externalChapterLog
+            if log.record(chapterID, page: page, pageCount: pageCount) { entry.externalChapterLog = log }
+        }
         entry.lastReadAt = .now
         try? context.save()
     }
 
-    /// A series that has been read stays behind for History; one that never was is deleted.
+    /// Marks chapters read by hand (swipe or long-press on the series page). Continue still follows the chapter read
+    /// last; when that chapter is one of these, it counts as finished and Continue moves on to the next one.
+    static func markExternalRead(
+        _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries,
+        chapters: [ExternalChapter], chapterCount: Int
+    ) {
+        guard !chapters.isEmpty else { return }
+        let entry = externalEntry(context, pkg: pkg, source: source, series: series, chapterCount: chapterCount)
+        var log = entry.externalChapterLog
+        if log.markRead(chapters.map(\.url)) { entry.externalChapterLog = log }
+        if entry.lastReadAt != nil, let title = entry.lastChapterTitle, chapters.contains(where: { $0.name == title }) {
+            entry.lastProgression = 1
+        }
+        try? context.save()
+    }
+
+    /// Forgets which chapters were read and where: the Library's Mark as unread.
+    func clearExternalChapterLog() {
+        if !readChapterIDs.isEmpty { readChapterIDs = [] }
+        if chapterPagesData != nil { chapterPagesData = nil }
+    }
+
+    /// A series that has been read stays behind for History, and one with chapters marked read keeps them; one with
+    /// neither is deleted.
     func removeFromLibrary(_ context: ModelContext) {
-        if lastReadAt == nil { context.delete(self) } else { inLibrary = false }
+        if lastReadAt == nil && readChapterIDs.isEmpty && chapterPagesData == nil { context.delete(self) } else { inLibrary = false }
         try? context.save()
     }
 }

@@ -56,7 +56,8 @@ final class ExternalLibraryTests: XCTestCase {
     func testReadingSavesTheChapterAndPageForContinue() throws {
         let context = ModelContext(try container())
         SavedSeries.recordExternalRead(
-            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", position: 2, chapterCount: 5, page: 3, pageCount: 10
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", chapterID: "/c/2",
+            position: 2, chapterCount: 5, page: 3, pageCount: 10
         )
 
         let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
@@ -66,13 +67,106 @@ final class ExternalLibraryTests: XCTestCase {
         XCTAssertEqual(entry.lastPage, 3)
 
         SavedSeries.recordExternalRead(
-            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", position: 2, chapterCount: 5, page: 9, pageCount: 10
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", chapterID: "/c/2",
+            position: 2, chapterCount: 5, page: 9, pageCount: 10
         )
         XCTAssertEqual(entry.externalLastRead?.finished, true, "the last page finishes the chapter")
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<SavedSeries>()), 1)
 
         let added = SavedSeries.addExternal(context, pkg: pkg, source: 0, series: series())
         XCTAssertEqual(added.externalLastRead?.title, "Chapter 2", "adding to the Library keeps the progress")
+    }
+
+    /// Reading chapter 877 used to mark 876 and everything before it read. Only the chapter read is marked now.
+    func testReadingAChapterMarksOnlyThatChapter() throws {
+        let context = ModelContext(try container())
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 877", chapterID: "/c/877",
+            position: 877, chapterCount: 880, page: 0, pageCount: 22
+        )
+        let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/877").position?.text, "Page 1 of 22")
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/876"), .unread)
+
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 877", chapterID: "/c/877",
+            position: 877, chapterCount: 880, page: 21, pageCount: 22
+        )
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/877").read, .read)
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/876"), .unread)
+        XCTAssertEqual(entry.readChapterIDs, ["/c/877"])
+        XCTAssertNil(entry.chapterPagesData, "a finished chapter keeps no page")
+
+        // A downloaded copy shown while offline has no id the source knows: Continue moves, the log does not.
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 5", chapterID: nil,
+            position: 5, chapterCount: 880, page: 2, pageCount: 10
+        )
+        XCTAssertEqual(entry.externalLastRead?.title, "Chapter 5")
+        XCTAssertEqual(entry.readChapterIDs, ["/c/877"])
+        XCTAssertNil(entry.chapterPagesData)
+    }
+
+    func testMarkingReadTouchesOnlyThoseChaptersAndMovesContinueOn() throws {
+        let context = ModelContext(try container())
+        func chapter(_ number: Int) -> ExternalChapter {
+            ExternalChapter(name: "Chapter \(number)", url: "/c/\(number)", date_upload: 0, scanlator: "")
+        }
+        SavedSeries.recordExternalRead(
+            context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 3", chapterID: "/c/3",
+            position: 3, chapterCount: 5, page: 4, pageCount: 10
+        )
+        let entry = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertEqual(entry.externalLastRead?.finished, false)
+
+        SavedSeries.markExternalRead(context, pkg: pkg, source: 0, series: series(), chapters: [chapter(1), chapter(3)], chapterCount: 5)
+        XCTAssertEqual(entry.readChapterIDs, ["/c/1", "/c/3"])
+        XCTAssertNil(entry.chapterPagesData, "chapter 3 is no longer part way")
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/2"), .unread)
+        XCTAssertEqual(entry.externalLastRead?.finished, true, "the chapter read last was marked, so Continue moves on")
+
+        // Marking a series nobody opened makes its record, outside the Library and out of History.
+        SavedSeries.markExternalRead(context, pkg: pkg, source: 0, series: series("/series/b"), chapters: [chapter(1)], chapterCount: 5)
+        let other = try XCTUnwrap(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/b"))
+        XCTAssertFalse(other.inLibrary)
+        XCTAssertNil(other.lastReadAt)
+        XCTAssertEqual(other.readChapterIDs, ["/c/1"])
+    }
+
+    func testRemovingASeriesWithChaptersMarkedReadKeepsThem() throws {
+        let context = ModelContext(try container())
+        let entry = SavedSeries.addExternal(context, pkg: pkg, source: 0, series: series())
+        let chapter = ExternalChapter(name: "Chapter 1", url: "/c/1", date_upload: 0, scanlator: "")
+        SavedSeries.markExternalRead(context, pkg: pkg, source: 0, series: series(), chapters: [chapter], chapterCount: 3)
+        entry.removeFromLibrary(context)
+
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SavedSeries>()), 1)
+        XCTAssertFalse(entry.inLibrary)
+        XCTAssertEqual(entry.readChapterIDs, ["/c/1"])
+
+        entry.clearExternalChapterLog()
+        XCTAssertTrue(entry.externalChapterLog.isEmpty)
+    }
+
+    func testChapterLogSurvivesRelaunch() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "chapters-\(UUID().uuidString).store")
+        defer { for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: file.path + suffix) } }
+        do {
+            let context = ModelContext(try container(at: file))
+            SavedSeries.recordExternalRead(
+                context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 1", chapterID: "/c/1",
+                position: 1, chapterCount: 3, page: 9, pageCount: 10
+            )
+            SavedSeries.recordExternalRead(
+                context, pkg: pkg, source: 0, series: series(), chapter: "Chapter 2", chapterID: "/c/2",
+                position: 2, chapterCount: 3, page: 4, pageCount: 12
+            )
+        }
+        let reopened = ModelContext(try container(at: file))
+        let entry = try XCTUnwrap(SavedSeries.findExternal(reopened, pkg: pkg, source: 0, url: "/series/a"))
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/1").read, .read)
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/2").position, ChapterPagePosition(page: 4, count: 12))
+        XCTAssertEqual(entry.externalChapterLog.status(of: "/c/3"), .unread)
     }
 
     func testCategoryIsStoredAndClearedOnReAdd() throws {

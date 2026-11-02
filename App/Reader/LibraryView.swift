@@ -578,6 +578,7 @@ struct LibraryView: View {
             saved.lastChapter = 0
             saved.lastReadAt = nil
             saved.lastPage = 0
+            saved.clearExternalChapterLog()
         }
         try? modelContext.save()
     }
@@ -793,7 +794,10 @@ private struct LibraryFeedBuilder {
                 lastChapter: series.lastChapter,
                 chapterCount: series.chapterCount,
                 onHold: series.statusRaw == SeriesStatus.storedOnHold,
-                contentType: series.contentType
+                contentType: series.contentType,
+                // An extension series keeps each chapter's state, so only the chapters read count, not every one before
+                // the chapter read last.
+                readChapters: series.isExternal && series.contentType == .manga ? series.readChapterIDs.count : nil
             )
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)
