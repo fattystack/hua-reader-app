@@ -33,14 +33,17 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
     let lang: String
     /// The source's own site, when the engine reported one.
     var baseURL: String = ""
+    /// The source has a Latest list (`supportsLatest`). The browse screen offers the Latest chip only then, as mihon does.
+    var supportsLatest = true
     var id: Int { index }
 
-    private enum CodingKeys: String, CodingKey { case index, name, lang, baseURL }
-    init(index: Int, name: String, lang: String, baseURL: String = "") {
+    private enum CodingKeys: String, CodingKey { case index, name, lang, baseURL, supportsLatest }
+    init(index: Int, name: String, lang: String, baseURL: String = "", supportsLatest: Bool = true) {
         self.index = index
         self.name = name
         self.lang = lang
         self.baseURL = baseURL
+        self.supportsLatest = supportsLatest
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -48,6 +51,7 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         lang = try c.decode(String.self, forKey: .lang)
         baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        supportsLatest = try c.decodeIfPresent(Bool.self, forKey: .supportsLatest) ?? true
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -55,6 +59,7 @@ struct ExternalSourceInfo: Codable, Sendable, Hashable, Identifiable {
         try c.encode(name, forKey: .name)
         try c.encode(lang, forKey: .lang)
         try c.encode(baseURL, forKey: .baseURL)
+        try c.encode(supportsLatest, forKey: .supportsLatest)
     }
 }
 
@@ -174,11 +179,25 @@ protocol ExternalSourceAdapter: Sendable {
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage
     func latest(source: Int, page: Int) async throws -> ExternalSeriesPage
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage
+    /// A search with the source's own filters (`filters(source:)` with states changed). Nil searches with the
+    /// source's defaults, as mihon does for a plain search.
+    func search(source: Int, page: Int, query: String, filters: [SourceFilter]?) async throws -> ExternalSeriesPage
+    /// The source's filters as its `getFilterList()` builds them now. A source that loads its genres on first use
+    /// gives them on a later call (mihon's Reset).
+    func filters(source: Int) async throws -> [SourceFilter]
     /// `chapters` are the ones saved so far (a source may use them to fetch only what is new).
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage]
     /// Image bytes fetched the way the source wants them (its own headers).
     func image(source: Int, page: ExternalPage) async throws -> Data
+}
+
+extension ExternalSourceAdapter {
+    /// Adapters without filters search with the query alone and offer no Filter chip.
+    func search(source: Int, page: Int, query: String, filters: [SourceFilter]?) async throws -> ExternalSeriesPage {
+        try await search(source: source, page: page, query: query)
+    }
+    func filters(source: Int) async throws -> [SourceFilter] { [] }
 }
 
 /// Installed packages, reduced to plain values for use off the main actor.
@@ -218,6 +237,10 @@ struct TimedAdapter: ExternalSourceAdapter {
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         try await run { try await $0.search(source: source, page: page, query: query) }
     }
+    func search(source: Int, page: Int, query: String, filters: [SourceFilter]?) async throws -> ExternalSeriesPage {
+        try await run { try await $0.search(source: source, page: page, query: query, filters: filters) }
+    }
+    func filters(source: Int) async throws -> [SourceFilter] { try await run { try await $0.filters(source: source) } }
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
         try await run { try await $0.update(source: source, series: series, chapters: chapters) }
     }

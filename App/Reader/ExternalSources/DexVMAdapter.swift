@@ -158,9 +158,11 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private func json<T: Encodable>(_ v: T) -> String { (try? JSONEncoder().encode(v)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}" }
 
     func sources() async throws -> [ExternalSourceInfo] {
-        struct Raw: Decodable { let index: Int; let name: String; let lang: String; let base_url: String? }
+        struct Raw: Decodable { let index: Int; let name: String; let lang: String; let base_url: String?; let supports_latest: Bool? }
         let raw: [Raw] = try await call { dex_sources_json($0) }
-        return raw.map { ExternalSourceInfo(index: $0.index, name: $0.name, lang: $0.lang, baseURL: $0.base_url ?? "") }
+        return raw.map {
+            ExternalSourceInfo(index: $0.index, name: $0.name, lang: $0.lang, baseURL: $0.base_url ?? "", supportsLatest: $0.supports_latest ?? true)
+        }
     }
     func popular(source: Int, page: Int) async throws -> ExternalSeriesPage {
         try await call { dex_popular_json($0, Int32(source), Int32(page)) }
@@ -169,7 +171,16 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         try await call { dex_latest_json($0, Int32(source), Int32(page)) }
     }
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
-        try await call { dex_search_json($0, Int32(source), Int32(page), query) }
+        try await search(source: source, page: page, query: query, filters: nil)
+    }
+    /// The engine builds a fresh filter list from the source and puts these states on it; nil keeps its defaults.
+    func search(source: Int, page: Int, query: String, filters: [SourceFilter]?) async throws -> ExternalSeriesPage {
+        guard let filters else { return try await call { dex_search_json($0, Int32(source), Int32(page), query, nil) } }
+        let states = json(filters)
+        return try await call { dex_search_json($0, Int32(source), Int32(page), query, states) }
+    }
+    func filters(source: Int) async throws -> [SourceFilter] {
+        try await call { dex_filters_json($0, Int32(source)) }
     }
     /// One call per series at a time: a second request for the same series (reopen, pull to refresh) waits for the one in flight,
     /// because new-style sources refuse to run getMangaUpdate twice at once for the same manga.

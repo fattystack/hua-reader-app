@@ -127,13 +127,27 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(one.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Fixture Popular Five"].exists)
         snap("98-external-source")
-        // Popular/Latest, the source and Open in browser share one compact toolbar menu.
-        let feed = app.buttons["external-feed"]
-        XCTAssertTrue(feed.waitForExistence(timeout: 5))
-        feed.tap()
-        XCTAssertTrue(app.buttons["Open in browser"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Latest"].exists)
-        app.buttons["Popular"].firstMatch.tap() // already selected: closes the menu without reloading
+        // mihon's chips under the search bar; the source picker and Open in browser sit in the ⋯ menu.
+        XCTAssertTrue(app.buttons["Latest"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["external-more"].exists)
+
+        // The source's own filters: the Filter chip opens them, and the Romance genre narrows the list.
+        let filter = app.buttons["external-filter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        XCTAssertTrue(app.buttons["Sort By"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Status"].exists)
+        app.buttons["Genres"].tap()
+        let romance = app.buttons["Romance"]
+        XCTAssertTrue(romance.waitForExistence(timeout: 5))
+        romance.tap()
+        snap("98b-external-filters")
+        app.buttons["source-filter-apply"].tap()
+        XCTAssertTrue(app.buttons["Fixture Popular Two"].waitForExistence(timeout: 10))
+        XCTAssertFalse(one.waitForExistence(timeout: 2))
+        // Popular puts the filters back to the source's defaults.
+        app.buttons["Popular"].tap()
+        XCTAssertTrue(one.waitForExistence(timeout: 10))
 
         let search = app.searchFields.firstMatch
         search.tap()

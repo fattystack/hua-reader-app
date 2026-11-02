@@ -130,7 +130,7 @@ fn allmanga_popular_latest_and_search_against_the_live_api() {
             assert!(titles(&latest).len() >= 5, "{latest}");
 
             let q = CString::new("one piece").unwrap();
-            let search = take(dex_search_json(e, 0, 1, q.as_ptr()));
+            let search = take(dex_search_json(e, 0, 1, q.as_ptr(), std::ptr::null()));
             assert!(search.get("error").is_none(), "{search}");
             assert!(titles(&search).iter().any(|t| t == "One Piece"), "{search}");
             dex_close(e);
