@@ -111,7 +111,8 @@ struct SeriesMoreMenu {
     var isEmpty: Bool { share == nil && openInWebView == nil && migrateName == nil && categories == nil && removeDownloads == nil }
 }
 
-/// The series page every source uses: cover and title, one Continue button with three icon buttons, About, and the chapter list.
+/// The series page every source uses: cover and title over the cover blurred (`SeriesBackdrop`), the source's rating as stars
+/// with its rank and bookmarks, one Continue button with three icon buttons, About, and the chapter list.
 /// Holding the title (or an alternative title in About) searches every source for it; holding a genre searches the series'
 /// own source, through `genreSearch`.
 /// The cover is one view, 116 by 174, clipped to `Theme.coverRadius`. When the caller passes `zoom`, the reader zooms out of
@@ -161,6 +162,10 @@ struct SeriesDetailView: View {
     @State private var queueAfterPanel = false
     /// The cover's colour, once the cover has drawn; nil keeps `Theme.accent` (also for a cover without colour).
     @State private var coverAccent: Color?
+    /// The cover small and blurred, for the backdrop behind the header; nil until the cover draws, and for a placeholder.
+    @State private var coverBackdrop: UIImage?
+    /// Where the header is as the page scrolls; the backdrop follows it.
+    @State private var backdropScroll = SeriesBackdropScroll()
     /// What was tapped last to open the reader: it zooms out of this.
     @State private var zoomOrigin = ReaderZoomAnchor.resume
     /// The open reader has moved on from the chapter it opened on, so it closes into the row of the chapter it is on.
@@ -297,7 +302,17 @@ struct SeriesDetailView: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 1)
         .scrollContentBackground(.hidden)
-        .background(Theme.background)
+        .background {
+            ZStack(alignment: .top) {
+                Theme.background
+                if let coverBackdrop {
+                    SeriesBackdrop(image: coverBackdrop, scroll: backdropScroll)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.3), value: coverBackdrop)
+            .ignoresSafeArea()
+        }
         .contentMargins(.bottom, 24, for: .scrollContent)
     }
 
@@ -329,6 +344,9 @@ struct SeriesDetailView: View {
                 if let meta, !meta.isEmpty {
                     Text(meta).font(Theme.caption).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                if !headerStats.isEmpty {
+                    SeriesHeaderStatsRow(stats: headerStats).padding(.top, 2)
+                }
             }
             .padding(.bottom, 4)
             Spacer(minLength: 0)
@@ -340,8 +358,18 @@ struct SeriesDetailView: View {
         .accessibilityRemoveTraits(.isButton)
         .accessibilityAction(named: "Search all sources") { search = .everySource(title) }
         // Set while the cover draws, so a cover already in memory colours the page on its first frame.
-        .onPreferenceChange(CoverImageKey.self) { coverAccent = SeriesAccent.color(for: $0?.image) }
+        .onPreferenceChange(CoverImageKey.self) {
+            coverAccent = SeriesAccent.color(for: $0?.image)
+            coverBackdrop = SeriesBackdropArt.image(from: $0?.image)
+        }
+        // The backdrop ends a little below the header and follows it up the screen.
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { backdropScroll.headerBottom = $0 }
+        .onAppear { backdropScroll.headerOnScreen = true }
+        .onDisappear { backdropScroll.headerOnScreen = false }
     }
+
+    /// The rating, rank, bookmarks and views the source gives, drawn under the status line rather than in the description.
+    private var headerStats: SeriesStats { about.headerStats }
 
     /// Holding the title searches every source for it; a tap does nothing.
     private var titleText: some View {
