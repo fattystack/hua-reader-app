@@ -179,8 +179,8 @@ struct SourceFilterSheet: View {
     }
 }
 
-/// One filter in the sheet, by kind as mihon draws them: a heading, a divider, a check box, a three-way box, a text
-/// field, a drop-down for a Select, and Sort and Group rows that open to show their options.
+/// One filter in the sheet, by kind as mihon draws them: a heading, a divider, a check box, a three-way box and a text
+/// field; Select, Sort and Group rows open in place to show their options, the same way for all three.
 struct SourceFilterRow: View {
     @Binding var filter: SourceFilter
     @State private var expanded = false
@@ -277,33 +277,18 @@ struct SourceFilterRow: View {
         .padding(.vertical, 8)
     }
 
-    /// The name, the chosen value and a chevron; the options open in a menu.
+    /// A Select opens in place like a group: the name and the chosen value, then the options under it with a check
+    /// beside the chosen one. It stays open after a pick, as Genres does, so the check moving shows what changed.
     private var select: some View {
-        Menu {
-            Picker(filter.name, selection: $filter.state) {
-                ForEach(filter.values.indices, id: \.self) { index in
-                    Text(Self.label(filter.values[index])).tag(index)
+        collapsible(detail: Self.label(filter.selectedValue ?? "")) {
+            ForEach(filter.values.indices, id: \.self) { index in
+                let chosen = filter.state == index
+                optionRow(Self.label(filter.values[index]), icon: chosen ? "checkmark" : nil) {
+                    filter.state = index
                 }
+                .accessibilityAddTraits(chosen ? .isSelected : [])
             }
-        } label: {
-            HStack(spacing: 10) {
-                Text(filter.name).font(.body).foregroundStyle(Theme.label)
-                Spacer(minLength: 12)
-                Text(Self.label(filter.selectedValue ?? ""))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.secondary)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(filter.name)
-        .accessibilityValue(Self.label(filter.selectedValue ?? ""))
     }
 
     /// Some sources start a Select with an empty option for "no choice".
@@ -365,25 +350,34 @@ struct SourceFilterRow: View {
     private var sortOptions: some View {
         ForEach(filter.values.indices, id: \.self) { index in
             let chosen = filter.sort?.index == index
-            Button { filter.chooseSort(index) } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: filter.sort?.ascending == true ? "arrow.up" : "arrow.down")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 24)
-                        .opacity(chosen ? 1 : 0)
-                    Text(filter.values[index]).font(.body).foregroundStyle(Theme.label)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
+            let ascending = filter.sort?.ascending == true
+            optionRow(filter.values[index], icon: chosen ? (ascending ? "arrow.up" : "arrow.down") : nil) {
+                filter.chooseSort(index)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(filter.values[index])
-            .accessibilityValue(chosen ? (filter.sort?.ascending == true ? "Ascending" : "Descending") : "")
+            .accessibilityValue(chosen ? (ascending ? "Ascending" : "Descending") : "")
             .accessibilityAddTraits(chosen ? .isSelected : [])
         }
+    }
+
+    /// One option under an open Sort or Select: an accent mark in a fixed column for the chosen one (blank for the
+    /// rest, so the names line up), then the name.
+    private func optionRow(_ title: String, icon: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon ?? "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 24)
+                    .opacity(icon == nil ? 0 : 1)
+                Text(title).font(.body).foregroundStyle(Theme.label)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private var children: some View {

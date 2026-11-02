@@ -136,7 +136,19 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         filter.tap()
         XCTAssertTrue(app.buttons["Sort By"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Status"].exists)
+        let status = app.buttons["Status"]
+        XCTAssertTrue(status.exists)
+        XCTAssertEqual(status.value as? String, "All")
+        // A Select opens in place as Genres does, its options rows under it rather than a system menu.
+        status.tap()
+        let completed = app.buttons["Completed"]
+        XCTAssertTrue(completed.waitForExistence(timeout: 5))
+        completed.tap()
+        XCTAssertEqual(status.value as? String, "Completed")
+        XCTAssertTrue(completed.isSelected)
+        app.buttons["All"].tap()
+        XCTAssertEqual(status.value as? String, "All")
+        status.tap()
         app.buttons["Genres"].tap()
         let romance = app.buttons["Romance"]
         XCTAssertTrue(romance.waitForExistence(timeout: 5))
