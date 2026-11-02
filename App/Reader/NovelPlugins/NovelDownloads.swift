@@ -54,7 +54,8 @@ enum NovelChapterStore {
     }
 
     /// The novel's page as last fetched, kept beside its downloads so they can be listed and opened offline.
-    static func saveDetail(_ detail: NovelPluginDetail, novelKey: String) {
+    /// `fetchedAt` dates the file when its list wasn't fetched just now (see `readSavedDetail`).
+    static func saveDetail(_ detail: NovelPluginDetail, novelKey: String, fetchedAt: Date? = nil) {
         guard let data = try? JSONEncoder().encode(detail) else { return }
         let folder = folder(novelKey: novelKey)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -63,6 +64,14 @@ enum NovelChapterStore {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
+        if let fetchedAt { try? FileManager.default.setAttributes([.modificationDate: fetchedAt], ofItemAtPath: url.path) }
+    }
+
+    /// When the newest saved copy of the novel's page was fetched; nil when there is none.
+    static func newestFetch(novelKey: String) -> Date? {
+        detailCopies(novelKey: novelKey).compactMap { url in
+            (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }.max()
     }
 
     static func readDetail(novelKey: String) -> NovelPluginDetail? {
