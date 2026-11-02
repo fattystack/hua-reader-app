@@ -88,6 +88,8 @@ struct LibraryView: View {
             }
             .navigationDestination(for: LocalSeriesRoute.self) { LocalSeriesView(route: $0) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
+            // The book rows of an OPDS catalog opened on this stack: from Updates, or from Global search on a series page.
+            .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
             .komgaDestinations()
             .navigationDestination(for: ExternalSeriesRoute.self) { ExternalSeriesView(route: $0) }
             .navigationDestination(for: NovelPluginNovelRoute.self) { NovelPluginNovelView(route: $0) }
