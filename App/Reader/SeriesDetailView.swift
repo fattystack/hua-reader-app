@@ -112,6 +112,8 @@ struct SeriesMoreMenu {
 }
 
 /// The series page every source uses: cover and title, one Continue button with three icon buttons, About, and the chapter list.
+/// Holding the title (or an alternative title in About) searches every source for it; holding a genre searches the series'
+/// own source, through `genreSearch`.
 /// The cover is one view, 116 by 174, clipped to `Theme.coverRadius`. When the caller passes `zoom`, the reader zooms out of
 /// what was tapped to open it (Continue or a chapter row) and back into the row of the chapter it is on when it closes.
 struct SeriesDetailView: View {
@@ -141,12 +143,15 @@ struct SeriesDetailView: View {
     /// Opened from a History row: press Continue once the page knows where the reader left off. The caller holds this
     /// false until its chapters and progress are in, so Continue is not pressed on a placeholder.
     var autoResume = false
+    /// The series' own source searched for a genre, pushed when a genre chip is held. Nil when the source has no search.
+    var genreSearch: ((String) -> AnyView)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var downloadedOnly = false
     @State private var showingSortFilter = false
     @State private var migrating = false
-    @State private var showingAbout = false
+    /// What a hold on the title or a genre is searching; pushed while set.
+    @State private var search: SeriesSearch?
     @State private var editingCategories: SeriesCategoriesTarget?
     @State private var autoResumed = false
     @State private var moreActions = SeriesMoreActions()
@@ -198,7 +203,12 @@ struct SeriesDetailView: View {
         .navigationDestination(isPresented: $migrating) {
             if let name = more.migrateName { MigrateTargetView(seriesName: name) }
         }
-        .navigationDestination(isPresented: $showingAbout) { SeriesAboutView(info: about) }
+        .navigationDestination(item: $search) { search in
+            switch search {
+            case .everySource(let term): GlobalSearchView(term: term)
+            case .genre(let genre): genreSearch?(genre)
+            }
+        }
         .navigationDestination(isPresented: $showingQueue) { DownloadsView() }
         .onChange(of: showingDownloads) { _, open in
             guard !open, queueAfterPanel else { return }
@@ -232,7 +242,11 @@ struct SeriesDetailView: View {
             Group {
                 header
                 if hasActions { actionRow }
-                SeriesAboutSection(info: about) { showingAbout = true }
+                SeriesAboutSection(
+                    info: about,
+                    searchTitle: { search = .everySource($0) },
+                    searchGenre: genreSearch == nil ? nil : { search = .genre($0) }
+                )
                 banner
                 if showsChapters || isLoading || isEmpty { chapterHeader }
             }
@@ -308,11 +322,9 @@ struct SeriesDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: titleSize, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let author, !author.isEmpty {
-                    Text(author).font(.subheadline).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
+                titleText
+                if let credits {
+                    Text(credits).font(.subheadline).foregroundStyle(Theme.tertiary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let meta, !meta.isEmpty {
                     Text(meta).font(Theme.caption).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
@@ -325,8 +337,35 @@ struct SeriesDetailView: View {
         .padding(.top, 16)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAction(named: "Search all sources") { search = .everySource(title) }
         // Set while the cover draws, so a cover already in memory colours the page on its first frame.
         .onPreferenceChange(CoverImageKey.self) { coverAccent = SeriesAccent.color(for: $0?.image) }
+    }
+
+    /// Holding the title searches every source for it; a tap does nothing.
+    private var titleText: some View {
+        Button(action: {}) {
+            Text(title)
+                .font(.system(size: titleSize, weight: .semibold))
+                .foregroundStyle(Theme.label)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        // The header is one element to VoiceOver, so the search is its action there rather than this button's.
+        .buttonStyle(LibraryHoldStyle(look: DimOnPressStyle()) { search = .everySource(title) })
+        .accessibilityIdentifier("series-title")
+    }
+
+    /// The author, then the artist when the source names someone else.
+    private var credits: String? {
+        var names: [String] = []
+        for name in [author, about.artist] {
+            guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+                  !names.contains(where: { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }) else { continue }
+            names.append(name)
+        }
+        return names.isEmpty ? nil : names.joined(separator: " · ")
     }
 
     // MARK: Actions
@@ -945,6 +984,14 @@ private struct ResumeIdentifier: ViewModifier {
             content
         }
     }
+}
+
+/// What a hold on the series page searches.
+private enum SeriesSearch: Hashable {
+    /// Every source, for the series' title or one of its alternative titles.
+    case everySource(String)
+    /// The series' own source, for a genre.
+    case genre(String)
 }
 
 /// What the reader zooms out of and back into on the series page.

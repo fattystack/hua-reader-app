@@ -241,7 +241,7 @@ struct TitleLanguagesView: View {
             } header: {
                 ListHeader("Languages")
             } footer: {
-                Text("A series page shows alternative titles in these languages. The rest are under “Show all titles” on its About page. Search always matches every title.")
+                Text("A series page lists alternative titles in these languages when its description is expanded. “Show all titles” under them lists the rest. Search always matches every title.")
             }
             Section {
                 Toggle("Hide original-language title", isOn: $hideOriginal)

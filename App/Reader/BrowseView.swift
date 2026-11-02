@@ -39,7 +39,6 @@ struct BrowseView: View {
     @State private var searching = false
     @State private var library = ExternalLibraryController()
     @State private var browser: BrowserRequest?
-    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
     @State private var memory = BrowseSourceMemory.load()
     @State private var hiddenLanguages = BrowseLanguages.load()
 
@@ -155,7 +154,16 @@ struct BrowseView: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)
                 if let results {
-                    searchResults(results)
+                    SourceSearchSections(servers: results, extensions: externalResults, library: library) { target in
+                        switch target {
+                        case .server(let route): path.push(route)
+                        case .external(let route): path.append(route)
+                        }
+                    } retry: {
+                        Task { await search() }
+                    } browse: {
+                        browser = $0
+                    }
                 } else {
                     sourceLists
                 }
@@ -237,13 +245,7 @@ struct BrowseView: View {
     }
 
     private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(Theme.sectionHeader)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.margin)
-            .padding(.top, Theme.sectionGap)
-            .padding(.bottom, 10)
-            .accessibilityAddTraits(.isHeader)
+        BrowseSectionHeader(title: title)
     }
 
     /// One row that opens the Extensions manager, with the number of installed sources that have an update waiting.
@@ -407,16 +409,58 @@ struct BrowseView: View {
         BrowseCatalogEntry(id: id, name: name, detail: detail, kind: kind, pinIndex: memory.pinIndex(id))
     }
 
-    // MARK: Search results
+    private func search() async {
+        let term = searchTerm
+        guard !term.isEmpty else { return }
+        searching = true
+        results = []
+        externalResults = []
+        let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
+        let packages = downloadedOnly ? [] : visiblePackages
+        // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
+        async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
+            if term == searchTerm { externalResults = groups }
+        }
+        let found = await BrowseSearch.run(term, in: sources)
+        if term == searchTerm { results = found }
+        await external
+        if term == searchTerm { searching = false }
+    }
 
-    @ViewBuilder
-    private func searchResults(_ groups: [SearchGroup<BrowseHit>]) -> some View {
-        ForEach(groups, id: \.id) { group in
-            sectionHeader(group.name)
+    private func togglePin(_ id: String) {
+        var next = memory
+        next.togglePin(id)
+        next.save()
+        memory = next
+    }
+}
+
+/// Where a search hit leads.
+enum SourceSearchTarget: Hashable {
+    case server(BrowseRoute)
+    case external(ExternalSeriesRoute)
+}
+
+/// The answers to a search of every source, a section per source: the servers, then each extension as it answers. Browse
+/// shows them under its search field; holding a title on a series page shows them on a page of their own
+/// (`GlobalSearchView`). Holding an extension's result adds it to the Library, as in Browse.
+struct SourceSearchSections: View {
+    let servers: [SearchGroup<BrowseHit>]
+    let extensions: [ExternalSearchGroup]
+    let library: ExternalLibraryController
+    let open: (SourceSearchTarget) -> Void
+    /// Searches again: after a bot check, or Try again.
+    let retry: () -> Void
+    let browse: (BrowserRequest) -> Void
+    @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
+
+    var body: some View {
+        ForEach(servers, id: \.id) { group in
+            BrowseSectionHeader(title: group.name)
             BrowseCard {
                 if let error = group.error { failureRow(error) }
                 ForEach(Array(group.items.enumerated()), id: \.element.id) { index, hit in
-                    Button { path.push(hit.route) } label: {
+                    Button { open(.server(hit.route)) } label: {
                         HStack(spacing: BrowseRow.gap) {
                             OPDSThumbnail(url: hit.thumbnail, source: hit.source).frame(width: 44, height: 64)
                             VStack(alignment: .leading, spacing: 2) {
@@ -435,18 +479,18 @@ struct BrowseView: View {
                 }
             }
         }
-        ForEach(externalResults) { externalSearchSection($0) }
+        ForEach(extensions) { externalSection($0) }
     }
 
     @ViewBuilder
-    private func externalSearchSection(_ group: ExternalSearchGroup) -> some View {
-        sectionHeader(group.package.name)
+    private func externalSection(_ group: ExternalSearchGroup) -> some View {
+        BrowseSectionHeader(title: group.package.name)
         BrowseCard {
             if let failure = group.failure {
                 if failure.checkURL != nil {
-                    SourceLoadFailure(error: failure, prominent: false) {
-                        Task { await search() }
-                    } browse: { browser = BrowserRequest(url: $0, packageID: group.package.pkg) }
+                    SourceLoadFailure(error: failure, prominent: false, retry: retry) {
+                        browse(BrowserRequest(url: $0, packageID: group.package.pkg))
+                    }
                     .browseRow(hairline: false)
                 } else {
                     failureRow(failure.message)
@@ -456,7 +500,7 @@ struct BrowseView: View {
             ForEach(Array(group.items.enumerated()), id: \.element.id) { index, series in
                 let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
                 Button {
-                    path.append(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL))
+                    open(.external(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL)))
                 } label: {
                     HStack(spacing: BrowseRow.gap) {
                         ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url, radius: Theme.thumbRadius)
@@ -481,30 +525,20 @@ struct BrowseView: View {
             .foregroundStyle(Theme.secondary)
             .browseRow(hairline: false)
     }
+}
 
-    private func search() async {
-        let term = searchTerm
-        guard !term.isEmpty else { return }
-        searching = true
-        results = []
-        externalResults = []
-        let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
-        let packages = downloadedOnly ? [] : visiblePackages
-        // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
-        async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
-            if term == searchTerm { externalResults = groups }
-        }
-        let found = await BrowseSearch.run(term, in: sources)
-        if term == searchTerm { results = found }
-        await external
-        if term == searchTerm { searching = false }
-    }
+/// A section title in Browse and in search results.
+private struct BrowseSectionHeader: View {
+    let title: String
 
-    private func togglePin(_ id: String) {
-        var next = memory
-        next.togglePin(id)
-        next.save()
-        memory = next
+    var body: some View {
+        Text(title)
+            .font(Theme.sectionHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, Theme.sectionGap)
+            .padding(.bottom, 10)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

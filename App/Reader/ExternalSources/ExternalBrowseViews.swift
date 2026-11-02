@@ -8,6 +8,10 @@ struct ExternalSourceRoute: Hashable {
     var icon: URL?
     /// Open on the Latest list instead of Popular (the row's long-press menu).
     var latest = false
+    /// The source inside the package to open on; nil for the first.
+    var source: Int?
+    /// Open on a search for this instead of a list: a genre held on one of the package's series pages.
+    var query = ""
 }
 
 struct ExternalSeriesRoute: Hashable {
@@ -157,6 +161,10 @@ struct ExternalSourceView: View {
     init(route: ExternalSourceRoute) {
         self.route = route
         _feed = State(initialValue: route.latest ? .latest : .popular)
+        _selected = State(initialValue: route.source ?? 0)
+        let query = route.query.trimmingCharacters(in: .whitespaces)
+        _text = State(initialValue: query)
+        _term = State(initialValue: query)
     }
 
     var body: some View {
@@ -403,8 +411,19 @@ private struct ExternalSeriesDetail: View {
             title: series.title, author: series.author.isEmpty ? nil : series.author, artist: series.artist.isEmpty ? nil : series.artist,
             status: status, sourceName: package?.name, sourceLanguage: package?.lang.lowercased(),
             genres: series.genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
-            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(ExternalCover(pkg: route.pkg, source: route.source, url: series.thumbnail_url, fills: true, keep: true)))
+            summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats)
+    }
+
+    /// The package's own screen for this series' source, searching for a genre held on the page. The search is the
+    /// source's text search: the engine has no genre filters to set.
+    private var genreSearch: ((String) -> AnyView)? {
+        guard let package = extensions.first(where: { $0.pkg == route.pkg }).map(ExternalPackage.init) else { return nil }
+        let source = route.source
+        return { genre in
+            AnyView(ExternalSourceView(route: ExternalSourceRoute(
+                pkg: package.pkg, name: package.name, icon: package.icon, source: source, query: genre
+            )))
+        }
     }
 
     private var sourceBase: String { route.baseURL.isEmpty ? resolvedBase : route.baseURL }
@@ -617,7 +636,8 @@ private struct ExternalSeriesDetail: View {
             readerChapterID: shownReading?.chapter.url ?? reading?.chapter.url,
             // From History, only once the chapter read last is in the list by title: an offline or cached list
             // without it would fall back to another chapter, and opening that would overwrite the saved place.
-            autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true
+            autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true,
+            genreSearch: genreSearch
         )
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)

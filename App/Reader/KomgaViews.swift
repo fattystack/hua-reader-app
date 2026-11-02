@@ -33,12 +33,17 @@ extension View {
                     url: { route.server.api.series(library: route.library.id, page: $0) }
                 ) { seriesRow($0, server: route.server) }
             }
-            .navigationDestination(for: KomgaLatestRoute.self) { route in
-                KomgaList(
-                    title: "Latest", source: route.server.source, url: { route.server.api.latestSeries(page: $0) }
-                ) { seriesRow($0, server: route.server) }
-            }
+            .navigationDestination(for: KomgaLatestRoute.self) { KomgaLatestView(server: $0.server) }
             .navigationDestination(for: KomgaBooksRoute.self) { KomgaBooksView(route: $0) }
+    }
+}
+
+/// A Komga server's newest series.
+struct KomgaLatestView: View {
+    let server: KomgaServer
+
+    var body: some View {
+        KomgaList(title: "Latest", source: server.source, url: { server.api.latestSeries(page: $0) }) { seriesRow($0, server: server) }
     }
 }
 
@@ -467,8 +472,7 @@ struct KomgaBooksView: View {
         let parsed = self.parsed ?? Self.parse(series)
         return SeriesAboutInfo(
             title: series.title, author: series.authorText, status: series.statusText, sourceName: route.server.title,
-            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats,
-            cover: AnyView(OPDSThumbnail(url: route.server.api.seriesThumbnail(series.id), source: route.server.source)))
+            genres: series.genreChips, summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats)
     }
 
     private static func parse(_ series: KomgaSeries) -> SeriesDescription {

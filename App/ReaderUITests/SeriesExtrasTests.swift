@@ -19,7 +19,7 @@ final class SeriesExtrasTests: ReaderUITestCase {
         openSeries("Fixture Series")
         XCTAssertTrue(app.staticTexts["Mika Sato"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Ongoing · Fixture Komga"].exists)
-        XCTAssertTrue(genres.exists, "genres are one grey line")
+        XCTAssertTrue(genres.exists, "genres are a row of chips")
         XCTAssertTrue(app.buttons["Download chapters"].exists)
         XCTAssertTrue(app.buttons["Tracking"].exists)
         let add = app.buttons["Add to Library"]
@@ -60,7 +60,7 @@ final class SeriesExtrasTests: ReaderUITestCase {
         XCTAssertTrue(app.navigationBars["Download queue"].waitForExistence(timeout: 5))
     }
 
-    /// The genre line reads "Genres: Mystery, …" to VoiceOver.
+    /// The row of genre chips reads "Genres: Fantasy, Mystery, …" to VoiceOver.
     private var genres: XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Genres: '")).firstMatch
     }
