@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import os
+import ReaderCore
 import UIKit
 
 /// `-UITestExternalRepoFixture` or `-UITestExternalSourceFixture`: every installed package answers from this fake source,
@@ -76,6 +77,30 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
     func search(source: Int, page: Int, query: String) async throws -> ExternalSeriesPage {
         if query == "hang" { try await Task.sleep(for: .seconds(3600)) }
         return ExternalSeriesPage(has_next: false, mangas: page == 1 ? Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }.map(series) : [])
+    }
+
+    /// One of each kind the filter sheet draws, shaped like Asura Scans' list.
+    static let filterList: [SourceFilter] = [
+        SourceFilter(kind: .sort, name: "Sort By", values: ["Latest Update", "Popular", "A-Z"], sort: SourceFilter.SortChoice(index: 0, ascending: false)),
+        SourceFilter(kind: .select, name: "Status", values: ["All", "Ongoing", "Completed"]),
+        SourceFilter(kind: .group, name: "Genres", filters: ["Action", "Romance", "Comedy"].map { SourceFilter(kind: .checkbox, name: $0) }),
+        SourceFilter(kind: .group, name: "Tags", filters: ["Gore", "Isekai"].map { SourceFilter(kind: .tristate, name: $0) }),
+        SourceFilter(kind: .separator, name: ""),
+        SourceFilter(kind: .text, name: "Min Chapters"),
+    ]
+
+    func filters(source: Int) async throws -> [SourceFilter] { Self.filterList }
+
+    /// Status Completed leaves the one finished series; the Romance genre leaves Fixture Popular Two.
+    func search(source: Int, page: Int, query: String, filters: [SourceFilter]?) async throws -> ExternalSeriesPage {
+        guard page == 1 else { return ExternalSeriesPage(has_next: false, mangas: []) }
+        var titles = query.isEmpty ? Self.titles : Self.titles.filter { $0.localizedCaseInsensitiveContains(query) }
+        let list = filters ?? Self.filterList
+        if list.first(where: { $0.name == "Status" })?.selectedValue == "Completed" { titles = titles.filter { $0 == Self.estate } }
+        if list.first(where: { $0.name == "Genres" })?.filters.first(where: { $0.name == "Romance" })?.checked == true {
+            titles = titles.filter { $0 == Self.titles[1] }
+        }
+        return ExternalSeriesPage(has_next: false, mangas: titles.map(series))
     }
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
         ExternalUpdate(manga: series, chapters: [2, 1].map {

@@ -134,6 +134,9 @@ struct ExternalCover: View {
     }
 }
 
+/// One source's browse screen, as mihon's: chips for Popular, Latest (when the source has it), Filter (when the source
+/// has filters) and saved searches under the search bar. Popular and Latest put the filters back to the source's
+/// defaults; Filter opens the source's own filters and searches with them, keeping the query.
 struct ExternalSourceView: View {
     let route: ExternalSourceRoute
     @State private var sources: [ExternalSourceInfo] = []
@@ -145,10 +148,23 @@ struct ExternalSourceView: View {
     @State private var failure: ExternalSourceError?
     @State private var text = ""
     @State private var term = ""
-    @State private var feed = Feed.popular
+    @State private var listing = Listing.popular
+    /// Popular or Latest, whichever was picked last: where clearing a plain search goes back to.
+    @State private var feed = Listing.popular
+    /// The filters as the sheet shows them (mihon's `state.filters`): the source's list with the edits made so far.
+    @State private var filters: [SourceFilter] = []
+    /// The source's list as it last built it, untouched.
+    @State private var defaults: [SourceFilter] = []
+    /// The states the Filter search on screen runs with. Nil for a plain search with the source's defaults.
+    @State private var applied: [SourceFilter]?
+    @State private var filterVersion = 0
+    @State private var showFilters = false
+    @State private var savedSearches: [SavedSourceSearch] = []
+    /// The saved search on screen, whose chip is chosen.
+    @State private var savedSearchID: UUID?
     @State private var generation = 0
     @State private var browser: BrowserRequest?
-    private enum Feed: String, CaseIterable, Hashable { case popular = "Popular", latest = "Latest" }
+    private enum Listing: Hashable { case popular, latest, search }
     @State private var library = ExternalLibraryController()
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
@@ -156,6 +172,7 @@ struct ExternalSourceView: View {
 
     init(route: ExternalSourceRoute) {
         self.route = route
+        _listing = State(initialValue: route.latest ? .latest : .popular)
         _feed = State(initialValue: route.latest ? .latest : .popular)
     }
 
@@ -178,8 +195,10 @@ struct ExternalSourceView: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.top, 4)
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { chips }
         .externalLibraryDialogs(library)
         .overlay { status }
         .themedPage()
@@ -196,46 +215,94 @@ struct ExternalSourceView: View {
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")
         .onSubmit(of: .search) {
             term = text.trimmingCharacters(in: .whitespaces)
+            // A search typed from Popular or Latest runs with the source's default filters; one typed during a
+            // Filter search keeps its filters (mihon's `search(query)`).
+            if listing != .search { applied = nil; savedSearchID = nil }
+            listing = term.isEmpty && applied == nil ? feed : .search
             Task { await load(reset: true) }
         }
         .onChange(of: text) { _, new in
-            if new.isEmpty, !term.isEmpty { term = ""; Task { await load(reset: true) } }
+            guard new.isEmpty, !term.isEmpty else { return }
+            term = ""
+            if applied == nil { listing = feed }
+            Task { await load(reset: true) }
         }
         .toolbar {
-            // One compact menu: a toolbar menu Picker stretches across the bar and splits its icon from its text.
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("List", selection: $feed) {
-                        ForEach(Feed.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    if sources.count > 1 {
-                        Picker("Source", selection: $selected) {
-                            ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
+            // The source picker (packages with one source per language) and the site, in one compact menu.
+            if sources.count > 1 || sourceBaseURL != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if sources.count > 1 {
+                            Picker("Source", selection: $selected) {
+                                ForEach(sources) { Text("\($0.name) (\($0.lang))").tag($0.index) }
+                            }
+                            .pickerStyle(.menu)
                         }
-                        .pickerStyle(.menu)
+                        if let url = sourceBaseURL {
+                            Divider()
+                            Button("Open in browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.semibold))
+                            .frame(minWidth: 28, minHeight: 28)
                     }
-                    if let url = sourceBaseURL {
-                        Divider()
-                        Button("Open in browser", systemImage: "globe") { browser = BrowserRequest(url: url, packageID: route.pkg) }
-                    }
-                } label: {
-                    FeedMenuLabel(title: feed.rawValue)
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("external-more")
                 }
-                .accessibilityLabel("List")
-                .accessibilityValue(feed.rawValue)
-                .accessibilityIdentifier("external-feed")
             }
         }
+        .sheet(isPresented: $showFilters) {
+            SourceFilterSheet(
+                filters: $filters,
+                version: filterVersion,
+                savedSearches: savedSearches,
+                onReset: { Task { await resetFilters() } },
+                onFilter: applyFilters,
+                onSave: saveSearch(named:),
+                onOpen: open,
+                onDelete: delete
+            )
+        }
         .inAppBrowser($browser) { Task { await load(reset: true) } }
-        .onChange(of: selected) { Task { await load(reset: true) } }
-        .onChange(of: feed) { _, _ in Task { await load(reset: true) } }
+        .onChange(of: selected) { sourceChanged() }
         .task {
             // Coming back from a series keeps the list, its pages and the scroll place instead of loading page 1 again.
             guard items.isEmpty else { return }
             let adapter = await ExternalSources.adapter(route.pkg)
             sources = (try? await adapter.sources()) ?? []
+            savedSearches = SavedSourceSearches.load(pkg: route.pkg, source: selected)
+            if listing == .latest, currentSource?.supportsLatest == false { listing = .popular; feed = .popular }
             await load(reset: true)
+            // After the first page: the engine runs one call at a time, and a source may fetch its genres here.
+            await resetFilters()
         }
+    }
+
+    /// mihon's chip row: Popular, Latest when the source has it, Filter when it has filters, then the saved searches.
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                BrowseChip(title: "Popular", icon: "heart.fill", selected: listing == .popular) { show(.popular) }
+                if currentSource?.supportsLatest ?? true {
+                    BrowseChip(title: "Latest", icon: "checkmark.seal", selected: listing == .latest) { show(.latest) }
+                }
+                if filters.contains(where: \.isShown) {
+                    BrowseChip(title: "Filter", icon: "line.3.horizontal.decrease", selected: listing == .search && savedSearchID == nil) {
+                        openFilters()
+                    }
+                    .accessibilityIdentifier("external-filter")
+                }
+                ForEach(savedSearches) { search in
+                    BrowseChip(title: search.name, selected: savedSearchID == search.id) { open(search) }
+                        .contextMenu {
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(search) }
+                        }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .background(Theme.background)
     }
 
     @ViewBuilder
@@ -245,7 +312,13 @@ struct ExternalSourceView: View {
                 Task { await load(reset: true) }
             } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
         } else if !loading && items.isEmpty && generation > 0 {
-            if term.isEmpty { ContentUnavailableView("Nothing here", systemImage: "books.vertical") } else { ContentUnavailableView.search(text: term) }
+            if !term.isEmpty {
+                ContentUnavailableView.search(text: term)
+            } else if applied != nil {
+                ContentUnavailableView("No matches", systemImage: "line.3.horizontal.decrease", description: Text("Try fewer filters."))
+            } else {
+                ContentUnavailableView("Nothing here", systemImage: "books.vertical")
+            }
         }
     }
 
@@ -261,6 +334,104 @@ struct ExternalSourceView: View {
 
     private var sourceBaseURL: URL? { currentSource.flatMap { SourceLinks.page(base: $0.baseURL, path: nil) } }
 
+    /// Popular or Latest: clears the search and puts the filters back to the source's defaults, as mihon does.
+    private func show(_ next: Listing) {
+        term = ""
+        text = ""
+        applied = nil
+        savedSearchID = nil
+        listing = next
+        feed = next
+        Task {
+            await load(reset: true)
+            await resetFilters()
+        }
+    }
+
+    /// The sheet's Filter button: searches with the states set in the sheet and the text in the search field.
+    private func applyFilters() {
+        applied = filters
+        savedSearchID = nil
+        term = text.trimmingCharacters(in: .whitespaces)
+        listing = .search
+        Task { await load(reset: true) }
+    }
+
+    private func openFilters() {
+        showFilters = true
+        // Untouched filters are read again: a source that fetches its genres on first use has them by now, so the
+        // sheet shows them without a Reset.
+        guard filters == defaults else { return }
+        let before = filters
+        Task {
+            guard let fresh = await sourceFilters(), fresh != before, filters == before else { return }
+            filters = fresh
+            filterVersion += 1
+        }
+    }
+
+    /// The source's list as it builds it now: mihon's `resetFilters`, and what a source that loads its genres needs
+    /// before they show. A source with no filters, or one that fails here, shows no Filter chip.
+    private func resetFilters() async {
+        guard let fresh = await sourceFilters() else { return }
+        filters = fresh
+        filterVersion += 1
+    }
+
+    private func sourceFilters() async -> [SourceFilter]? {
+        let source = selected
+        let adapter = await ExternalSources.adapter(route.pkg)
+        guard let fresh = try? await adapter.filters(source: source), source == selected else { return nil }
+        defaults = fresh
+        return fresh
+    }
+
+    /// Komikku's saved search: today's filter list with the saved states put back on it, and the saved query.
+    private func open(_ search: SavedSourceSearch) {
+        Task {
+            let fresh = await sourceFilters() ?? defaults
+            let list = SourceFilter.applying(search.filters, to: fresh)
+            filters = list
+            filterVersion += 1
+            applied = list
+            savedSearchID = search.id
+            term = search.query
+            text = search.query
+            listing = .search
+            await load(reset: true)
+        }
+    }
+
+    private func saveSearch(named name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let search = SavedSourceSearch(name: trimmed, query: text.trimmingCharacters(in: .whitespaces), filters: filters)
+        savedSearches = SavedSourceSearch.adding(search, to: savedSearches)
+        SavedSourceSearches.save(savedSearches, pkg: route.pkg, source: selected)
+    }
+
+    private func delete(_ search: SavedSourceSearch) {
+        savedSearches.removeAll { $0.id == search.id }
+        SavedSourceSearches.save(savedSearches, pkg: route.pkg, source: selected)
+        if savedSearchID == search.id { savedSearchID = nil }
+    }
+
+    /// Another language of the package: its own filters and saved searches, and no filters carried over.
+    private func sourceChanged() {
+        applied = nil
+        savedSearchID = nil
+        filters = []
+        defaults = []
+        filterVersion += 1
+        savedSearches = SavedSourceSearches.load(pkg: route.pkg, source: selected)
+        if listing == .search, term.isEmpty { listing = feed }
+        if listing == .latest, currentSource?.supportsLatest == false { listing = .popular; feed = .popular }
+        Task {
+            await load(reset: true)
+            await resetFilters()
+        }
+    }
+
     private func load(reset: Bool) async {
         if reset { page = 1; items = []; hasNext = false }
         generation += 1
@@ -271,11 +442,16 @@ struct ExternalSourceView: View {
         do {
             let adapter = await ExternalSources.adapter(route.pkg)
             let result: ExternalSeriesPage
-            if !term.isEmpty {
-                result = try await adapter.search(source: selected, page: page, query: term)
-            } else if feed == .latest {
+            switch listing {
+            case .search:
+                if let applied {
+                    result = try await adapter.search(source: selected, page: page, query: term, filters: applied)
+                } else {
+                    result = try await adapter.search(source: selected, page: page, query: term)
+                }
+            case .latest:
                 result = try await adapter.latest(source: selected, page: page)
-            } else {
+            case .popular:
                 result = try await adapter.popular(source: selected, page: page)
             }
             guard mine == generation else { return } // a newer request owns the screen
