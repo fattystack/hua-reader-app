@@ -465,10 +465,18 @@ enum NovelPageScript {
         var tag = node.tagName.toUpperCase();
         if (breaks[tag] || unseen[tag]) { return true; }
         if (shows[tag]) { return false; }
-        if (window.getComputedStyle(node).display === 'none') { return true; }
+        var style = window.getComputedStyle(node);
+        if (style.display === 'none') { return true; }
+        // A picture or a rule drawn by the book's stylesheet shows, text or not.
+        if (style.backgroundImage !== 'none') { return false; }
+        if (parseFloat(style.borderTopWidth) || parseFloat(style.borderBottomWidth) || parseFloat(style.borderLeftWidth) || parseFloat(style.borderRightWidth)) { return false; }
         if (generates(node, '::before') || generates(node, '::after')) { return false; }
         for (var child = node.firstChild; child; child = child.nextSibling) { if (!blank(child)) { return false; } }
         return true;
+      }
+      // Elements from another namespace (an EPUB's epub:switch) have no inline style; they are left as they are.
+      function important(node, name, value) {
+        if (node.style) { node.style.setProperty(name, value, 'important'); }
       }
       function trimEnd() {
         if (!document.body) { return; }
@@ -479,13 +487,13 @@ enum NovelPageScript {
           if (blank(node)) {
             // Stylesheets and the like stay where they are; they take no room.
             if (node.nodeType === 3 || breaks[tag]) { node.remove(); }
-            else if (node.nodeType === 1 && !unseen[tag]) { node.style.setProperty('display', 'none', 'important'); }
+            else if (node.nodeType === 1 && !unseen[tag]) { important(node, 'display', 'none'); }
             node = before;
             continue;
           }
           if (node.nodeType !== 1) { return; }
-          node.style.setProperty('margin-bottom', '0', 'important');
-          node.style.setProperty('padding-bottom', '0', 'important');
+          important(node, 'margin-bottom', '0');
+          important(node, 'padding-bottom', '0');
           if (shows[tag]) { return; }
           node = node.lastChild;
         }
