@@ -110,20 +110,54 @@ struct ReaderTopBar: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .padding(.top, safeArea.top)
-        .padding(.leading, safeArea.leading)
-        .padding(.trailing, safeArea.trailing)
+        .padding(.top, safeArea.lacksTopBand ? 12 : safeArea.top)
+        .padding(.leading, safeArea.lacksTopBand ? safeArea.cornerSide : safeArea.leading)
+        .padding(.trailing, safeArea.lacksTopBand ? safeArea.cornerSide : safeArea.trailing)
         .padding(.bottom, 10)
         .background(Theme.readerTopBarFill)
         .background(.ultraThinMaterial)
     }
 }
 
+extension EdgeInsets {
+    /// The screen reports no status-bar band at the top and an inset on one side only, as the foldable iPhone's
+    /// displays do: their camera and status bar sit in a top corner and come through as a side inset. Other iPhones
+    /// report 20pt or more on top in portrait and the same inset on both sides in landscape, so they keep the plain
+    /// safe-area layout.
+    var lacksTopBand: Bool {
+        top < 20 && abs(leading - trailing) > 1 && UIDevice.current.userInterfaceIdiom == .phone
+    }
+
+    /// One inset for both sides on such a screen, so the top bar's close button clears the rounded corner and the
+    /// titles stay centered on the screen instead of shifting away from the camera side.
+    var cornerSide: CGFloat { max(leading, trailing, 12) }
+}
+
+extension View {
+    /// Places the reader's bottom bar: 20pt from the sides and 34pt off the bottom, clear of the notch in landscape.
+    /// On a screen without a top band (the foldable iPhone) the side inset belongs to the camera in the top corner,
+    /// not to the bottom of the screen, so the bar ignores it, stays centered, and stops at 600pt wide when open.
+    @ViewBuilder
+    func readerBottomBarPlacement(safeArea: EdgeInsets) -> some View {
+        if safeArea.lacksTopBand {
+            frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.bottom, max(safeArea.bottom, 28))
+        } else {
+            padding(.horizontal, 20)
+                .padding(.leading, safeArea.leading)
+                .padding(.trailing, safeArea.trailing)
+                .padding(.bottom, 34)
+        }
+    }
+}
+
 /// v5 control bar, three floating pieces with 12pt of page between them: the bookmark disc, the pill with the page
 /// slider and "14 / 22" between the chapter arrows, and the settings disc. The 44pt buttons sit 8pt inside their
 /// 60pt discs, so the bar keeps v4's outer edges. Right-to-left flips the slider and the arrows so both follow the
-/// reading order: there the left arrow is the next chapter. No bookmark disc when the reader has no bookmarks
-/// (streamed chapters). The arrows are hidden when the chapter has no neighbor on either side, and a missing
+/// reading order: there the left arrow is the next chapter. No bookmark disc when the reader has no chapter to
+/// keep bookmarks on. The arrows are hidden when the chapter has no neighbor on either side, and a missing
 /// neighbor greys out its arrow.
 struct ReaderBottomBar: View {
     let page: Int
@@ -332,9 +366,27 @@ struct PageHaptic: ViewModifier {
     }
 }
 
-/// Two pages share a slot on an iPad in landscape when spreads are on.
+/// Two pages share a slot in landscape when spreads are on: on an iPad, and on the foldable iPhone opened up, whose
+/// near-square inner screen fits two pages like a book. A regular iPhone in landscape (2:1 or wider) keeps one.
 func readerPerSlot(spreads: Bool, size: CGSize) -> Int {
-    spreads && UIDevice.current.userInterfaceIdiom == .pad && size.width > size.height ? 2 : 1
+    guard spreads, size.width > size.height else { return 1 }
+    switch UIDevice.current.userInterfaceIdiom {
+    case .pad: return 2
+    case .phone: return size.width / max(size.height, 1) < 1.6 ? 2 : 1
+    default: return 1
+    }
+}
+
+enum ReaderDevice {
+    /// The phone has a near-square screen: the foldable iPhone, folded or open. Regular iPhones are 16:9 or longer.
+    static var isFoldablePhone: Bool {
+        let bounds = UIScreen.main.bounds.size
+        let long = max(bounds.width, bounds.height), short = max(min(bounds.width, bounds.height), 1)
+        return UIDevice.current.userInterfaceIdiom == .phone && long / short < 1.6
+    }
+
+    /// The device can show two-page spreads, so the setting for them is offered.
+    static var showsSpreads: Bool { UIDevice.current.userInterfaceIdiom == .pad || isFoldablePhone }
 }
 
 /// Amber wash sized by whoever places it. Put it on the page image, not the screen, so the letterbox stays untinted.
@@ -911,7 +963,7 @@ struct ReaderSettingsPage<More: View>: View {
                 Toggle("Crop borders", isOn: $cropBorders)
                 Toggle("Join split pages", isOn: $joinPages)
                 Toggle("Keep screen on", isOn: $keepAwake)
-                if UIDevice.current.userInterfaceIdiom == .pad {
+                if ReaderDevice.showsSpreads {
                     Toggle("Two-page spreads in landscape", isOn: $spreads)
                 }
             } header: {

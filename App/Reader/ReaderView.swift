@@ -326,10 +326,7 @@ struct ReaderView: View {
                     nextChapter: nextChapter.map { link in { openChapter(link.id, motion: .forward) } },
                     onSettings: { showDisplay = true }
                 )
-                .padding(.horizontal, 20)
-                .padding(.leading, safeArea.leading)
-                .padding(.trailing, safeArea.trailing)
-                .padding(.bottom, 34)
+                .readerBottomBarPlacement(safeArea: safeArea)
             }
         }
         .ignoresSafeArea()

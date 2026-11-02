@@ -24,20 +24,30 @@ final class BookmarkHold {
 
 /// The bookmark disc in the reader's bar: on or off for the page on screen, and nothing in between. A tap swaps the
 /// icon at once, with no press dimming, fade or symbol transition. Its own redraw counter is the only state a tap
-/// changes, so a tap redraws this button and nothing around it.
+/// changes, so a tap redraws this button and nothing around it. `isOn` and `toggle` read and change a store nothing
+/// observes (the downloaded reader's `BookmarkHold`, the streamed reader's `RemoteBookmarks`).
 struct ReaderBookmarkButton: View {
-    let hold: BookmarkHold
-    let chapterID: UUID
-    /// The chapter's stored bookmarks; the held taps sit on top of them.
-    let saved: [Int]
-    let page: Int
+    let isOn: () -> Bool
+    let toggle: () -> Void
     @State private var taps = 0
+
+    init(isOn: @escaping () -> Bool, toggle: @escaping () -> Void) {
+        self.isOn = isOn
+        self.toggle = toggle
+    }
+
+    init(hold: BookmarkHold, chapterID: UUID, saved: [Int], page: Int) {
+        self.init(
+            isOn: { hold.shown(chapterID: chapterID, saved: saved).contains(page) },
+            toggle: { hold.toggle(page: page, chapterID: chapterID, saved: saved) }
+        )
+    }
 
     var body: some View {
         let _ = taps
-        let on = hold.shown(chapterID: chapterID, saved: saved).contains(page)
+        let on = isOn()
         Button {
-            hold.toggle(page: page, chapterID: chapterID, saved: saved)
+            toggle()
             taps += 1
         } label: {
             Image(systemName: on ? "bookmark.fill" : "bookmark")
@@ -53,6 +63,26 @@ struct ReaderBookmarkButton: View {
         .buttonStyle(InstantButtonStyle())
         .transaction { $0.animation = nil }
         .accessibilityLabel(on ? "Remove bookmark" : "Bookmark page")
+    }
+}
+
+/// Bookmarks of streamed chapters (servers and online sources), which have no chapter record to hold them. Kept in
+/// user defaults by chapter id and written on each tap. Nothing observes it, so a tap redraws only the disc.
+@MainActor
+enum RemoteBookmarks {
+    private static func key(_ chapterID: String) -> String { "remoteBookmarks." + chapterID }
+
+    static func pages(_ chapterID: String) -> [Int] {
+        UserDefaults.standard.array(forKey: key(chapterID)) as? [Int] ?? []
+    }
+
+    static func toggle(page: Int, chapterID: String) {
+        let pages = Bookmarks.toggled(pages(chapterID), page: page)
+        if pages.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key(chapterID))
+        } else {
+            UserDefaults.standard.set(pages, forKey: key(chapterID))
+        }
     }
 }
 

@@ -78,6 +78,9 @@ struct NovelBookReader: View {
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreadsOn = true
+    /// Two text pages per screen, as the manga reader shows two pages: the open foldable or an iPad in landscape.
+    @State private var spread = false
     @AppStorage(Privacy.incognitoKey) private var incognito = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -162,6 +165,8 @@ struct NovelBookReader: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: geo.size, initial: true) { _, size in spread = readerPerSlot(spreads: spreadsOn, size: size) == 2 }
+            .onChange(of: spreadsOn) { _, on in spread = readerPerSlot(spreads: on, size: geo.size) == 2 }
         }
         .animation(.easeInOut(duration: 0.2), value: chrome)
         .statusBarHidden(!chrome)
@@ -180,7 +185,10 @@ struct NovelBookReader: View {
         }
         .onChange(of: settings) { _, updated in
             updated.save(to: .standard)
-            controller.apply(css: updated.css(), paged: updated.paged)
+            controller.apply(css: updated.css(), paged: updated.paged, spread: spread)
+        }
+        .onChange(of: spread) { _, two in
+            controller.apply(css: settings.css(), paged: settings.paged, spread: two)
         }
         .modifier(PageHaptic(enabled: hapticsEnabled && book != nil, page: page))
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -253,10 +261,7 @@ struct NovelBookReader: View {
                     nextChapter: nextAction,
                     onSettings: { showSettings = true }
                 )
-                .padding(.horizontal, 20)
-                .padding(.leading, safeArea.leading)
-                .padding(.trailing, safeArea.trailing)
-                .padding(.bottom, 34)
+                .readerBottomBarPlacement(safeArea: safeArea)
             }
         }
         .ignoresSafeArea()
@@ -289,7 +294,7 @@ struct NovelBookReader: View {
     private func handle(_ event: NovelPageEvent) {
         switch event {
         case .ready:
-            controller.apply(css: settings.css(), paged: settings.paged)
+            controller.apply(css: settings.css(), paged: settings.paged, spread: spread)
             if chapter < chapters.count {
                 controller.setChapters(current: chapters[chapter].displayTitle(index: chapter), previous: previousTitle, next: nextTitle)
             }
