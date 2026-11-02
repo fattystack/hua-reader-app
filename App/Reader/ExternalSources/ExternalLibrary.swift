@@ -380,7 +380,8 @@ private struct LibraryCategoryDialog: View {
         }
         .padding(.top, Self.inset)
         .padding(.horizontal, Self.inset)
-        .padding(.bottom, 10)
+        // The first row's own padding adds the rest of the gap under the title.
+        .padding(.bottom, 4)
     }
 
     private var rows: some View {
@@ -440,7 +441,7 @@ private struct LibraryCategoryDialog: View {
             }
         }
         .padding(.horizontal, Self.inset - 6)
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, Self.inset - 6)
     }
 
