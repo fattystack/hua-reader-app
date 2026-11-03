@@ -19,6 +19,10 @@ enum LibraryRefresh {
         #if DEBUG
         // UI tests seed servers and Updates; a refresh on launch would change what they expect to find.
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-UITest") }) { return false }
+        // The app hosting the unit tests launches without those arguments, on whatever store the last UI test left
+        // behind: a refresh there would start network requests and the extension and plugin engines while XCTest is
+        // still connecting to it.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
         #endif
         return UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true
     }
