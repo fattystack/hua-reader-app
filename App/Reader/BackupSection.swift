@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let readerBackup = UTType(exportedAs: "com.fattystack.reader.backup")
+    static let readerBackup = UTType(exportedAs: "com.fattystack.mangoreader.backup")
 }
 
 /// shortcut: the whole backup is held in memory for the exporter; fine for metadata plus covers, revisit if backups reach hundreds of MB.

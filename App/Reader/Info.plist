@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.fattystack.reader.chapter-refresh</string>
+		<string>com.fattystack.mangoreader.chapter-refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
@@ -27,7 +27,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.fattystack.reader.backup</string>
+			<string>com.fattystack.mangoreader.backup</string>
 			<key>UTTypeDescription</key>
 			<string>Reader backup</string>
 			<key>UTTypeConformsTo</key>
@@ -48,7 +48,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.fattystack.reader.cbz</string>
+			<string>com.fattystack.mangoreader.cbz</string>
 			<key>UTTypeDescription</key>
 			<string>Comic book archive</string>
 			<key>UTTypeConformsTo</key>
@@ -79,7 +79,7 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.fattystack.reader.cbz</string>
+				<string>com.fattystack.mangoreader.cbz</string>
 				<string>public.zip-archive</string>
 				<string>com.adobe.pdf</string>
 			</array>

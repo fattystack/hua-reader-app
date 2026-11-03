@@ -8,7 +8,7 @@ import UserNotifications
 /// Every series on a saved server counts as followed. Komga: the server's latest books. OPDS: the entries of each
 /// first-level sub-catalog, one series per sub-catalog.
 enum ChapterAlerts {
-    static let taskID = "com.fattystack.reader.chapter-refresh"
+    static let taskID = "com.fattystack.mangoreader.chapter-refresh"
     static let enabledKey = "chapterAlertsEnabled"
     private static let watchKey = "chapterWatch"
     static let checkedAtKey = "updatesCheckedAt"

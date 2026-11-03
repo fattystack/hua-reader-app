@@ -1,9 +1,9 @@
 /// What the free tier allows. The app's store decides `isPro`; this holds the rules.
 public enum ProAccess {
     public static let productIDs = [
-        "com.fattystack.reader.pro.monthly",
-        "com.fattystack.reader.pro.yearly",
-        "com.fattystack.reader.pro.lifetime",
+        "com.fattystack.mangoreader.pro.monthly",
+        "com.fattystack.mangoreader.pro.yearly",
+        "com.fattystack.mangoreader.pro.lifetime",
     ]
     public static let freeServerLimit = 1
 

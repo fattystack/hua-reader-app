@@ -63,7 +63,7 @@ targets:
           [[ $want == "$have" ]] || { echo "error: Engine out of date: run scripts/update.sh"; exit 1; }
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader
         PRODUCT_NAME: Reader
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Reader/Info.plist
@@ -89,7 +89,7 @@ targets:
         product: ReaderCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader.tests
         GENERATE_INFOPLIST_FILE: YES
   ReaderUITests:
     type: bundle.ui-testing
@@ -100,7 +100,7 @@ targets:
       - target: Reader
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.reader.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader.uitests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   Reader:
