@@ -15,6 +15,8 @@ struct GlobalSearchView: View {
     @State private var serverResults: [SearchGroup<BrowseHit>] = []
     @State private var externalResults: [ExternalSearchGroup] = []
     @State private var searching = false
+    /// Each searched server's catalog, which its result section's header opens.
+    @State private var serverRoutes: [UUID: BrowseRoute] = [:]
     @State private var opened: SourceSearchTarget?
     @State private var browser: BrowserRequest?
     @State private var library = ExternalLibraryController()
@@ -36,7 +38,10 @@ struct GlobalSearchView: View {
         ScrollView {
             // Lazy, as in Browse: a search can return hundreds of results, and each row loads its cover once it is built.
             LazyVStack(alignment: .leading, spacing: 0) {
-                SourceSearchSections(servers: serverResults, extensions: externalResults, library: library) { target in
+                SourceSearchSections(
+                    term: searched, servers: serverResults, extensions: externalResults, serverRoutes: serverRoutes,
+                    library: library
+                ) { target in
                     opened = target
                 } retry: {
                     Task { await search() }
@@ -57,6 +62,7 @@ struct GlobalSearchView: View {
             switch target {
             case .server(let route): route.page
             case .external(let route): ExternalSeriesView(route: route)
+            case .source(let route): ExternalSourceView(route: route)
             }
         }
         .inAppBrowser($browser) { Task { await search() } }
@@ -94,6 +100,7 @@ struct GlobalSearchView: View {
         // Read here, on the main actor: the search itself runs off it.
         let sources = self.sources
         let packages = self.packages
+        serverRoutes = Dictionary(sources.compactMap { source in source.route.map { (source.id, $0) } }, uniquingKeysWith: { first, _ in first })
         async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
             if term == searched { externalResults = groups }
         }
