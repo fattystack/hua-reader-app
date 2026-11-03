@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class SeriesAboutTests: ReaderUITestCase {
     /// The folded description. Its label is the whole text, however much of it is on screen.
-    private var descriptionText: XCUIElement { app.staticTexts.matching(identifier: "series-description").firstMatch }
+    private var descriptionText: XCUIElement { app.descendants(matching: .any).matching(identifier: "series-description").firstMatch }
     /// The chevron under the description: "Show more" folded, "Show less" unfolded.
     private var toggle: XCUIElement { app.buttons["description-toggle"] }
     private var summary: XCUIElement { app.staticTexts.matching(identifier: "series-summary").firstMatch }

@@ -716,6 +716,9 @@ struct OPDSBookView: View {
                             Text(author).font(.subheadline).foregroundStyle(.secondary)
                         }
                         Text(book.series).font(.subheadline).foregroundStyle(.secondary)
+                        if !about.headerStats.isEmpty {
+                            SeriesHeaderStatsRow(stats: about.headerStats).padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
