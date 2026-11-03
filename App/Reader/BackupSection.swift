@@ -29,6 +29,11 @@ struct BackupSection: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var message: String?
+    /// Repositories the restored backup lists, waiting for the user to add them or not.
+    @State private var offeredRepos: [BackupExternalRepo] = []
+    @State private var askRepos = false
+    /// What the restore did, shown with the repository question.
+    @State private var restoreSummary = ""
 
     var body: some View {
         Section {
@@ -51,7 +56,7 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward. Nothing is overwritten.")
+            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.")
         }
         .fileExporter(
             isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
@@ -69,6 +74,42 @@ struct BackupSection: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(message ?? "")
+        }
+        // A plain flag, not one derived from offeredRepos: the Add button still reads the list after the alert closes.
+        .alert("Add repositories from this backup?", isPresented: $askRepos) {
+            Button(offeredRepos.count == 1 ? "Add Repository" : "Add Repositories") { addOfferedRepos() }
+            Button("Don’t Add", role: .cancel) { offeredRepos = [] }
+        } message: {
+            Text(repoQuestion)
+        }
+    }
+
+    /// The restore summary, then each repository the backup lists with its address and signing key, so the user sees
+    /// exactly what they would be trusting.
+    private var repoQuestion: String {
+        let count = offeredRepos.count == 1 ? "a repository" : "\(offeredRepos.count) repositories"
+        var lines: [String] = [restoreSummary, "", "This backup also lists \(count):"]
+        for repo in offeredRepos.prefix(8) {
+            let host = URL(string: repo.url)?.host ?? repo.url
+            let name = repo.name.isEmpty || repo.name == host ? host : "\(repo.name) (\(host))"
+            let key = repo.fingerprint.filter(\.isHexDigit)
+            lines.append(key.isEmpty ? "• \(name)" : "• \(name), key \(ExternalRepo.shortFingerprint(key))")
+        }
+        if offeredRepos.count > 8 { lines.append("and \(offeredRepos.count - 8) more") }
+        lines += ["", "Sources you install from a repository run on this device. Add only repositories you trust."]
+        return lines.joined(separator: "\n")
+    }
+
+    private func addOfferedRepos() {
+        let repos = offeredRepos
+        offeredRepos = []
+        do {
+            // Read again: one may have been added by hand while the question was up.
+            let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
+            for item in repos where !known.contains(item.url) { context.insert(ExternalRepoRecord(backup: item)) }
+            try context.save()
+        } catch {
+            message = error.localizedDescription
         }
     }
 
@@ -145,7 +186,16 @@ struct BackupSection: View {
                     Task { @MainActor in progress = (done, total) }
                 }
             }.value
-            message = try apply(backup, covers: covers)
+            let summary = try apply(backup, covers: covers)
+            let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
+            let offered = BackupExternalRepo.offered(backup.externalRepos ?? [], known: known)
+            if offered.isEmpty {
+                message = summary
+            } else {
+                restoreSummary = summary
+                offeredRepos = offered
+                askRepos = true
+            }
         } catch {
             message = error.localizedDescription
         }
@@ -221,8 +271,7 @@ struct BackupSection: View {
             record.statusRaw = item.statusRaw ?? ""
             context.insert(record)
         }
-        let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
-        for item in backup.externalRepos ?? [] where !known.contains(item.url) { context.insert(ExternalRepoRecord(backup: item)) }
+        // Repositories are not added here: restore asks first (offeredRepos).
         try context.save()
         let defaults = UserDefaults.standard
         if defaults.object(forKey: "appearance") == nil, let value = backup.settings.appearance { defaults.set(value, forKey: "appearance") }

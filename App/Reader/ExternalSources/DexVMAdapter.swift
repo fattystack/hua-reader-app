@@ -228,7 +228,12 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
     let req = (try? JSONSerialization.jsonObject(with: Data(String(cString: reqJSON!).utf8))) as? [String: Any] ?? [:]
     nonisolated(unsafe) var out: [String: Any] = ["code": 0, "message": "bad request", "headers": [], "body_b64": NSNull()]
     // Only web requests; file:, data: and custom schemes stay off limits.
-    if let s = req["url"] as? String, let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased()) {
+    let url: URL? = (req["url"] as? String).flatMap { URL(string: $0) }.flatMap { ["http", "https"].contains($0.scheme?.lowercased()) ? $0 : nil }
+    // Nor this device or the local network (the user's router, NAS and own servers), as for novel plugins. Redirects there
+    // are refused by the package's session (WebCheck.session).
+    if let url, NovelPluginFetch.isLocal(url) {
+        out["message"] = "Sources can’t reach this device or your local network."
+    } else if let url {
         var r = URLRequest(url: url)
         r.httpMethod = req["method"] as? String ?? "GET"
         var suggestedUA: String?

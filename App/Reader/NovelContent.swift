@@ -62,8 +62,11 @@ final class PluginNovelContent: NovelContent, @unchecked Sendable {
         return Int(path.dropFirst("chapter/".count).dropLast(".html".count))
     }
 
+    /// A chapter's images load straight from the site, outside the app's network guard. Plain http is left out: App
+    /// Transport Security already blocks it except on the local network, so allowing it only let a chapter make the
+    /// reader request things from this device or the user's network (a router, a NAS).
     var contentSecurityPolicy: String {
-        "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; font-src data:; media-src https:; script-src 'none'; connect-src 'none'; form-action 'none'"
+        "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src data:; media-src https:; script-src 'none'; connect-src 'none'; form-action 'none'"
     }
 
     func resource(at path: String) async throws -> NovelResource {

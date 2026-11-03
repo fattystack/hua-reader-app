@@ -11,10 +11,14 @@ extension ServerRecord {
         return url.absoluteString.replacingOccurrences(of: key, with: Self.keyToken)
     }
 
+    /// The saved address with the Kavita key put back. Only into an address on this server: a saved link can come from a
+    /// backup, so one pointing anywhere else gets no key (and no link), like `shouldSendCredentials` everywhere else.
     func resolved(_ text: String?) -> URL? {
-        guard var text else { return nil }
-        if kind == .kavita, let key = Keychain.password(for: id) { text = text.replacingOccurrences(of: Self.keyToken, with: key) }
-        return URL(string: text)
+        guard let text else { return nil }
+        guard kind == .kavita, text.contains(Self.keyToken), let key = Keychain.password(for: id) else { return URL(string: text) }
+        guard let url = URL(string: text.replacingOccurrences(of: Self.keyToken, with: key)), let server = URL(string: urlString),
+              shouldSendCredentials(server: server, to: url) else { return nil }
+        return url
     }
 }
 

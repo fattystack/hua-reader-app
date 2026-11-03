@@ -174,8 +174,10 @@ jobs:
           head=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
           # A review counts only if GitHub recorded it against this commit and its text names this commit: gh pr review
           # pins no commit itself, so an approval written for an older commit could land on a newer head otherwise.
+          # The reviewer is matched by its exact login (with or without GitHub's "[bot]" suffix), not a prefix, so an
+          # account named e.g. clover-reviewer2 can't stand in for it.
           verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
-            --jq "[.reviews[] | select((.author.login | test(\"^(clover-reviewer|github-actions)\")) and .commit.oid == \"$SHA\" and (.body | contains(\"$SHA\")))] | last | .state // \"NONE\"")
+            --jq "[.reviews[] | select((.author.login == \"clover-reviewer\" or .author.login == \"clover-reviewer[bot]\" or .author.login == \"github-actions\" or .author.login == \"github-actions[bot]\") and .commit.oid == \"$SHA\" and (.body | contains(\"$SHA\")))] | last | .state // \"NONE\"")
           held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
           ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
             --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')

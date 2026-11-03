@@ -46,7 +46,8 @@ enum WebCheck {
         return storage
     }
 
-    /// The session whose cookie jar is `packageID`'s and nobody else's.
+    /// The session whose cookie jar is `packageID`'s and nobody else's. Its delegate refuses redirects to this device or
+    /// the local network, so a site can't send a source's request there either; the source then gets the redirect itself.
     static func session(for packageID: String) -> URLSession {
         lock.lock()
         if let existing = sessions[packageID] { lock.unlock(); return existing }
@@ -55,7 +56,7 @@ enum WebCheck {
         config.timeoutIntervalForRequest = 30
         config.httpCookieStorage = jar(for: packageID)
         config.httpAdditionalHeaders = ["User-Agent": userAgent]
-        let made = URLSession(configuration: config)
+        let made = URLSession(configuration: config, delegate: LocalRedirectGuard(), delegateQueue: nil)
         lock.lock()
         if let existing = sessions[packageID] { lock.unlock(); return existing }
         sessions[packageID] = made

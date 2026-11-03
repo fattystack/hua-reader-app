@@ -100,6 +100,19 @@ public struct BackupExternalRepo: Codable, Equatable, Sendable {
         self.addedAt = addedAt
         self.kind = kind
     }
+
+    /// The repositories a restore may offer to add: an http or https link that isn't added yet, each once, of a kind this
+    /// version knows (an extension repository or a novel plugin list). A backup file can come from anyone, so restore
+    /// asks before adding any of them, as the Add repository sheet does.
+    public static func offered(_ repos: [BackupExternalRepo], known: Set<String>) -> [BackupExternalRepo] {
+        var seen = known
+        return repos.filter { repo in
+            guard let url = URL(string: repo.url), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  url.host?.isEmpty == false, [nil, "", "lnreader"].contains(repo.kind), !seen.contains(repo.url) else { return false }
+            seen.insert(repo.url)
+            return true
+        }
+    }
 }
 
 /// Parsers for the repository formats, plus `load`, which chases links through an injected fetcher.

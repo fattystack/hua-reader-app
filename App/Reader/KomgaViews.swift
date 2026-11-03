@@ -1094,7 +1094,8 @@ struct RemoteReaderView: View {
     // shortcut: pages are never evicted, and the folder is left to the system to purge.
     private func open() async {
         guard count > 0 else { return dismiss() }
-        guard let cache else {
+        // A page count no book has (from a Komga or OPDS server) would make a page list that hangs the app.
+        guard let cache, count <= OPDSStream.maxPages else {
             errorMessage = "The server sent an invalid book."
             return
         }
