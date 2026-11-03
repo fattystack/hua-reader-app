@@ -134,6 +134,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var nightLightMultiplies = true
     private var transitionModel = ChapterTransitionModel.empty
     private var dragStartedOn: ChapterEdge?
+    /// The finger's speed in reading order as it lifted, in points per millisecond (forward is positive).
+    private var releaseVelocity: CGFloat = 0
     private let tapFilter = CoastingTapFilter()
     private let swipeGuard = HorizontalSwipeGuard()
     private let leadingSlot = UIView()
@@ -380,18 +382,38 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // A drag that catches a tap's page turn mid-animation stops it without UIKit reporting the animation's end,
+        // which would leave scrolling ignored and the pager's idea of where it is stuck.
+        if ignoreScroll {
+            ignoreScroll = false
+            scrollViewDidScroll(self)
+        }
         dragStartedOn = edge(at: currentContent)
+        releaseVelocity = 0
+    }
+
+    func scrollViewWillEndDragging(
+        _ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>
+    ) {
+        // UIKit reports how fast the offset moves: reading forward raises it in left-to-right and lowers it in right-to-left.
+        releaseVelocity = rtl ? -velocity.x : velocity.x
     }
 
     /// A swipe that starts on the transition card and passes the end loads the neighbor. A swipe onto the card does not.
+    /// The rubber band halves a pull and more as it stretches, so a quick flick barely moves the card: a short pull
+    /// counts when it is a flick, and a slow drag needs a longer one.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate { applyPendingWhenStill() }
         let started = dragStartedOn
+        let velocity = releaseVelocity
         dragStartedOn = nil
+        releaseVelocity = 0
         guard let started, bounds.width > 1 else { return }
         let extra = visualOverscroll()
-        if started == .next, extra > 50 { onCommit?(.next) }
-        if started == .previous, extra < -50 { onCommit?(.previous) }
+        let pull: CGFloat = 40
+        let flick: CGFloat = 0.4
+        if started == .next, extra > pull || (extra > 8 && velocity > flick) { onCommit?(.next) }
+        if started == .previous, extra < -pull || (extra < -8 && velocity < -flick) { onCommit?(.previous) }
     }
 
     private func layoutSlots() {

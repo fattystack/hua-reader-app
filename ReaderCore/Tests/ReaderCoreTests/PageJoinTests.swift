@@ -97,11 +97,15 @@ import Testing
         #expect(slots.slot(of: 3) == 1)
     }
 
-    @Test func theCounterCountsShownPages() {
+    @Test func theCounterNumbersSourcePagesWithAStableTotal() {
         let joined = PageSlots(groups: [0..<1, 1..<3, 3..<4], perSlot: 1)
-        #expect(joined.position(of: 0).label == "1 / 3")
-        #expect(joined.position(of: 2).label == "2 / 3")
-        #expect(joined.position(of: 3).label == "3 / 3")
+        #expect(joined.position(of: 0).label == "1 / 4")
+        #expect(joined.position(of: 2).label == "2–3 / 4")
+        #expect(joined.position(of: 3).label == "4 / 4")
+        // Joins found as sizes arrive don't change the total.
+        #expect(PageSlots(count: 4, perSlot: 1).position(of: 3).label == joined.position(of: 3).label)
+        let joinedSpread = PageSlots(groups: [0..<2, 2..<3, 3..<4], perSlot: 2)
+        #expect(joinedSpread.position(of: 0).label == "1–3 / 4")
         let spread = PageSlots(groups: PageJoin.single(count: 5), perSlot: 2)
         #expect(spread.position(of: 1).label == "1–2 / 5")
         #expect(spread.position(of: 4).label == "5 / 5")

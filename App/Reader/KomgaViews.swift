@@ -953,8 +953,9 @@ struct RemoteReaderView: View {
     /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
     /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
     /// Only the top and bottom safe areas are covered; in landscape the controls stay off the notch side.
-    /// Paged reading counts the pages as shown: a page a source cut in pieces is one page, and a spread shows both
-    /// numbers. Vertical reading keeps the source page.
+    /// Paged reading shows every source page on screen: "5–6 / 25" on a page a source cut in pieces or on a spread,
+    /// so a swipe that moves two pages says so. The total stays the source page count while joins are found.
+    /// Vertical reading keeps the source page.
     private func pageCounter(_ size: CGSize) -> String? {
         guard !mode.isVertical, count > 0 else { return nil }
         return PageSlots(groups: displayGroups, perSlot: readerPerSlot(spreads: display.spreads, size: size)).position(of: page).label
