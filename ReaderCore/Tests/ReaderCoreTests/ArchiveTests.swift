@@ -92,6 +92,22 @@ final class ArchiveTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
+    /// A stored page has no compression to trip over, so only its checksum shows the damage.
+    func testDamagedPageIsRejected() throws {
+        let page = fakePNG(width: 8, height: 8)
+        let url = try makeArchive(entries: [("a.png", page)], method: .none)
+        var bytes = try Data(contentsOf: url)
+        bytes[try XCTUnwrap(bytes.range(of: page)).upperBound - 1] ^= 0xFF
+        try bytes.write(to: url)
+
+        let pages = try ComicArchive.listPages(at: url)
+        let destination = url.deletingLastPathComponent().appendingPathComponent("damaged.png")
+        XCTAssertThrowsError(try ComicArchive.extract(pages: pages, from: url, to: [destination])) { error in
+            XCTAssertEqual(error as? ComicArchiveError, .extractionFailed("a.png"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testTruncatedZipIsRejected() throws {
         let good = try makeArchive(entries: [("a.png", fakePNG(width: 8, height: 8))], method: .none)
         let bytes = try Data(contentsOf: good)

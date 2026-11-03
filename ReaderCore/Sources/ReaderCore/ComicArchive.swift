@@ -160,11 +160,14 @@ public enum ComicArchive {
         do {
             let handle = try FileHandle(forWritingTo: url)
             defer { try? handle.close() }
-            _ = try archive.extract(entry) { chunk in
+            let checksum = try archive.extract(entry) { chunk in
                 written += UInt64(chunk.count)
                 if written > limit { throw LimitExceeded() }
                 try handle.write(contentsOf: chunk)
             }
+            // `extract` only returns the checksum, and pages are mostly stored, so nothing else notices a damaged one.
+            // An entry whose checksum couldn't be read reports 0.
+            if entry.checksum != 0, checksum != entry.checksum { throw CocoaError(.fileReadCorruptFile) }
         } catch {
             try? fileManager.removeItem(at: url)
             throw error
