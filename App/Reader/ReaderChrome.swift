@@ -163,6 +163,8 @@ struct ReaderBottomBar: View {
     let page: Int
     let count: Int
     let rtl: Bool
+    /// Replaces "14 / 22", for paged reading, which counts the pages as shown (`PageSlots.position`).
+    var counter: String? = nil
     /// The bookmark disc. It keeps its own state, so a tap redraws only the disc, not this bar or the reader.
     var bookmark: ReaderBookmarkButton? = nil
     let goTo: (Int) -> Void
@@ -180,7 +182,7 @@ struct ReaderBottomBar: View {
                     rtl ? chapterArrow(next: true) : chapterArrow(next: false)
                 }
                 PageSlider(page: page, count: count, rtl: rtl, goTo: goTo)
-                Text("\(page + 1) / \(max(count, 1))")
+                Text(counter ?? "\(page + 1) / \(max(count, 1))")
                     .font(.system(size: 13, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.readerSubtitle)
                     .fixedSize()

@@ -97,6 +97,17 @@ import Testing
         #expect(slots.slot(of: 3) == 1)
     }
 
+    @Test func theCounterCountsShownPages() {
+        let joined = PageSlots(groups: [0..<1, 1..<3, 3..<4], perSlot: 1)
+        #expect(joined.position(of: 0).label == "1 / 3")
+        #expect(joined.position(of: 2).label == "2 / 3")
+        #expect(joined.position(of: 3).label == "3 / 3")
+        let spread = PageSlots(groups: PageJoin.single(count: 5), perSlot: 2)
+        #expect(spread.position(of: 1).label == "1–2 / 5")
+        #expect(spread.position(of: 4).label == "5 / 5")
+        #expect(PageSlots(count: 0, perSlot: 1).position(of: 0).label == "1 / 1")
+    }
+
     @Test func pagesOutsideTheChapterClamp() {
         let slots = PageSlots(groups: [0..<2, 2..<3], perSlot: 1)
         #expect(slots.group(of: -4) == 0)

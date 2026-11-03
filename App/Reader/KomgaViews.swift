@@ -730,9 +730,9 @@ struct RemoteReaderView: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         if chrome {
-                            chromeOverlay(safeArea: geo.safeAreaInsets).transition(.opacity)
+                            chromeOverlay(safeArea: geo.safeAreaInsets, size: geo.size).transition(.opacity)
                         } else {
-                            ReaderPagePill(page: page, count: count, title: edge == nil ? nil : "Chapter end")
+                            ReaderPagePill(page: page, count: count, title: edge == nil ? pageCounter(geo.size) : "Chapter end")
                         }
                     }
                     if !tapHintSeen {
@@ -953,7 +953,14 @@ struct RemoteReaderView: View {
     /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
     /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
     /// Only the top and bottom safe areas are covered; in landscape the controls stay off the notch side.
-    private func chromeOverlay(safeArea: EdgeInsets) -> some View {
+    /// Paged reading counts the pages as shown: a page a source cut in pieces is one page, and a spread shows both
+    /// numbers. Vertical reading keeps the source page.
+    private func pageCounter(_ size: CGSize) -> String? {
+        guard !mode.isVertical, count > 0 else { return nil }
+        return PageSlots(groups: displayGroups, perSlot: readerPerSlot(spreads: display.spreads, size: size)).position(of: page).label
+    }
+
+    private func chromeOverlay(safeArea: EdgeInsets, size: CGSize) -> some View {
         let edgeNote = title.flatMap {
             ChapterCatalog.subtitle(currentTitle: $0, sequence: sequence, currentID: chapterID, edge: edge)
         }
@@ -977,6 +984,7 @@ struct RemoteReaderView: View {
                     page: page,
                     count: count,
                     rtl: mode == .rtl,
+                    counter: pageCounter(size),
                     bookmark: chapterID.isEmpty ? nil : ReaderBookmarkButton(
                         isOn: { [chapterID, page] in RemoteBookmarks.pages(chapterID).contains(page) },
                         toggle: { [chapterID, page] in RemoteBookmarks.toggle(page: page, chapterID: chapterID) }
