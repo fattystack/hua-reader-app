@@ -22,7 +22,7 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
    ```
 
 2. Open `App/Reader.xcodeproj` in Xcode.
-3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. You only do this once: the next `scripts/update.sh` saves it to `App/Local.xcconfig` (not committed), and every regenerated project reads it from there. You can also write `DEVELOPMENT_TEAM = YOURTEAMID` in that file yourself. If the bundle id `com.fattystack.reader` is already taken, change it to something unique.
+3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. You only do this once: the next `scripts/update.sh` saves it to `App/Local.xcconfig` (not committed), and every regenerated project reads it from there. You can also write `DEVELOPMENT_TEAM = YOURTEAMID` in that file yourself. If the bundle id `com.fattystack.mangoreader` is already taken, change it to something unique.
 4. Connect your iPhone, choose it as the run destination, and press Run.
 5. If the phone says the developer is untrusted, open **Settings → General → VPN & Device Management** and trust your certificate.
 6. In Reader, open **Browse** and tap **Files** under Manga sources, or tap **Import** when the Library is empty. Pick CBZ, ZIP, or images from Files or iCloud Drive.
@@ -76,7 +76,7 @@ Claude review is a separate workflow. The one-line change that lets the Cursor b
 The models are CloudKit-compatible and the container is built with CloudKit only when `CloudSync.isAvailable` is true (`App/Reader/CloudSync.swift`). Settings hides the iCloud row until then. To turn it on:
 
 1. Join the Apple Developer Program and use that team for the **Reader** target.
-2. In **Signing & Capabilities**, add **iCloud**, tick **CloudKit**, and add the container `iCloud.com.fattystack.reader`.
+2. In **Signing & Capabilities**, add **iCloud**, tick **CloudKit**, and add the container `iCloud.com.fattystack.mangoreader`.
 3. Add **Background Modes** and tick **Remote notifications**.
 4. Set `CloudSync.isAvailable = true`.
 5. Run once from Xcode so the schema is created, then deploy the schema to Production in the CloudKit Dashboard before shipping.
