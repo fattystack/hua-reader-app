@@ -61,6 +61,10 @@ struct PagedReader: UIViewRepresentable {
         view.onCenterTap = {
             coordinator.parent.onCenterTap()
         }
+        view.onSwipeEnded = { [weak view] in
+            guard let view else { return }
+            coordinator.parent.sync(view)
+        }
         return view
     }
 
@@ -75,8 +79,17 @@ struct PagedReader: UIViewRepresentable {
         view.setEdges(leading: showsPrevious, trailing: showsNext)
         view.setTransition(transition)
         view.setRevision(revision)
-        // Mid-swipe the pager is ahead of `page` and `edge`, which it reports once the swipe ends.
-        guard !view.isSwiping else { return }
+        // Mid-swipe the pager is ahead of `page` and `edge`, which it reports once the swipe ends. A change the reader
+        // made meanwhile (a chapter opened by pulling past the card) is applied then, from the bindings as they are.
+        if view.isSwiping {
+            view.needsSync = true
+            return
+        }
+        sync(view)
+    }
+
+    /// Puts the pager on the reader's page, or on its chapter card.
+    func sync(_ view: PagingScrollView) {
         if let edge = edge.wrappedValue {
             if view.edge(at: view.currentContent) != edge {
                 view.scrollTo(edge: edge, animated: false)
@@ -111,6 +124,9 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onCenterTap: (@MainActor () -> Void)?
     var onEdge: (@MainActor (ChapterEdge?) -> Void)?
     var onCommit: (@MainActor (ChapterEdge) -> Void)?
+    /// A swipe settled while the reader had asked for a page or card (`needsSync`); put the pager where it asked.
+    var onSwipeEnded: (@MainActor () -> Void)?
+    var needsSync = false
     var box = DecodeBox.square(4096)
     var tapLayout = ReaderTapLayout.sides
     private(set) var currentSlot = 0
@@ -268,6 +284,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         if next.rtl == rtl, next.fit == fit {
             for view in old { spare[view.pages, default: []].append(view) }
         }
+        // Another chapter: whatever the last swipe moved onto belonged to the old one.
+        if next.urls != pageURLs { unreported = false }
         rtl = next.rtl
         fit = next.fit
         pageURLs = next.urls
@@ -353,10 +371,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         guard bounds.width > 1 else { return }
         if abs(appliedWidth - bounds.width) > 0.5 {
             appliedWidth = bounds.width
+            // Setting the offset outright cancels an ease onto a page without UIKit reporting its end.
+            let wasSettling = settling
+            settling = false
             ignoreScroll = true
             contentOffset = offsetForContent(currentContent)
             ignoreScroll = false
             refreshImages()
+            if wasSettling { swipeEnded() }
         }
     }
 
@@ -401,12 +423,24 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         let wasSettling = settling
         settling = false
         ignoreScroll = false
-        if wasSettling { reportSettled() }
-        applyPendingWhenStill()
+        if wasSettling {
+            swipeEnded()
+        } else {
+            applyPendingWhenStill()
+        }
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        swipeEnded()
+    }
+
+    /// A swipe came to rest: report where it landed, then apply what the reader asked for while it moved.
+    private func swipeEnded() {
         reportSettled()
+        if needsSync {
+            needsSync = false
+            onSwipeEnded?()
+        }
         applyPendingWhenStill()
     }
 
@@ -466,10 +500,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     /// The rubber band halves a pull and more as it stretches, so a quick flick barely moves the card: a short pull
     /// counts when it is a flick, and a slow drag needs a longer one.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate {
-            if !settling { reportSettled() }
-            applyPendingWhenStill()
-        }
+        if !decelerate, !settling { swipeEnded() }
         let started = dragStartedOn
         let velocity = releaseVelocity
         dragStartedOn = nil
