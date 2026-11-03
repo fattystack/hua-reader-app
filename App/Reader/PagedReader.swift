@@ -135,6 +135,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var transitionModel = ChapterTransitionModel.empty
     private var dragStartedOn: ChapterEdge?
     private let tapFilter = CoastingTapFilter()
+    private let swipeGuard = HorizontalSwipeGuard()
     private let leadingSlot = UIView()
     private let trailingSlot = UIView()
     private let leadingHost = UIHostingController(rootView: ChapterTransitionPage(edge: .previous, model: .empty))
@@ -174,6 +175,7 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         singleTap.delegate = tapFilter
         addGestureRecognizer(doubleTap)
         addGestureRecognizer(singleTap)
+        swipeGuard.install(on: self)
     }
 
     @available(*, unavailable)
@@ -531,6 +533,42 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
                 view.unload()
             }
         }
+    }
+}
+
+/// Keeps a sideways swipe from closing the reader. Opened from the series page, the reader is a zoom presentation,
+/// and its swipe-to-close pan takes over a drag the pager can't scroll any further: a swipe past the chapter-end card,
+/// or back from the first page, closed the reader instead of bouncing. This pan watches the pager's touches and makes
+/// every pan above the pager wait for it. It only begins on a mostly horizontal drag, so a swipe down still closes.
+@MainActor
+private final class HorizontalSwipeGuard: NSObject, UIGestureRecognizerDelegate {
+    private let pan = UIPanGestureRecognizer()
+
+    func install(on view: UIView) {
+        pan.cancelsTouchesInView = false
+        pan.delaysTouchesBegan = false
+        pan.delaysTouchesEnded = false
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        let velocity = pan.velocity(in: pan.view)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
+
+    /// Drags on views above the pager (the presentation's swipe to close is a private class) wait for this one to fail.
+    /// The pager's own pans, the pages' zoom pans, and taps are left alone.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        guard !(other is UITapGestureRecognizer), !(other is UILongPressGestureRecognizer),
+              let mine = pan.view, let theirs = other.view, theirs !== mine else { return false }
+        return mine.isDescendant(of: theirs)
     }
 }
 

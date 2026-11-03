@@ -43,6 +43,33 @@ public struct PageSlots: Sendable, Equatable {
         min(max(0, group(of: page) / perSlot), max(0, slotCount - 1))
     }
 
+    /// Where the reader is, numbered the way the pages are shown rather than by source page: a page a source cut into
+    /// pieces counts once, so each swipe moves the counter by one. `first` and `last` are 1-based and differ only on a
+    /// two-page spread; `total` is how many pages are shown in all.
+    public struct Position: Sendable, Equatable {
+        public let first: Int
+        public let last: Int
+        public let total: Int
+
+        public init(first: Int, last: Int, total: Int) {
+            self.first = first
+            self.last = last
+            self.total = total
+        }
+
+        /// "4 / 31", or "4–5 / 31" on a spread.
+        public var label: String {
+            first == last ? "\(first) / \(total)" : "\(first)–\(last) / \(total)"
+        }
+    }
+
+    /// The counter for the slot that holds source page `page`.
+    public func position(of page: Int) -> Position {
+        let indexes = groupIndexes(inSlot: slot(of: page))
+        guard let first = indexes.first, let last = indexes.last else { return Position(first: 1, last: 1, total: 1) }
+        return Position(first: first + 1, last: last + 1, total: max(groups.count, 1))
+    }
+
     /// The page recorded once a slot is on screen: its last source page, so the final spread reports the final page
     /// and the comic can reach Finished.
     public func settledPage(slot: Int) -> Int {

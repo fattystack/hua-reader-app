@@ -204,10 +204,10 @@ struct ReaderView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     if chrome {
-                        chromeOverlay(safeArea: geo.safeAreaInsets)
+                        chromeOverlay(safeArea: geo.safeAreaInsets, size: geo.size)
                             .transition(.opacity)
                     } else {
-                        pagePill
+                        pagePill(size: geo.size)
                     }
                     if !tapHintSeen {
                         ReaderTapZoneHint(mode: current.mode) { tapHintSeen = true }
@@ -328,8 +328,17 @@ struct ReaderView: View {
         .padding(32)
     }
 
-    private var pagePill: some View {
-        ReaderPagePill(page: page, count: pages.count, incognito: incognito, title: edge == nil ? nil : "Chapter end")
+    private func pagePill(size: CGSize) -> some View {
+        ReaderPagePill(
+            page: page, count: pages.count, incognito: incognito, title: edge == nil ? pageCounter(size) : "Chapter end"
+        )
+    }
+
+    /// Paged reading counts the pages as shown: a page a source cut in pieces is one page, and a spread shows both
+    /// numbers. Vertical reading keeps the source page.
+    private func pageCounter(_ size: CGSize) -> String? {
+        guard !current.mode.isVertical, !pages.isEmpty else { return nil }
+        return PageSlots(groups: displayGroups, perSlot: perSlot(size)).position(of: page).label
     }
 
     private var previousChapter: ReaderChapterLink? { sequence.previous(of: current.id.uuidString) }
@@ -338,7 +347,7 @@ struct ReaderView: View {
     /// The full-width top bar under the status bar and the floating control pill 34pt above the bottom edge.
     /// The series is the title and the chapter sits under it; a chapter edge replaces the chapter line.
     /// Only the top and bottom safe areas are covered; in landscape the controls stay off the notch side.
-    private func chromeOverlay(safeArea: EdgeInsets) -> some View {
+    private func chromeOverlay(safeArea: EdgeInsets, size: CGSize) -> some View {
         let edgeNote = ChapterCatalog.subtitle(
             currentTitle: current.title, sequence: sequence, currentID: current.id.uuidString, edge: edge
         )
@@ -363,6 +372,7 @@ struct ReaderView: View {
                     page: page,
                     count: pages.count,
                     rtl: current.mode == .rtl,
+                    counter: pageCounter(size),
                     bookmark: ReaderBookmarkButton(hold: bookmarkHold, chapterID: current.id, saved: current.bookmarks, page: page),
                     goTo: goTo,
                     previousChapter: previousChapter.map { link in { openChapter(link.id, motion: .backward) } },
