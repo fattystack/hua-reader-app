@@ -105,7 +105,6 @@ struct SeriesAboutSection: View {
     @AppStorage(TitleLanguages.languagesKey) private var languages = ""
     @AppStorage(TitleLanguages.hideOriginalKey) private var hideOriginal = false
     @Environment(\.seriesAccent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     /// "Show all N titles" was tapped: every alternative title is listed, not only those in the reader's languages.
     @State private var allTitles = false
@@ -252,7 +251,9 @@ struct SeriesAboutSection: View {
 
     private var showAllTitles: some View {
         Button {
-            withAnimation(animation) { allTitles = true }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { allTitles = true }
         } label: {
             Text("Show all \(info.alternativeTitles.count) titles")
                 .font(.subheadline.weight(.semibold))
@@ -278,10 +279,13 @@ struct SeriesAboutSection: View {
         .accessibilityHidden(true)
     }
 
-    private var animation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.25) }
-
+    /// Unfolds or folds at once, never animated. The page is a `List`, and a row changing height under an animation
+    /// crossfades its old layout into its new one in place: the three folded lines and the row of chips sat over the
+    /// unfolded text, and the chapter header over the titles, for the length of the animation.
     private func toggle() {
-        withAnimation(animation) { expanded.toggle() }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { expanded.toggle() }
     }
 
     // MARK: Genres
