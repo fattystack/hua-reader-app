@@ -125,7 +125,11 @@ struct BackupRestoreView: View {
                         }
                     ))
                 } footer: {
-                    Text("Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader.")
+                    if iCloudSync, let failure = CloudSync.startFailure {
+                        Text("iCloud couldn’t start, so your library is on this device only for now. \(failure)")
+                    } else {
+                        Text("Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader.")
+                    }
                 }
             }
         }

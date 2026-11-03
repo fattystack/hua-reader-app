@@ -73,12 +73,6 @@ Claude review is a separate workflow. The one-line change that lets the Cursor b
 
 ## iCloud sync (needs a paid Apple Developer account)
 
-The models are CloudKit-compatible and the container is built with CloudKit only when `CloudSync.isAvailable` is true (`App/Reader/CloudSync.swift`). Settings hides the iCloud row until then. To turn it on:
-
-1. Join the Apple Developer Program and use that team for the **Reader** target.
-2. In **Signing & Capabilities**, add **iCloud**, tick **CloudKit**, and add the container `iCloud.com.fattystack.mangoreader`.
-3. Add **Background Modes** and tick **Remote notifications**.
-4. Set `CloudSync.isAvailable = true`.
-5. Run once from Xcode so the schema is created, then deploy the schema to Production in the CloudKit Dashboard before shipping.
+The models are CloudKit-compatible. The store syncs only in builds made with `READER_ICLOUD = YES` in `App/Local.xcconfig`, which adds the iCloud entitlement and turns on `CloudSync.isAvailable` (`App/Reader/CloudSync.swift`). It also needs the toggle in More > Backup & restore. Settings hides that toggle in every other build, so a free Personal Team still signs the app. It is not ready to ship yet. [docs/icloud-sync.md](docs/icloud-sync.md) has the setup steps, a map of what syncs and what does not, the known gaps, and the plan.
 
 Synced: library records, categories, reading progress, bookmarks. Not synced: comic files (they stay on each device) and server passwords (Keychain).
