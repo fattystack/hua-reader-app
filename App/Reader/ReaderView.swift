@@ -334,8 +334,9 @@ struct ReaderView: View {
         )
     }
 
-    /// Paged reading counts the pages as shown: a page a source cut in pieces is one page, and a spread shows both
-    /// numbers. Vertical reading keeps the source page.
+    /// Paged reading shows every source page on screen: "5–6 / 25" on a page a source cut in pieces or on a spread,
+    /// so a swipe that moves two pages says so. The total stays the source page count while joins are found.
+    /// Vertical reading keeps the source page.
     private func pageCounter(_ size: CGSize) -> String? {
         guard !current.mode.isVertical, !pages.isEmpty else { return nil }
         return PageSlots(groups: displayGroups, perSlot: perSlot(size)).position(of: page).label

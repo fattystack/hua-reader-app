@@ -163,7 +163,7 @@ struct ReaderBottomBar: View {
     let page: Int
     let count: Int
     let rtl: Bool
-    /// Replaces "14 / 22", for paged reading, which counts the pages as shown (`PageSlots.position`).
+    /// Replaces "14 / 22", for paged reading, which shows a joined page or a spread as "14–15 / 22" (`PageSlots.position`).
     var counter: String? = nil
     /// The bookmark disc. It keeps its own state, so a tap redraws only the disc, not this bar or the reader.
     var bookmark: ReaderBookmarkButton? = nil

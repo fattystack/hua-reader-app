@@ -43,9 +43,10 @@ public struct PageSlots: Sendable, Equatable {
         min(max(0, group(of: page) / perSlot), max(0, slotCount - 1))
     }
 
-    /// Where the reader is, numbered the way the pages are shown rather than by source page: a page a source cut into
-    /// pieces counts once, so each swipe moves the counter by one. `first` and `last` are 1-based and differ only on a
-    /// two-page spread; `total` is how many pages are shown in all.
+    /// Where the reader is, by source page: `first` and `last` are the 1-based source pages on screen and differ on a
+    /// page a source cut into pieces (joined back into one) or a two-page spread; `total` is the source page count.
+    /// The total is not the number of pages shown: joins are only found as page sizes arrive, and while a chapter
+    /// downloads a count of shown pages would keep shrinking (25, then 23, then 21) under the reader.
     public struct Position: Sendable, Equatable {
         public let first: Int
         public let last: Int
@@ -57,7 +58,7 @@ public struct PageSlots: Sendable, Equatable {
             self.total = total
         }
 
-        /// "4 / 31", or "4–5 / 31" on a spread.
+        /// "4 / 31", or "4–5 / 31" on a joined page or a spread.
         public var label: String {
             first == last ? "\(first) / \(total)" : "\(first)–\(last) / \(total)"
         }
@@ -67,7 +68,7 @@ public struct PageSlots: Sendable, Equatable {
     public func position(of page: Int) -> Position {
         let indexes = groupIndexes(inSlot: slot(of: page))
         guard let first = indexes.first, let last = indexes.last else { return Position(first: 1, last: 1, total: 1) }
-        return Position(first: first + 1, last: last + 1, total: max(groups.count, 1))
+        return Position(first: groups[first].lowerBound + 1, last: groups[last].upperBound, total: max(count, 1))
     }
 
     /// The page recorded once a slot is on screen: its last source page, so the final spread reports the final page

@@ -61,6 +61,10 @@ struct PagedReader: UIViewRepresentable {
         view.onCenterTap = {
             coordinator.parent.onCenterTap()
         }
+        view.onSwipeEnded = { [weak view] in
+            guard let view else { return }
+            coordinator.parent.sync(view)
+        }
         return view
     }
 
@@ -75,6 +79,17 @@ struct PagedReader: UIViewRepresentable {
         view.setEdges(leading: showsPrevious, trailing: showsNext)
         view.setTransition(transition)
         view.setRevision(revision)
+        // Mid-swipe the pager is ahead of `page` and `edge`, which it reports once the swipe ends. A change the reader
+        // made meanwhile (a chapter opened by pulling past the card) is applied then, from the bindings as they are.
+        if view.isSwiping {
+            view.needsSync = true
+            return
+        }
+        sync(view)
+    }
+
+    /// Puts the pager on the reader's page, or on its chapter card.
+    func sync(_ view: PagingScrollView) {
         if let edge = edge.wrappedValue {
             if view.edge(at: view.currentContent) != edge {
                 view.scrollTo(edge: edge, animated: false)
@@ -109,6 +124,9 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     var onCenterTap: (@MainActor () -> Void)?
     var onEdge: (@MainActor (ChapterEdge?) -> Void)?
     var onCommit: (@MainActor (ChapterEdge) -> Void)?
+    /// A swipe settled while the reader had asked for a page or card (`needsSync`); put the pager where it asked.
+    var onSwipeEnded: (@MainActor () -> Void)?
+    var needsSync = false
     var box = DecodeBox.square(4096)
     var tapLayout = ReaderTapLayout.sides
     private(set) var currentSlot = 0
@@ -134,6 +152,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     private var nightLightMultiplies = true
     private var transitionModel = ChapterTransitionModel.empty
     private var dragStartedOn: ChapterEdge?
+    /// The finger's speed in reading order as it lifted, in points per millisecond (forward is positive).
+    private var releaseVelocity: CGFloat = 0
+    /// The visual slot the finger started on, which a release turns from.
+    private var dragStartVisual = 0
+    /// Easing onto the page a slow release chose; reports wait for it like they wait for a flick to coast.
+    private var settling = false
+    /// A swipe moved onto another page or card that the reader hasn't been told about yet.
+    private var unreported = false
     private let tapFilter = CoastingTapFilter()
     private let swipeGuard = HorizontalSwipeGuard()
     private let leadingSlot = UIView()
@@ -143,7 +169,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isPagingEnabled = true
+        // Paging is done in `scrollViewWillEndDragging`: UIKit's own paging wants a long drag or a hard flick.
+        isPagingEnabled = false
         bounces = true
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
@@ -240,7 +267,11 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// A finger on the pager, a flick coasting, or a page turn animating.
-    private var isMoving: Bool { isTracking || isDragging || isDecelerating || ignoreScroll }
+    private var isMoving: Bool { isTracking || isDragging || isDecelerating || ignoreScroll || settling }
+
+    /// A finger on the pager or a swipe still easing onto its page. The page on screen is only reported once this
+    /// ends, so a swipe doesn't redraw the whole reader (counter, chrome, joins) while it is animating.
+    var isSwiping: Bool { isTracking || isDragging || isDecelerating || settling }
 
     private func apply(_ next: Pages) {
         // The page on screen stays on screen: the page this slot reported (its last), which is what the `page` binding
@@ -253,6 +284,8 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         if next.rtl == rtl, next.fit == fit {
             for view in old { spare[view.pages, default: []].append(view) }
         }
+        // Another chapter: whatever the last swipe moved onto belonged to the old one.
+        if next.urls != pageURLs { unreported = false }
         rtl = next.rtl
         fit = next.fit
         pageURLs = next.urls
@@ -338,10 +371,14 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         guard bounds.width > 1 else { return }
         if abs(appliedWidth - bounds.width) > 0.5 {
             appliedWidth = bounds.width
+            // Setting the offset outright cancels an ease onto a page without UIKit reporting its end.
+            let wasSettling = settling
+            settling = false
             ignoreScroll = true
             contentOffset = offsetForContent(currentContent)
             ignoreScroll = false
             refreshImages()
+            if wasSettling { swipeEnded() }
         }
     }
 
@@ -352,14 +389,26 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
         currentContent = settled
         if let pageSlot = pageSlot(for: settled) {
             currentSlot = pageSlot
+            resetZoom(except: pageSlot)
+            refreshImages()
+        } else {
+            resetZoom(except: nil)
+        }
+        unreported = true
+        if !isSwiping { reportSettled() }
+    }
+
+    /// Tells the reader which page or chapter card a swipe ended on. Only once per move, so a bounce on the chapter
+    /// card after it opened the next chapter doesn't report the card again.
+    private func reportSettled() {
+        guard unreported else { return }
+        unreported = false
+        if let pageSlot = pageSlot(for: currentContent) {
             // The slot's last page, so the final spread reports the final page (as `step` does).
             onPageSettled?(slots.settledPage(slot: pageSlot))
             onEdge?(nil)
-            resetZoom(except: pageSlot)
-            refreshImages()
-        } else if let edge = edge(at: settled) {
+        } else if let edge = edge(at: currentContent) {
             onEdge?(edge)
-            resetZoom(except: nil)
         }
     }
 
@@ -371,27 +420,97 @@ final class PagingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        let wasSettling = settling
+        settling = false
         ignoreScroll = false
-        applyPendingWhenStill()
+        if wasSettling {
+            swipeEnded()
+        } else {
+            applyPendingWhenStill()
+        }
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        swipeEnded()
+    }
+
+    /// A swipe came to rest: report where it landed, then apply what the reader asked for while it moved.
+    private func swipeEnded() {
+        reportSettled()
+        if needsSync {
+            needsSync = false
+            onSwipeEnded?()
+        }
         applyPendingWhenStill()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // A drag that catches a tap's page turn mid-animation stops it without UIKit reporting the animation's end,
+        // which would leave scrolling ignored and the pager's idea of where it is stuck.
+        settling = false
+        if ignoreScroll {
+            ignoreScroll = false
+            scrollViewDidScroll(self)
+        }
         dragStartedOn = edge(at: currentContent)
+        dragStartVisual = rtl ? (contentCount - 1 - currentContent) : currentContent
+        releaseVelocity = 0
+    }
+
+    /// Picks the page a swipe lands on. A flick turns one page whichever way it goes; a slow drag turns once it has
+    /// moved a fifth of the screen. UIKit's paging wanted half the screen or a hard flick, which felt stiff.
+    func scrollViewWillEndDragging(
+        _ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>
+    ) {
+        // UIKit reports how fast the offset moves: reading forward raises it in left-to-right and lowers it in right-to-left.
+        releaseVelocity = rtl ? -velocity.x : velocity.x
+        let width = bounds.width
+        guard width > 1, contentCount > 0 else { return }
+        let position = contentOffset.x / width
+        let start = CGFloat(dragStartVisual)
+        let flick: CGFloat = 0.25
+        var target: CGFloat
+        if velocity.x > flick {
+            target = floor(position) + 1
+        } else if velocity.x < -flick {
+            target = ceil(position) - 1
+        } else if position >= start {
+            target = floor(position - 0.2) + 1
+        } else {
+            target = ceil(position + 0.2) - 1
+        }
+        // One page per swipe, and never past the ends.
+        target = min(max(target, start - 1), start + 1)
+        target = min(max(target, 0), CGFloat(contentCount - 1))
+        let offset = CGPoint(x: target * width, y: 0)
+        if abs(velocity.x) < 0.05, abs(offset.x - contentOffset.x) > 0.5 {
+            // With no speed to coast on UIKit jumps straight to a new target; ease there instead.
+            targetContentOffset.pointee = contentOffset
+            settling = true
+            Task { [weak self] in
+                guard let self, self.settling else { return }
+                self.setContentOffset(offset, animated: true)
+            }
+        } else {
+            targetContentOffset.pointee = offset
+        }
     }
 
     /// A swipe that starts on the transition card and passes the end loads the neighbor. A swipe onto the card does not.
+    /// The rubber band halves a pull and more as it stretches, so a quick flick barely moves the card: a short pull
+    /// counts when it is a flick, and a slow drag needs a longer one.
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { applyPendingWhenStill() }
+        if !decelerate, !settling { swipeEnded() }
         let started = dragStartedOn
+        let velocity = releaseVelocity
         dragStartedOn = nil
+        releaseVelocity = 0
         guard let started, bounds.width > 1 else { return }
         let extra = visualOverscroll()
-        if started == .next, extra > 50 { onCommit?(.next) }
-        if started == .previous, extra < -50 { onCommit?(.previous) }
+        let pull: CGFloat = 40
+        let flick: CGFloat = 0.4
+        if started == .next, extra > pull || (extra > 8 && velocity > flick) { onCommit?(.next) }
+        if started == .previous, extra < -pull || (extra < -8 && velocity < -flick) { onCommit?(.previous) }
     }
 
     private func layoutSlots() {
