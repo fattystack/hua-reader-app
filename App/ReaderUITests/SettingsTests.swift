@@ -37,8 +37,9 @@ final class SettingsTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts["Copyright © 2024 Mihon Open Source Project"].waitForExistence(timeout: 5))
         snap("22-credits")
 
-        app.swipeUp()
-        app.staticTexts["Full license texts"].tap()
+        let fullLicenses = app.staticTexts["Full license texts"]
+        for _ in 0..<4 where !fullLicenses.isHittable { app.swipeUp() }
+        fullLicenses.tap()
         app.staticTexts["Apache License 2.0 (Mihon, Komikku)"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Apache License'")).firstMatch
             .waitForExistence(timeout: 5))

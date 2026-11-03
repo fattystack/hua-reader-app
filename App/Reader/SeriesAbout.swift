@@ -168,10 +168,11 @@ struct SeriesAboutSection: View {
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .mask { fade(textCut) }
+                    // Before the overlay: after it, this would replace the chevron's own identifier.
+                    .accessibilityIdentifier("series-description")
                     .overlay(alignment: .bottom) { if textCut { chevron } }
                     .contentShape(Rectangle())
                     .onTapGesture { if canUnfold { toggle() } }
-                    .accessibilityIdentifier("series-description")
                     .accessibilityAction { if canUnfold { toggle() } }
                 // Not before the text is measured: most text turns out cut, and the chevron would jump onto it.
                 if canUnfold, !textCut, fullHeight > 0 { chevron }

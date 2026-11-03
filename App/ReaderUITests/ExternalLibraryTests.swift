@@ -136,8 +136,9 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(reading.isSelected)
         snap("14-browse-category-picked")
         app.buttons["library-category-add"].tap()
-        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        // The toast lasts 2s from the tap, which the dialog closing can use up: look for it first.
         XCTAssertTrue(app.staticTexts["Added to Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
         XCTAssertEqual(cover.value as? String, "In Library")
 
         // The series page's button asks the same way, and Cancel adds nothing.

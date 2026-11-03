@@ -205,7 +205,10 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Close"].tap()
 
         // The reading mode is picked in the reader and remembered for the series.
-        chapter.tap()
+        // Opened once, the row's label gains the page it was left on, so `chapter` no longer finds it.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
         let first = page(1, of: 3)
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         let settings = app.buttons["Reader settings"]
@@ -223,7 +226,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
         dismissReaderSheet()
         app.buttons["Close"].tap()
-        chapter.tap()
+        row.tap()
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
         revealReaderChrome()
         XCTAssertTrue(app.buttons["Reader settings"].waitForExistence(timeout: 5))
@@ -234,7 +237,6 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["Close"].tap()
 
         // Download is also on the swipe, and the downloaded copy opens from the long-press.
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeLeft()
         let download = app.buttons["Download"]
