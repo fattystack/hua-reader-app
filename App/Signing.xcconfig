@@ -1,4 +1,14 @@
 // The signing team lives here rather than in project.yml, so regenerating the project never clears it.
 // App/Local.xcconfig is not committed: it holds one line, `DEVELOPMENT_TEAM = ABCDE12345` (your Team ID).
 // scripts/update.sh writes it from the Team last picked in Xcode's Signing & Capabilities; you can also write it yourself.
+
+// iCloud sync needs a paid Apple Developer team. Off by default, so a free Personal Team still signs the app.
+// To turn it on, add `READER_ICLOUD = YES` to App/Local.xcconfig (see docs/icloud-sync.md). That one line adds the
+// iCloud and push entitlements (Reader/Reader.entitlements) and the ICLOUD_SYNC compile flag that CloudSync.swift reads.
+READER_ICLOUD = NO
+READER_ICLOUD_ENTITLEMENTS_YES = Reader/Reader.entitlements
+READER_ICLOUD_ENTITLEMENTS_NO =
+READER_ICLOUD_CONDITION_YES = ICLOUD_SYNC
+READER_ICLOUD_CONDITION_NO =
+
 #include? "Local.xcconfig"

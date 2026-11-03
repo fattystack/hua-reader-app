@@ -48,16 +48,19 @@ struct ReaderApp: App {
         .modelContainer(container)
     }
 
+    @MainActor
     private static func makeContainer() -> ModelContainer {
+        // A CloudKit store that will not open (a missing entitlement, an unsigned container, a schema CloudKit rejects)
+        // falls back to the same store file on this device only, never to an empty in-memory library.
+        if CloudSync.isActive {
+            do {
+                return try openStore(cloud: true)
+            } catch {
+                CloudSync.startFailure = error.localizedDescription
+            }
+        }
         do {
-            // The default configuration name is unchanged, so existing on-device stores keep opening.
-            let synced: [any PersistentModel.Type] = [ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self]
-            return try ModelContainer(
-                for: Schema(synced + [InstalledExtensionRecord.self, InstalledNovelPluginRecord.self]),
-                configurations: ModelConfiguration(schema: Schema(synced), cloudKitDatabase: CloudSync.isActive ? .private(CloudSync.containerID) : .none),
-                // Installed packages and plugins describe files on this device only, so they never sync.
-                ModelConfiguration("LocalOnly", schema: Schema([InstalledExtensionRecord.self, InstalledNovelPluginRecord.self]), cloudKitDatabase: .none)
-            )
+            return try openStore(cloud: false)
         } catch {
             do {
                 return try ModelContainer(
@@ -75,5 +78,16 @@ struct ReaderApp: App {
                 preconditionFailure("Unable to open the library store.")
             }
         }
+    }
+
+    private static func openStore(cloud: Bool) throws -> ModelContainer {
+        // The default configuration name is unchanged, so existing on-device stores keep opening.
+        let synced: [any PersistentModel.Type] = [ComicRecord.self, CategoryRecord.self, ServerRecord.self, UpdateRecord.self, SavedSeries.self, ExternalRepoRecord.self]
+        return try ModelContainer(
+            for: Schema(synced + [InstalledExtensionRecord.self, InstalledNovelPluginRecord.self]),
+            configurations: ModelConfiguration(schema: Schema(synced), cloudKitDatabase: cloud ? .private(CloudSync.containerID) : .none),
+            // Installed packages and plugins describe files on this device only, so they never sync.
+            ModelConfiguration("LocalOnly", schema: Schema([InstalledExtensionRecord.self, InstalledNovelPluginRecord.self]), cloudKitDatabase: .none)
+        )
     }
 }

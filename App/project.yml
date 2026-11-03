@@ -32,6 +32,7 @@ targets:
       - path: Reader
         excludes:
           - Info.plist
+          - Reader.entitlements
       - path: ../Licenses
         buildPhase: resources
       # The novel plugin runtime, built from App/NovelPluginRuntime (npm run build). Loaded only for Labs > Light novels.
@@ -65,6 +66,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader
         PRODUCT_NAME: Reader
+        # Both empty unless App/Local.xcconfig sets READER_ICLOUD = YES (see Signing.xcconfig).
+        CODE_SIGN_ENTITLEMENTS: $(READER_ICLOUD_ENTITLEMENTS_$(READER_ICLOUD))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(READER_ICLOUD_CONDITION_$(READER_ICLOUD))
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Reader/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Reader
