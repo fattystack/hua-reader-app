@@ -43,7 +43,8 @@ final class TabBarTests: ReaderUITestCase {
         let cover = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sample Manga")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 10))
         XCTAssertEqual(cover.frame.minX, 20, accuracy: 0.5)
-        XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 20, accuracy: 0.5)
+        // `.inlineLarge` draws the title inside the bar, at the bar's own 16pt inset, which `layoutMargins` doesn't reach.
+        XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 16, accuracy: 0.5)
 
         tab("Browse").tap()
         let browseRow = app.buttons["extensions-row"]

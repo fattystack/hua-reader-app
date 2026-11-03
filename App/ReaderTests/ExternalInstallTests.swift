@@ -38,6 +38,7 @@ final class ExternalInstallTests: XCTestCase {
         }
 
         try FileManager.default.removeItem(at: ExternalSources.root.appending(path: source.packageName))
+        InstalledFileCheck.forget()
         XCTAssertFalse(record.hasFile)
         ExternalSources.pruneMissing([record], in: context)
         XCTAssertTrue(try context.fetch(FetchDescriptor<InstalledExtensionRecord>()).isEmpty)

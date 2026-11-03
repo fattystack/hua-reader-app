@@ -34,9 +34,9 @@ final class ReaderChromeTests: ReaderUITestCase {
         let bar = app.buttons["Bookmark page"].frame.union(app.buttons["Reader settings"].frame)
         XCTAssertTrue(bar.contains(app.sliders["Page"].frame), "the slider sits between the two buttons")
         XCTAssertEqual(app.buttons["Bookmark page"].frame.midY, app.buttons["Reader settings"].frame.midY, accuracy: 1)
-        XCTAssertEqual(app.buttons["Bookmark page"].frame.height, 44, accuracy: 1)
-        // The bar is 20pt in from each side and the buttons 8pt inside their discs.
-        XCTAssertEqual(app.buttons["Bookmark page"].frame.minX, 28, accuracy: 1)
+        // The bar is 20pt in from each side. The bookmark button fills its 60pt disc; the settings button is 44pt, 8pt inside its disc.
+        XCTAssertEqual(app.buttons["Bookmark page"].frame.height, 60, accuracy: 1)
+        XCTAssertEqual(app.buttons["Bookmark page"].frame.minX, 20, accuracy: 1)
         XCTAssertEqual(app.buttons["Reader settings"].frame.maxX, app.windows.firstMatch.frame.width - 28, accuracy: 1)
     }
 
