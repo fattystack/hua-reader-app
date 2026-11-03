@@ -28,11 +28,11 @@ final class BrowseSearchTests: ReaderUITestCase {
         field.typeText("fixture")
         app.buttons["Search all sources for \"fixture\""].tap()
 
-        // One section per server, each with its own hits.
-        XCTAssertTrue(app.staticTexts["Fixture Series"].waitForExistence(timeout: 10))
+        // One section per server, each with its own row of covers under a header that opens the server.
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Chapter One'")).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["Fixture Komga"].exists)
-        XCTAssertTrue(app.staticTexts["Fixture Library"].exists)
+        XCTAssertTrue(app.buttons["Fixture Komga"].exists)
+        XCTAssertTrue(app.buttons["Fixture Library"].exists)
         snap("51-browse-search-results")
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch.tap()

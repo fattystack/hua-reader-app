@@ -176,10 +176,11 @@ struct ExternalSourceView: View {
 
     init(route: ExternalSourceRoute) {
         self.route = route
-        _listing = State(initialValue: route.latest ? .latest : .popular)
+        let query = route.query.trimmingCharacters(in: .whitespaces)
+        // A route with a query (a genre, or Browse search's "more from this source") opens on that search.
+        _listing = State(initialValue: !query.isEmpty ? .search : route.latest ? .latest : .popular)
         _feed = State(initialValue: route.latest ? .latest : .popular)
         _selected = State(initialValue: route.source ?? 0)
-        let query = route.query.trimmingCharacters(in: .whitespaces)
         _text = State(initialValue: query)
         _term = State(initialValue: query)
     }
@@ -1174,7 +1175,8 @@ enum ExternalBrowseSearch {
         await withTaskGroup(of: ExternalSearchGroup.self) { tasks in
             for package in packages { tasks.addTask { await search(term, in: package) } }
             var groups: [ExternalSearchGroup] = []
-            for await group in tasks where !group.items.isEmpty || group.error != nil {
+            // Every package gets a section, "No results found" included, so it is clear which sources were searched.
+            for await group in tasks {
                 groups.append(group)
                 groups.sort { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
                 await update(groups)

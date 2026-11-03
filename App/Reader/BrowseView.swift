@@ -37,6 +37,8 @@ struct BrowseView: View {
     @State private var results: [SearchGroup<BrowseHit>]?
     @State private var externalResults: [ExternalSearchGroup] = []
     @State private var searching = false
+    /// Each searched server's catalog, which its result section's header opens.
+    @State private var serverRoutes: [UUID: BrowseRoute] = [:]
     @State private var library = ExternalLibraryController()
     @State private var browser: BrowserRequest?
     @State private var memory = BrowseSourceMemory.load()
@@ -154,10 +156,14 @@ struct BrowseView: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)
                 if let results {
-                    SourceSearchSections(servers: results, extensions: externalResults, library: library) { target in
+                    SourceSearchSections(
+                        term: searchTerm, servers: results, extensions: externalResults, serverRoutes: serverRoutes,
+                        library: library
+                    ) { target in
                         switch target {
                         case .server(let route): path.push(route)
                         case .external(let route): path.append(route)
+                        case .source(let route): path.append(route)
                         }
                     } retry: {
                         Task { await search() }
@@ -417,6 +423,7 @@ struct BrowseView: View {
         externalResults = []
         let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
         let packages = downloadedOnly ? [] : visiblePackages
+        serverRoutes = Dictionary(sources.compactMap { source in source.route.map { (source.id, $0) } }, uniquingKeysWith: { first, _ in first })
         // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
         async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in
             if term == searchTerm { externalResults = groups }
@@ -439,14 +446,22 @@ struct BrowseView: View {
 enum SourceSearchTarget: Hashable {
     case server(BrowseRoute)
     case external(ExternalSeriesRoute)
+    /// An extension's own page, searching the same term: more than the few results a section shows.
+    case source(ExternalSourceRoute)
 }
 
-/// The answers to a search of every source, a section per source: the servers, then each extension as it answers. Browse
-/// shows them under its search field; holding a title on a series page shows them on a page of their own
-/// (`GlobalSearchView`). Holding an extension's result adds it to the Library, as in Browse.
+/// The answers to a search of every source, a section per source: the servers, then each extension as it answers. Each
+/// section is a header that opens the source and a short row of covers that scrolls sideways; past `SearchCarousel.limit`
+/// the row ends in a See all tile, and the rest is on the source's own page. Browse shows them under its search field;
+/// holding a title on a series page shows them on a page of their own (`GlobalSearchView`). Holding an extension's result
+/// adds it to the Library, as in Browse.
 struct SourceSearchSections: View {
+    /// The term searched, which an extension's own page searches again for See all.
+    let term: String
     let servers: [SearchGroup<BrowseHit>]
     let extensions: [ExternalSearchGroup]
+    /// Each server's catalog, which its header opens; a server missing here gets a header without an arrow.
+    var serverRoutes: [UUID: BrowseRoute] = [:]
     let library: ExternalLibraryController
     let open: (SourceSearchTarget) -> Void
     /// Searches again: after a bot check, or Try again.
@@ -455,68 +470,75 @@ struct SourceSearchSections: View {
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
     var body: some View {
-        ForEach(servers, id: \.id) { group in
-            BrowseSectionHeader(title: group.name)
-            BrowseCard {
-                if let error = group.error { failureRow(error) }
-                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, hit in
-                    Button { open(.server(hit.route)) } label: {
-                        HStack(spacing: BrowseRow.gap) {
-                            OPDSThumbnail(url: hit.thumbnail, source: hit.source).frame(width: 44, height: 64)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(hit.title).font(Theme.row).lineLimit(2)
-                                if let subtitle = hit.subtitle {
-                                    Text(subtitle).font(Theme.caption).foregroundStyle(Theme.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 8)
-                        .browseRow(hairline: index > 0 || group.error != nil, inset: BrowseRow.padding + 44 + BrowseRow.gap)
-                        .accessibilityElement(children: .combine)
-                    }
-                    .buttonStyle(.browseRow)
-                }
-            }
-        }
+        ForEach(servers, id: \.id) { serverSection($0) }
         ForEach(extensions) { externalSection($0) }
     }
 
     @ViewBuilder
+    private func serverSection(_ group: SearchGroup<BrowseHit>) -> some View {
+        let more: (() -> Void)? = serverRoutes[group.id].map { route in { open(.server(route)) } }
+        SearchSectionHeader(title: group.name, more: more)
+        if let error = group.error {
+            BrowseCard { failureRow(error) }
+        } else if group.items.isEmpty {
+            noResults
+        } else {
+            SearchCarousel(items: group.items, more: more) { hit in
+                Button { open(.server(hit.route)) } label: {
+                    SearchCard(title: hit.title, subtitle: hit.subtitle) {
+                        OPDSThumbnail(url: hit.thumbnail, source: hit.source, fills: true)
+                    }
+                }
+                .buttonStyle(.coverPress)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func externalSection(_ group: ExternalSearchGroup) -> some View {
-        BrowseSectionHeader(title: group.package.name)
-        BrowseCard {
-            if let failure = group.failure {
+        let package = group.package
+        let more: () -> Void = {
+            open(.source(ExternalSourceRoute(
+                pkg: package.pkg, name: package.name, icon: package.icon, source: group.source, query: term
+            )))
+        }
+        SearchSectionHeader(title: package.name, more: more)
+        if let failure = group.failure {
+            BrowseCard {
                 if failure.checkURL != nil {
                     SourceLoadFailure(error: failure, prominent: false, retry: retry) {
-                        browse(BrowserRequest(url: $0, packageID: group.package.pkg))
+                        browse(BrowserRequest(url: $0, packageID: package.pkg))
                     }
                     .browseRow(hairline: false)
                 } else {
                     failureRow(failure.message)
                 }
             }
+        } else if group.items.isEmpty {
+            noResults
+        } else {
             let saved = savedSeries.externalByKey
-            ForEach(Array(group.items.enumerated()), id: \.element.id) { index, series in
-                let entry = saved[SavedSeries.externalKey(pkg: group.package.pkg, source: group.source, url: series.url)]
+            SearchCarousel(items: group.items, more: more) { series in
+                let entry = saved[SavedSeries.externalKey(pkg: package.pkg, source: group.source, url: series.url)]
                 Button {
-                    open(.external(ExternalSeriesRoute(pkg: group.package.pkg, source: group.source, series: series, baseURL: group.baseURL)))
+                    open(.external(ExternalSeriesRoute(pkg: package.pkg, source: group.source, series: series, baseURL: group.baseURL)))
                 } label: {
-                    HStack(spacing: BrowseRow.gap) {
-                        ExternalCover(pkg: group.package.pkg, source: group.source, url: series.thumbnail_url, radius: Theme.thumbRadius)
-                            .libraryBadge(entry != nil).frame(width: 44)
-                        Text(series.title).font(Theme.row).lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    SearchCard(title: series.title) {
+                        ExternalCover(pkg: package.pkg, source: group.source, url: series.thumbnail_url, fills: true)
                     }
-                    .padding(.vertical, 8)
-                    .browseRow(hairline: index > 0 || group.failure != nil, inset: BrowseRow.padding + 44 + BrowseRow.gap)
-                    .accessibilityElement(children: .combine)
+                    .libraryBadge(entry != nil)
                 }
-                .externalLibraryActions(
-                    library, pkg: group.package.pkg, source: group.source, series: series, saved: entry, style: .browseRow
-                )
+                .externalLibraryActions(library, pkg: package.pkg, source: group.source, series: series, saved: entry, style: .coverPress)
             }
         }
+    }
+
+    private var noResults: some View {
+        Text("No results found")
+            .font(Theme.row)
+            .foregroundStyle(Theme.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 18)
     }
 
     private func failureRow(_ message: String) -> some View {
@@ -524,6 +546,113 @@ struct SourceSearchSections: View {
             .font(Theme.caption)
             .foregroundStyle(Theme.secondary)
             .browseRow(hairline: false)
+    }
+}
+
+/// A search section's title, with an arrow to the source when `more` is set; the whole line is the button.
+private struct SearchSectionHeader: View {
+    let title: String
+    let more: (() -> Void)?
+
+    var body: some View {
+        if let more {
+            Button(action: more) {
+                HStack(spacing: 8) {
+                    Text(title).font(Theme.sectionHeader).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.label)
+            .accessibilityLabel(title)
+            .accessibilityHint("Shows every result from this source")
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, Theme.sectionGap - 10)
+            .padding(.bottom, 4)
+        } else {
+            BrowseSectionHeader(title: title)
+        }
+    }
+}
+
+/// One source's results in a row that scrolls sideways: the first `limit`, then a See all tile when there are more.
+private struct SearchCarousel<Item: Identifiable, Card: View>: View {
+    static var limit: Int { 10 }
+    let items: [Item]
+    let more: (() -> Void)?
+    @ViewBuilder let card: (Item) -> Card
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: SearchCard<EmptyView>.gap) {
+                ForEach(items.prefix(Self.limit)) { card($0) }
+                if items.count > Self.limit, let more { SeeAllTile(action: more) }
+            }
+            .padding(.horizontal, Theme.margin)
+        }
+        .scrollClipDisabled() // a pressed cover scales up a little; the row must not cut it off at the margins
+    }
+}
+
+/// A search result: the cover with its title over a dark fade at the bottom.
+private struct SearchCard<Cover: View>: View {
+    static var width: CGFloat { 124 }
+    static var height: CGFloat { width * 3 / 2 }
+    static var gap: CGFloat { 10 }
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let cover: Cover
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous)
+        cover
+            .frame(width: Self.width, height: Self.height)
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.height * 0.5)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .padding(8)
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
+    }
+}
+
+/// The end of a carousel that has more than it shows: opens the source, as the section's arrow does.
+private struct SeeAllTile: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: "arrow.right")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .background(Theme.raised, in: Circle())
+                Text("See all").font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Theme.label)
+            .frame(width: SearchCard<EmptyView>.width, height: SearchCard<EmptyView>.height)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.coverRadius, style: .continuous))
+        }
+        .buttonStyle(.coverPress)
+        .accessibilityLabel("See all")
     }
 }
 
