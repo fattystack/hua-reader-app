@@ -2,12 +2,13 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// More > Advanced: storage, the watched folder, title languages, and About.
+/// More > Advanced: storage, the watched folder, the automatic Library refresh, title languages, and About.
 struct AdvancedSettingsView: View {
     @Environment(WatchedFolderController.self) private var watched
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
     @State private var pickingFolder = false
+    @AppStorage(LibraryRefresh.autoKey) private var autoRefresh = true
 
     var body: some View {
         ThemedList {
@@ -17,6 +18,11 @@ struct AdvancedSettingsView: View {
                 Text("Reader stores comics on this device and doesn’t upload them.")
             }
             watchedSection
+            Section {
+                Toggle("Refresh library automatically", isOn: $autoRefresh)
+            } footer: {
+                Text("While Reader is open, your Library is checked for new chapters when you open the app and every 15 minutes after. Pull down on the Library to check now.")
+            }
             Section {
                 NavigationLink("Title languages") { TitleLanguagesView() }
             } footer: {

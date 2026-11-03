@@ -16,6 +16,8 @@ struct RootTabView: View {
     @State private var tab = RootTab.library
     @State private var safeBottom: CGFloat = 0
     @State private var resets: [RootTab: Int] = [:]
+    /// `LibraryRefresh.keepFresh` while the app is in the foreground.
+    @State private var autoRefresh: Task<Void, Never>?
 
     /// Liquid Glass gets the floating bar from the system, and iPad keeps the sidebar.
     private var floatingBar: Bool { !Theme.usesGlass && sizeClass == .compact }
@@ -96,9 +98,19 @@ struct RootTabView: View {
             if let folder = UITestSeed.watchedFolderFixture() { watched.watch(folder) }
             #endif
             await watched.check(importer: importer, context: modelContext)
+            startAutoRefresh()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await watched.check(importer: importer, context: modelContext) } }
+            if phase == .active {
+                Task {
+                    await watched.check(importer: importer, context: modelContext)
+                    startAutoRefresh()
+                }
+            }
+            if phase == .background {
+                autoRefresh?.cancel()
+                autoRefresh = nil
+            }
         }
         .onOpenURL { url in
             let token = SecurityScope(url)
@@ -120,6 +132,14 @@ struct RootTabView: View {
         } message: {
             Text(importer.alertMessage ?? "")
         }
+    }
+
+    /// The Library refreshes by itself while the app is open: now, if the last refresh is old enough, and again every
+    /// so often until the app goes to the background. Started once the watched folder has been checked.
+    private func startAutoRefresh() {
+        guard autoRefresh == nil else { return }
+        let container = modelContext.container
+        autoRefresh = Task { await LibraryRefresh.keepFresh(container: container) }
     }
 }
 

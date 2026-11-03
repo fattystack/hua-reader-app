@@ -318,7 +318,9 @@ struct KomgaBooksView: View {
             footer: AnyView(moreLikeThis),
             zoom: zoom,
             readerChapterID: (readingChapter ?? reading)?.id,
-            autoResume: route.resumes
+            autoResume: route.resumes,
+            // A pull asks the server again for the series as well as its books.
+            refresh: { await load(refetchSeries: true) }
         )
         .navigationTitle(route.series.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -514,7 +516,7 @@ struct KomgaBooksView: View {
         similar = route.series.similar(in: page.content)
     }
 
-    private func load() async {
+    private func load(refetchSeries: Bool = false) async {
         // The list as last loaded shows at once, without the spinner, while the server is asked again behind it.
         let (server, seriesID) = (route.server.source.id, route.series.id)
         if books.isEmpty, let kept = await KomgaSeriesSnapshot.read(server: server, series: seriesID), books.isEmpty {
@@ -524,7 +526,7 @@ struct KomgaBooksView: View {
             loaded = true
         }
         do {
-            if route.series.metadata == nil,
+            if route.series.metadata == nil || refetchSeries,
                let answer: KomgaSeries = try? await komgaGet(route.server.api.series(id: route.series.id), source: route.server.source) {
                 fetched = answer
             }
@@ -535,6 +537,11 @@ struct KomgaBooksView: View {
             // A Library row carries no metadata; without the server's answer the stored titles stay as they are.
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
+            }
+            // The Library card counts chapters from the entry, so new chapters show there too.
+            if let saved, !all.isEmpty, saved.chapterCount != all.count {
+                saved.chapterCount = all.count
+                try? modelContext.save()
             }
             let kept = KomgaSeriesSnapshot(series: fetched, books: all)
             Task.detached(priority: .utility) { kept.save(server: server, series: seriesID) }

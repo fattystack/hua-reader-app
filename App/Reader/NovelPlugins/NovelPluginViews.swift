@@ -572,7 +572,8 @@ struct NovelPluginNovelView: View {
             banner: AnyView(failureBanner),
             zoom: zoom,
             autoResume: route.resumes && (!loadingPages || showingCached) && lastReadIsLoaded(entry: entry, location: resumeLocation),
-            genreSearch: { genre in sourceSearch(genre) }
+            genreSearch: { genre in sourceSearch(genre) },
+            refresh: { await load(force: true) }
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -583,7 +584,6 @@ struct NovelPluginNovelView: View {
             NovelBookReader { book(start: start.location) }
         }
         .task { await load() }
-        .refreshable { await load(force: true) }
     }
 
     private var about: SeriesAboutInfo {
