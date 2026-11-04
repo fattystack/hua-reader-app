@@ -100,6 +100,9 @@ jobs:
           git checkout -- ReaderCore/Package.resolved
           swift test --package-path ReaderCore
 
+      - name: Test the Claude review poster
+        run: python3 -m unittest discover -s .github/claude-review
+
       - name: DexVM framework
         run: |
           set -euo pipefail
