@@ -18,6 +18,9 @@ struct LaunchSplash: View {
         return UserDefaults.standard.bool(forKey: "hasSeenOnboarding")
     }
 
+    /// UI tests keep the splash until they tap it, so a slow simulator can't miss it.
+    private static let holdsUntilTapped = ProcessInfo.processInfo.arguments.contains("-UITestShowSplash")
+
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
@@ -33,19 +36,29 @@ struct LaunchSplash: View {
         .environment(\.colorScheme, AppearancePreference(rawValue: appearanceRaw)?.colorScheme ?? systemScheme)
         .accessibilityElement()
         .accessibilityLabel("Reader")
+        // VoiceOver stays on the splash rather than reaching the Library behind it.
+        .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("launch-splash")
+        .onTapGesture {
+            if Self.holdsUntilTapped { Task { await leave() } }
+        }
         .task {
             if reduceMotion {
                 logoShown = true
+                if Self.holdsUntilTapped { return }
                 try? await Task.sleep(for: .milliseconds(600))
-                withAnimation(.easeOut(duration: 0.25)) { leaving = true }
             } else {
                 withAnimation(.spring(duration: 0.6, bounce: 0.25)) { logoShown = true }
+                if Self.holdsUntilTapped { return }
                 try? await Task.sleep(for: .milliseconds(850))
-                withAnimation(.easeIn(duration: 0.3)) { leaving = true }
             }
-            try? await Task.sleep(for: .milliseconds(300))
-            onFinish()
+            await leave()
         }
+    }
+
+    private func leave() async {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .easeIn(duration: 0.3)) { leaving = true }
+        try? await Task.sleep(for: .milliseconds(300))
+        onFinish()
     }
 }
