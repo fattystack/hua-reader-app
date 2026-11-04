@@ -2,9 +2,14 @@ import XCTest
 
 @MainActor
 final class OnboardingTests: ReaderUITestCase {
-    func testThreeScreensThenGetStarted() {
+    func testWelcomeThenThreeScreensThenGetStarted() {
         launch(.onboarding)
-        XCTAssertTrue(app.staticTexts["Files on this device"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Welcome to Reader"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        snap("19-onboarding-0-welcome")
+
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["Files on this device"].waitForExistence(timeout: 5))
         snap("20-onboarding-1-files")
 
         app.buttons["Next"].tap()
@@ -21,6 +26,9 @@ final class OnboardingTests: ReaderUITestCase {
 
     func testSkip() {
         launch(.onboarding)
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 10))
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 5))
         app.buttons["Skip"].tap()
         XCTAssertTrue(app.staticTexts["Your library is empty"].waitForExistence(timeout: 5))
     }
