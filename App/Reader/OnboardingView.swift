@@ -119,7 +119,8 @@ private struct WelcomePage: View {
                         .font(.largeTitle.weight(.bold))
                     Text("Read the comics and manga you already have. A few screens to get you set up.")
                         .font(.body)
-                        .foregroundStyle(Theme.secondary)
+                        // Tertiary, not secondary: secondary's grey is about 3:1 on the cream page.
+                        .foregroundStyle(Theme.tertiary)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.top, 32)
