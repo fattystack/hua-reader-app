@@ -146,6 +146,9 @@ struct SeriesDetailView: View {
     var autoResume = false
     /// The series' own source searched for a genre, pushed when a genre chip is held. Nil when the source has no search.
     var genreSearch: ((String) -> AnyView)?
+    /// Pull to refresh on the page, asking the source again. Only the page's own list gets it, not its sheets or the
+    /// pages pushed from it. Nil leaves the page without one.
+    var refresh: (@MainActor @Sendable () async -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var downloadedOnly = false
@@ -314,6 +317,7 @@ struct SeriesDetailView: View {
             .ignoresSafeArea()
         }
         .contentMargins(.bottom, 24, for: .scrollContent)
+        .modifier(SeriesRefresh(action: refresh))
     }
 
     private var autoResumeReady: Bool { autoResume && !autoResumed && !isLoading && resume.map { !$0.busy } == true }
@@ -505,6 +509,19 @@ struct SeriesDetailView: View {
         .padding(.trailing, hasSortFilter ? 12 : Theme.margin)
         .padding(.top, Theme.sectionGap)
         .padding(.bottom, 6)
+    }
+}
+
+/// `refreshable` only when the page has a refresh, so a page without one doesn't show the spinner for nothing.
+private struct SeriesRefresh: ViewModifier {
+    let action: (@MainActor @Sendable () async -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.refreshable { await action() }
+        } else {
+            content
+        }
     }
 }
 

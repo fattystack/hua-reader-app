@@ -17,6 +17,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(ImportController.self) private var importer
+    @Environment(WatchedFolderController.self) private var watched
 
     @AppStorage("librarySort") private var sortRaw = LibrarySort.dateAdded.rawValue
     @AppStorage("categoryFilter") private var filterRaw = CategoryFilter.all.storageKey
@@ -228,6 +229,16 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library-list")
                 }
             }
+        }
+        .refreshable { await refresh() }
+    }
+
+    /// Pull to refresh: the watched folder is checked for new files and every server series for whether it is still
+    /// there, then every Library series is asked for new chapters (`LibraryRefresh`).
+    private func refresh() async {
+        let (watched, importer, context) = (watched, importer, modelContext)
+        await LibraryRefresh.run(container: modelContext.container) {
+            await watched.check(importer: importer, context: context)
         }
     }
 

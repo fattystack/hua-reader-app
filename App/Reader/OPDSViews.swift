@@ -50,7 +50,11 @@ struct OPDSFeedView: View {
     var body: some View {
         Group {
             if isKavitaSeries {
-                KavitaSeriesScreen(location: location, entries: entries, onLoadMore: next.map { url in { Task { await load(url, append: true) } } })
+                KavitaSeriesScreen(
+                    location: location, entries: entries,
+                    onLoadMore: next.map { url in { Task { await load(url, append: true) } } },
+                    onRefresh: { await load(location.url, append: false) }
+                )
             } else {
                 catalog
             }
@@ -124,6 +128,8 @@ struct OPDSFeedView: View {
                     .onAppear { Task { await load(next, append: true) } }
             }
         }
+        // Search results are asked again for the same search; otherwise the catalog from its first page.
+        .refreshable { if !showingSearch { await load(location.url, append: false) } else { await runSearch() } }
         .overlay {
             if loading && entries.isEmpty {
                 ProgressView()
@@ -236,6 +242,8 @@ private struct KavitaSeriesScreen: View {
     let location: OPDSLocation
     let entries: [OPDSEntry]
     var onLoadMore: (() -> Void)?
+    /// Pull to refresh: the feed asked again from its first page.
+    var onRefresh: (@MainActor @Sendable () async -> Void)?
 
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
@@ -368,7 +376,8 @@ private struct KavitaSeriesScreen: View {
             zoom: zoom,
             // Follows the reader from chapter to chapter, and is kept until the reader has closed.
             readerChapterID: readingEntry?.id,
-            autoResume: location.resumes && lastReadIsLoaded
+            autoResume: location.resumes && lastReadIsLoaded,
+            refresh: onRefresh
         )
         .inAppBrowser($browser) {}
         .navigationDestination(item: $opened) { OPDSBookView(book: $0) }

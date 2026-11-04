@@ -814,7 +814,8 @@ private struct ExternalSeriesDetail: View {
             // From History, only once the chapter read last is in the list by title: an offline or cached list
             // without it would fall back to another chapter, and opening that would overwrite the saved place.
             autoResume: route.resumes && last.map { last in ordered.contains { $0.name == last.title } } == true,
-            genreSearch: genreSearch
+            genreSearch: genreSearch,
+            refresh: { await load(force: true) }
         )
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -862,7 +863,6 @@ private struct ExternalSeriesDetail: View {
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
             resolvedBase = infos.first { $0.index == route.source }?.baseURL ?? ""
         }
-        .refreshable { await load(force: true) }
     }
 
     @ViewBuilder private var failureBanner: some View {

@@ -1,0 +1,233 @@
+import Foundation
+import ReaderCore
+import SwiftData
+
+/// The Library's pull to refresh, and the same refresh run by itself while the app is open (`keepFresh`).
+/// First what is in the Library: new files in the watched folder are imported, and a server series its server no
+/// longer has leaves the Library (`LibraryRefreshPolicy`). Then every Library series is asked for its chapters: each
+/// Komga, Kavita and OPDS series' chapter count, the Updates check (new chapters for the Updates page), then extension
+/// series and plugin novels.
+enum LibraryRefresh {
+    /// More > Advanced > Refresh automatically. On unless switched off.
+    static let autoKey = "libraryAutoRefresh"
+    static let refreshedAtKey = "libraryRefreshedAt"
+
+    /// The refresh running now. A pull, or the timer, while one runs waits for it rather than starting a second.
+    @MainActor private static var current: Task<Void, Never>?
+
+    static var autoEnabled: Bool {
+        #if DEBUG
+        // UI tests seed servers and Updates; a refresh on launch would change what they expect to find.
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-UITest") }) { return false }
+        // The app hosting the unit tests launches without those arguments, on whatever store the last UI test left
+        // behind: a refresh there would start network requests and the extension and plugin engines while XCTest is
+        // still connecting to it.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
+        #endif
+        return UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true
+    }
+
+    /// `folder` checks the watched folder first. The automatic refresh leaves it out: opening the app checks it already.
+    /// Extension series and plugin novels carry on after this returns, as from Updates: a large Library from one site
+    /// takes minutes.
+    @MainActor
+    static func run(container: ModelContainer, folder: (@MainActor () async -> Void)? = nil) async {
+        if let folder { await folder() }
+        if let current {
+            await current.value
+            return
+        }
+        let task = Task { @MainActor in await refreshAll(container: container) }
+        current = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        current = nil
+    }
+
+    @MainActor
+    private static func refreshAll(container: ModelContainer) async {
+        guard !Privacy.offlineOnly else { return } // downloaded only: no network
+        await refreshServerSeries(container: container)
+        guard !Task.isCancelled else { return }
+        _ = await ChapterAlerts.refresh(container: container, notify: false)
+        guard !Task.isCancelled else { return }
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: refreshedAtKey)
+        Task {
+            await ExternalSeriesRefresh.refreshLibrary(container: container)
+            await NovelPluginRefresh.refreshLibrary(container: container)
+        }
+    }
+
+    /// While the app is open: refreshes once the last refresh is `LibraryRefreshPolicy.interval` old, so on opening
+    /// the app and every so often after, until the task is cancelled (the app going to the background). Waits while a
+    /// reader is open, so the refresh doesn't compete with its pages.
+    @MainActor
+    static func keepFresh(container: ModelContainer) async {
+        while !Task.isCancelled {
+            let stamp = UserDefaults.standard.double(forKey: refreshedAtKey)
+            let last = stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
+            if !ReaderPresence.shared.isOpen, LibraryRefreshPolicy.isDue(enabled: autoEnabled, lastRefresh: last) {
+                await run(container: container)
+            }
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+
+    // MARK: Server series
+
+    private struct SeriesTarget: Sendable {
+        /// `SavedSeries.seriesID` as stored.
+        let id: String
+        /// The catalog feed for OPDS and Kavita, with the Kavita key put back; nil for Komga.
+        let feed: URL?
+    }
+
+    private struct ServerTarget: Sendable {
+        let id: UUID
+        let kind: ServerKind
+        let source: ServerSource
+        let base: URL
+        /// The server's own root, asked first: only when it answers is a missing series taken as gone.
+        let root: URL?
+        let series: [SeriesTarget]
+    }
+
+    private struct Found: Sendable {
+        let server: UUID
+        let series: String
+        let answer: LibraryRefreshPolicy.Answer
+        let serverAnswered: Bool
+    }
+
+    private actor Collected {
+        var found: [Found] = []
+        func add(_ item: Found) { found.append(item) }
+    }
+
+    /// Every Komga, Kavita and OPDS series in the Library, asked of its server: servers side by side, three series at a
+    /// time on each.
+    @MainActor
+    private static func refreshServerSeries(container: ModelContainer) async {
+        let context = container.mainContext
+        let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(
+            predicate: #Predicate { $0.inLibrary && $0.externalPkg == nil && $0.serverID != nil }
+        ))) ?? []
+        guard !saved.isEmpty else { return }
+        let servers = (try? context.fetch(FetchDescriptor<ServerRecord>())) ?? []
+        let targets = servers.compactMap { server -> ServerTarget? in
+            let mine = saved.filter { $0.serverID == server.id }
+            guard !mine.isEmpty, let base = URL(string: server.urlString) else { return nil }
+            let series = mine.map { entry in
+                SeriesTarget(id: entry.seriesID, feed: server.kind == .komga ? nil : server.resolved(entry.seriesID))
+            }
+            return ServerTarget(
+                id: server.id, kind: server.kind, source: server.source, base: base, root: root(of: server, base: base),
+                series: series
+            )
+        }
+        guard !targets.isEmpty else { return }
+        let collected = Collected()
+        await withTaskGroup(of: Void.self) { group in
+            for target in targets {
+                group.addTask { await check(target, into: collected) }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        let found = await collected.found
+        apply(found, in: container.mainContext)
+    }
+
+    private static func root(of server: ServerRecord, base: URL) -> URL? {
+        switch server.kind {
+        case .komga: return KomgaAPI(base: base).libraries
+        case .opds: return base
+        case .kavita: return Keychain.password(for: server.id).map { KavitaAPI(base: base).opds(apiKey: $0) }
+        }
+    }
+
+    private static func check(_ server: ServerTarget, into collected: Collected) async {
+        var answered = false
+        if let root = server.root {
+            answered = (try? await ServerClient.data(root, source: server.source, cache: .none)) != nil
+        }
+        guard !Task.isCancelled else { return }
+        let serverAnswered = answered
+        await HostThrottle.run(server.series, total: 3, perHost: 3, host: { _ in "" }) { series in
+            guard !Task.isCancelled else { return }
+            let answer = await ask(series, on: server)
+            await collected.add(Found(server: server.id, series: series.id, answer: answer, serverAnswered: serverAnswered))
+        }
+    }
+
+    /// The most pages of one series' feed a refresh reads.
+    private static let maxFeedPages = 50
+
+    private static func ask(_ series: SeriesTarget, on server: ServerTarget) async -> LibraryRefreshPolicy.Answer {
+        switch server.kind {
+        case .komga:
+            guard KomgaAPI.isValidID(series.id) else { return .failed }
+            do {
+                let found: KomgaSeries = try await komgaGet(KomgaAPI(base: server.base).series(id: series.id), source: server.source)
+                return .chapters(found.booksCount)
+            } catch {
+                return answer(for: error)
+            }
+        case .opds, .kavita:
+            guard let feed = series.feed else { return .failed }
+            // Every entry on every page of the series' feed, as the series page counts its chapters. A list that stops
+            // part way (an error on a later page, or more than `maxFeedPages`) says nothing: a short count would read
+            // as chapters taken away.
+            var count = 0
+            var seen = Set<URL>()
+            var next: URL? = feed
+            while let url = next, seen.insert(url).inserted {
+                guard seen.count <= maxFeedPages, !Task.isCancelled else { return .failed }
+                do {
+                    let page = try await ServerClient.feed(url, source: server.source)
+                    count += page.entries.count
+                    next = page.next
+                } catch {
+                    return seen.count == 1 ? answer(for: error) : .failed
+                }
+            }
+            return .chapters(count)
+        }
+    }
+
+    private static func answer(for error: Error) -> LibraryRefreshPolicy.Answer {
+        guard let error = error as? ServerError, case .http(let code) = error else { return .failed }
+        return LibraryRefreshPolicy.answer(forStatus: code)
+    }
+
+    @MainActor
+    private static func apply(_ found: [Found], in context: ModelContext) {
+        guard !found.isEmpty else { return }
+        let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(
+            predicate: #Predicate { $0.inLibrary && $0.externalPkg == nil && $0.serverID != nil }
+        ))) ?? []
+        var entries: [String: SavedSeries] = [:]
+        for entry in saved {
+            guard let server = entry.serverID else { continue }
+            let key = "\(server.uuidString)/\(entry.seriesID)"
+            if entries[key] == nil { entries[key] = entry }
+        }
+        var changed = false
+        for item in found {
+            guard let entry = entries["\(item.server.uuidString)/\(item.series)"] else { continue }
+            switch LibraryRefreshPolicy.change(for: item.answer, chapterCount: entry.chapterCount, serverAnswered: item.serverAnswered) {
+            case .none:
+                continue
+            case .chapterCount(let count):
+                entry.chapterCount = count
+            case .remove:
+                // Reading history stays: a series that was read only leaves the Library.
+                entry.removeFromLibrary(context)
+            }
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+}

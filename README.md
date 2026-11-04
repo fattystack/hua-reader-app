@@ -41,6 +41,8 @@ To make a plain `git pull` enough, run `scripts/install-hooks.sh` once. It insta
 
 Comics are copied into the app’s documents folder. CBR/RAR and CB7 are not supported yet. PDF pages are rendered to JPEG on import. OPDS 1.2 and 2.0 catalogs work under Browse (plain HTTP is allowed on the local network only). Komga (native API) and Kavita (OPDS plus reader progress sync) servers can be added under Browse.
 
+Pull down on the Library to refresh it. The watched folder is checked for new files, each Komga, Kavita and OPDS series in the Library is asked of its server (a series the server answers 404 for, while the server itself answers, leaves the Library; one that was read stays in History), and then every Library series is checked for new chapters: server chapter counts, the Updates check, extension series and plugin novels. The same refresh runs by itself while the app is open: on opening it and every 15 minutes after, waiting while a reader is open (More → Advanced → Refresh library automatically). Series pages from Komga, Kavita, OPDS catalogs, extensions and novel plugins also refresh on a pull.
+
 ## Labs
 
 **More → Labs** holds features that are built but not finished. They are off by default and hidden from the rest of the app until switched on.
