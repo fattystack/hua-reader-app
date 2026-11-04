@@ -120,7 +120,7 @@ import Testing
 
     @Test func readsOlderHistoryAndPackedCategories() throws {
         let packed: [UInt8] = PB.msg(17, PB.varint(3) + PB.varint(300))
-        let old = PB.msg(102, PB.str(0, "/c/1") + long(1, 1_500_000_000_000))
+        let old = PB.msg(102, PB.str(0, "/c/1") + Self.long(1, 1_500_000_000_000))
         let data = Self.manga("/t", title: "Old", extra: Self.chapter("/c/1", "One") + packed + old)
         let manga = try MihonBackup.decode(PB.gzip(data)).manga[0]
         #expect(manga.categories == [3, 300])
