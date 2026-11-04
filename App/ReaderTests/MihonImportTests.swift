@@ -125,4 +125,21 @@ final class MihonImportTests: XCTestCase {
         XCTAssertNil(entry.categoryID)
         XCTAssertEqual(entry.lastReadAt, Date(timeIntervalSince1970: 5_000))
     }
+
+    func testReadMarksWithoutHistoryOnlyReachASeriesAlreadyHere() async throws {
+        let context = ModelContext(try container())
+        var marked = backup()
+        marked.manga[0].favorite = false
+        marked.manga[0].history = []
+
+        let first = try await run(marked, in: context)
+        XCTAssertEqual(first.history, 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SavedSeries>()), 0, "nothing would show a new entry")
+
+        let entry = SavedSeries.addExternal(context, pkg: installed.pkg, source: 1, series: ExternalSeries(title: "One", url: "/title/1"))
+        let second = try await run(marked, in: context)
+        XCTAssertEqual(second.updated, 1)
+        XCTAssertEqual(entry.readChapterIDs, ["/c/1"])
+        XCTAssertTrue(entry.inLibrary, "it stays in the Library")
+    }
 }

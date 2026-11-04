@@ -463,7 +463,8 @@ extension MihonBackup {
         Dictionary(sources.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Library series, plus series outside the library with reading history (History lists them). Each series once.
+    /// Library series, plus series outside the library that were read: History lists those with history, and read
+    /// marks alone still reach a series already here. Each series once.
     public func importItems() -> [MihonImportItem] {
         let categoryNames = Dictionary(categories.map { ($0.order, $0.name) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
@@ -471,8 +472,7 @@ extension MihonBackup {
         for manga in self.manga {
             let read = manga.chapters.filter(\.read).map(\.url)
             let last = lastRead(manga)
-            // Read chapters alone, with no history, would be kept where nothing shows them.
-            guard manga.favorite || last != nil else { continue }
+            guard manga.favorite || last != nil || !read.isEmpty else { continue }
             guard seen.insert("\(manga.source)|\(manga.url)").inserted else { continue }
             let filed = manga.categories.filter { categoryNames[$0]?.isEmpty == false }.sorted()
             items.append(MihonImportItem(

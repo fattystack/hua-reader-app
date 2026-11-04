@@ -163,8 +163,7 @@ import Testing
 
     @Test func importItemsKeepLibraryAndReadSeries() throws {
         let items = try MihonBackup.decode(PB.gzip(Self.full)).importItems()
-        // Only browsed, or only marked read with no history: nothing would show either outside the Library.
-        #expect(items.map(\.url) == ["/title/1", "/title/2"])
+        #expect(items.map(\.url) == ["/title/1", "/title/2", "/title/4"], "a series that was only browsed is left out")
 
         let one = items[0]
         #expect(one.inLibrary)

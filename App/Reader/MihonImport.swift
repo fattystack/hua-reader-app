@@ -92,6 +92,10 @@ enum MihonImport {
             if let found = byKey[key] {
                 entry = found
                 isNew = false
+            } else if !item.inLibrary && item.lastRead == nil {
+                // Read marks with no history: they only matter to a series already here, and a new entry for them
+                // would be kept where nothing shows it.
+                continue
             } else {
                 entry = SavedSeries.newExternal(
                     pkg: source.pkg, source: source.index, url: item.url, title: item.title, thumbnailURL: item.thumbnailURL
