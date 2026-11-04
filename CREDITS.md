@@ -50,7 +50,9 @@ Reader also links one native library, built from source into `DexVM.xcframework`
 | --- | --- | --- | --- |
 | dexvm | 0.2.1, commit 38d3438d7e36b5c2c17414029fd36b2d717eefcb | Apache-2.0 | none stated |
 
-https://github.com/tachibana-shin/dexvm
+https://github.com/tachibana-shin/dexvm (no longer reachable since November 2026; the
+pinned commit is fetched from the forks listed in `ExternalSources/build-xcframework.sh`,
+and is also the commit the crates.io 0.2.1 release was published from)
 
 Its `LICENSE` is the unmodified Apache-2.0 text with no copyright line, and the
 repository has no `NOTICE` file (checked at the pinned commit). Reader builds it
