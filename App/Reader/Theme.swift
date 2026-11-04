@@ -29,6 +29,8 @@ enum Theme {
     /// Amber; the light value keeps 4.5:1 against a white page and against black `onAccent` text.
     /// A series page swaps in its cover's colour through `seriesAccent`.
     static let accent = adaptive(dark: 0xFFB547, light: 0xA86500)
+    /// The first-launch welcome page: a warm cream in Light, behind the mango logo; the charcoal page in Dark.
+    static let welcomeBackground = adaptive(dark: darkPageHex, light: 0xFDF6E6)
     /// Text and glyphs on the accent: the page colour in Dark, black in Light.
     static let onAccent = adaptive(dark: darkPageHex, light: 0x000000)
     /// The dark-appearance accent as a fixed colour, for chrome that always sits on black: the chapter-end ring and the tap-zone hint.

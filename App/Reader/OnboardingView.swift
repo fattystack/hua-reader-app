@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Three-screen first-launch intro. `onFinish(true)` means the user chose to import right away.
+/// First-launch intro: a welcome page with the logo, then three screens. `onFinish(true)` means the user chose to import
+/// right away.
 struct OnboardingView: View {
     let onFinish: (_ importNow: Bool) -> Void
+    @State private var started = false
     @State private var page = 0
 
     private struct Step {
@@ -32,6 +34,17 @@ struct OnboardingView: View {
     private var isLast: Bool { page == Self.steps.count - 1 }
 
     var body: some View {
+        ZStack {
+            if started {
+                stepPages.transition(.opacity)
+            } else {
+                WelcomePage { withAnimation(.easeInOut(duration: 0.3)) { started = true } }
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var stepPages: some View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
@@ -79,5 +92,68 @@ struct OnboardingView: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(Theme.background)
+    }
+}
+
+/// The first thing a new install shows: the logo alone in the middle of a cream page, as a splash, then it rises to make
+/// room for a greeting and a button.
+private struct WelcomePage: View {
+    let onStart: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var logoShown = false
+    @State private var textShown = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 136, height: 136)
+                .scaleEffect(logoShown ? 1 : 0.86)
+                .opacity(logoShown ? 1 : 0)
+                .accessibilityHidden(true)
+            if textShown {
+                VStack(spacing: 10) {
+                    Text("Welcome to Reader")
+                        .font(.largeTitle.weight(.bold))
+                    Text("Read the comics and manga you already have. A few screens to get you set up.")
+                        .font(.body)
+                        // Tertiary, not secondary: secondary's grey is about 3:1 on the cream page.
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.top, 32)
+                .padding(.horizontal, 32)
+                .transition(.opacity.combined(with: .offset(y: 12)))
+            }
+            Spacer()
+            if textShown {
+                Spacer()
+                Button(action: onStart) {
+                    Text("Continue")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .accentButton()
+                .padding(.horizontal, 32)
+                .padding(.bottom, 24)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Theme.welcomeBackground)
+        .task {
+            if reduceMotion {
+                logoShown = true
+                textShown = true
+                return
+            }
+            withAnimation(.spring(duration: 0.6, bounce: 0.25)) { logoShown = true }
+            try? await Task.sleep(for: .milliseconds(900))
+            withAnimation(.spring(duration: 0.6, bounce: 0.1)) { textShown = true }
+        }
     }
 }
