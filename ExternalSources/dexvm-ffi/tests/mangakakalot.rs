@@ -28,7 +28,7 @@ fn replay(req: &HttpData) -> HttpResp {
     } else {
         panic!("unexpected request {} {}", req.method, req.url)
     };
-    HttpResp { code: 200, message: "OK".into(), headers: Vec::new(), body: Some(body) }
+    HttpResp { code: 200, message: "OK".into(), headers: Vec::new(), body: Some(body), url: None }
 }
 
 #[test]

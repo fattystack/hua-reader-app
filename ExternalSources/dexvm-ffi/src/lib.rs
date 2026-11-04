@@ -142,7 +142,7 @@ pub unsafe extern "C" fn dex_set_http(e: *mut DexEngine, cb: Option<HttpCb>, use
         let rj = json!({"method":req.method,"url":req.url,"headers":req.headers,"body":req.body}).to_string();
         let c = CString::new(rj.replace('\0', "")).unwrap();
         let p = cb(user as *mut c_void, c.as_ptr());
-        let fail = |m: &str| HttpResp { code: 0, message: m.into(), headers: vec![], body: None };
+        let fail = |m: &str| HttpResp { code: 0, message: m.into(), headers: vec![], body: None, url: None };
         if p.is_null() { return fail("host returned null"); }
         let s = unsafe { cstr(p) };
         unsafe { free(p as *mut c_void) };
@@ -155,6 +155,7 @@ pub unsafe extern "C" fn dex_set_http(e: *mut DexEngine, cb: Option<HttpCb>, use
             message: v["message"].as_str().unwrap_or("").to_string(),
             headers,
             body: v["body_b64"].as_str().and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok()),
+            url: v["url"].as_str().filter(|u| !u.is_empty()).map(String::from),
         }
     });
 }
