@@ -263,6 +263,8 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
                     "message": HTTPURLResponse.localizedString(forStatusCode: http.statusCode),
                     "headers": pairs.map { [$0.0, $0.1] },
                     "body_b64": body.base64EncodedString(),
+                    // Where redirects ended, so `response.request.url` is the final URL as in okhttp.
+                    "url": http.url?.absoluteString ?? "",
                 ]
             } else {
                 out["message"] = error?.localizedDescription ?? "no response"

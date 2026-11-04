@@ -33,6 +33,7 @@ fn replay(req: &HttpData) -> HttpResp {
         message: "OK".into(),
         headers: vec![("content-type".into(), mime.into())],
         body: Some(body),
+        url: None,
     }
 }
 
