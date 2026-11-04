@@ -104,6 +104,9 @@ jobs:
         run: python3 -m unittest discover -s .github/claude-review
 
       - name: DexVM framework
+        env:
+          # Optional repository variable: a git remote with the pinned dexvm commit, tried before the built-in sources.
+          DEXVM_GIT_URL: ${{ vars.DEXVM_GIT_URL }}
         run: |
           set -euo pipefail
           # Built once per (dexvm pin, patch, FFI sources) in a runner-local cache; a hit only copies it (seconds).
@@ -113,7 +116,11 @@ jobs:
           if [[ ! -d "$cache/DexVM.xcframework" ]]; then
             tmp="$cache.tmp.$$"
             rm -rf "$tmp"
-            ExternalSources/build-xcframework.sh "$tmp"
+            if ! ExternalSources/build-xcframework.sh "$tmp"; then
+              rm -rf "$tmp"
+              echo "::error title=DexVM engine::No cached engine for key $key at $cache, and building it failed (the reason is in the log above). If dexvm could not be fetched, set the repository variable DEXVM_GIT_URL to a git remote that has the pinned commit, or put a DexVM.xcframework built from this commit at $cache/DexVM.xcframework."
+              exit 1
+            fi
             rm -rf "$cache"
             mv "$tmp" "$cache"
           fi

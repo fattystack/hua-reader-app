@@ -19,6 +19,8 @@ Reader also links dexvm (https://github.com/tachibana-shin/dexvm, Apache License
 2.0, commit 38d3438d7e36b5c2c17414029fd36b2d717eefcb), patched with
 ExternalSources/dexvm-shims.patch. Its license text is in
 Licenses/dexvm-LICENSE.txt. It states no copyright line and has no NOTICE file.
+That repository is no longer reachable; the same commit is the crates.io
+release https://crates.io/crates/dexvm/0.2.1.
 
 The novel plugin runtime (App/NovelPluginRuntime, used only while More > Labs >
 Light novels is on) bundles cheerio, htmlparser2, dayjs, @noble/ciphers and

@@ -84,7 +84,8 @@ public enum Credits {
             name: "dexvm",
             version: "0.2.1 (38d3438)",
             license: "Apache-2.0",
-            url: "https://github.com/tachibana-shin/dexvm",
+            // The upstream repository (github.com/tachibana-shin/dexvm) is gone; crates.io has the release of this commit.
+            url: "https://crates.io/crates/dexvm/0.2.1",
             copyright: "Runs external sources. Unmodified Apache-2.0 license, no copyright line."
         ),
     ]

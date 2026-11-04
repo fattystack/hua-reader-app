@@ -8,6 +8,8 @@ HERE=${0:A:h}
 OUT=${1:-$HERE}
 mkdir -p "$OUT"
 OUT=${OUT:A}
+# A local mirror path in DEXVM_GIT_URL is relative to where this was run, so resolve it before the cd below.
+if [[ -n ${DEXVM_GIT_URL:-} && -d $DEXVM_GIT_URL ]]; then DEXVM_GIT_URL=${DEXVM_GIT_URL:A}; fi
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim >/dev/null
 cd "$HERE/dexvm-ffi"
 
@@ -20,8 +22,38 @@ cd "$HERE/dexvm-ffi"
 REV=38d3438d7e36b5c2c17414029fd36b2d717eefcb
 PATCH="$HERE/dexvm-shims.patch"
 want=$(shasum -a 256 "$PATCH" | cut -c1-16)
+# Where REV is fetched from, in order. Upstream (tachibana-shin/dexvm) stopped answering in November 2026: its GitHub
+# account is gone, and git asks for credentials instead. REV, which is also the crates.io 0.2.1 release, is still
+# served by these forks. Only REV itself is fetched, by its hash, so a mirror cannot substitute other code.
+# DEXVM_GIT_URL tries another remote first, such as a fork you control or a local mirror (a path may be relative).
+sources=(${DEXVM_GIT_URL:+$DEXVM_GIT_URL} https://github.com/DermonCode/dexvm https://github.com/Volkor3-16/dexvm https://github.com/tachibana-shin/dexvm)
 if [[ ! -d target/dexvm/.git ]]; then
-  mkdir -p target && git clone -q https://github.com/tachibana-shin/dexvm target/dexvm
+  rm -rf target/dexvm.fetch && mkdir -p target && git init -q target/dexvm.fetch
+  failures=()
+  for url in $sources; do
+    # GIT_TERMINAL_PROMPT=0: a repository GitHub no longer serves anonymously fails at once instead of prompting.
+    if out=$(GIT_TERMINAL_PROMPT=0 git -C target/dexvm.fetch fetch -q --depth=1 -- "$url" $REV 2>&1); then
+      git -C target/dexvm.fetch -c advice.detachedHead=false checkout -q $REV
+      rm -rf target/dexvm && mv target/dexvm.fetch target/dexvm
+      echo "dexvm $REV fetched from $url" >&2
+      break
+    fi
+    lines=(${(f)out})
+    reason=${${(@M)lines:#fatal:*}[1]}
+    [[ -n $reason ]] || reason=${lines[-1]:-no output}
+    failures+=("  $url: $reason")
+    echo "dexvm: $url did not serve $REV ($reason); trying the next source" >&2
+  done
+  if [[ ! -d target/dexvm/.git ]]; then
+    rm -rf target/dexvm.fetch
+    {
+      echo "error: could not fetch dexvm at $REV, which the source engine is built from."
+      printf '%s\n' $failures
+      echo "None of the sources above served that commit. To fix it, set DEXVM_GIT_URL to any git remote that has it"
+      echo "(a fork you control is best) and run this again, or add that remote to 'sources' in $0."
+    } >&2
+    exit 1
+  fi
 fi
 (
   cd target/dexvm
