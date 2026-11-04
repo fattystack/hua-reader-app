@@ -25,6 +25,9 @@ BOTS = {"clover-reviewer", "github-actions"}
 WALKTHROUGH = "<!-- claude-review:walkthrough -->"
 STATUS_START, STATUS_END = "<!-- claude-review:status -->", "<!-- /claude-review:status -->"
 BLOCKING = "<!-- claude-review:blocking -->"
+# Marks a review whose blocking findings all live in threads; only after one may the next review be incremental. A blocker
+# in the review body has no thread to carry it forward, so a review that only reads newer commits could forget it and merge.
+THREADED = "<!-- claude-review:blockers-threaded -->"
 PAUSED_LABEL = "review-paused"
 REVIEWED = re.compile(r"Reviewed `([0-9a-f]{40})`")
 # The workflows match review commands with GitHub's startsWith, which ignores case; this matches the same comments.
@@ -345,6 +348,8 @@ def render_review(sha, inline, folded_outside, nitpicks, prior, meta):
     if nitpicks:
         out += details(f"🧹 Nitpick comments ({len(nitpicks)})", render_folded(nitpicks))
     out += details("📜 Review details", meta)
+    if not any(blocking(f) for f in folded_outside):
+        out.append(THREADED)
     out.append(f"Reviewed `{sha}`")
     body = "\n".join(out)
     if len(body) > 60000:
@@ -409,12 +414,12 @@ def cmd_context():
     out = Path(env("CONTEXT_DIR"))
     out.mkdir(parents=True, exist_ok=True)
     reviews = [r for r in bot_reviews(pr) if REVIEWED.search(r["body"] or "")]
-    since, previous = "", ""
-    if os.environ.get("MODE") != "full" and reviews:
-        last = REVIEWED.search(reviews[-1]["body"]).group(1)
+    since, previous = "", reviews[-1]["body"] if reviews else ""
+    if os.environ.get("MODE") != "full" and reviews and THREADED in previous:
+        last = REVIEWED.search(previous).group(1)
         is_ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", last, sha], capture_output=True)
         if last != sha and is_ancestor.returncode == 0:
-            since, previous = last, reviews[-1]["body"]
+            since = last
     threads = [{
         "id": t["id"], "path": t["path"], "line": t["line"], "outdated": t["isOutdated"],
         "blocking": BLOCKING in t["comments"]["nodes"][0]["body"],

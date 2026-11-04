@@ -47,4 +47,5 @@ Leave these out of the review: they're generated, vendored or binary.
 - `.github/workflows/**`, `.github/claude-review/**`, `scripts/**`: no `pull_request_target`, no widened
   `permissions`, third-party actions pinned to a commit SHA, no secrets or untrusted text (PR titles, bodies, branch
   names, Claude's output) interpolated into `run:` scripts with `${{ }}`, and the merge gate keeps requiring an
-  approval that names the head commit and a green CI run on it.
+  approval that names the head commit. The gate deliberately doesn't wait for CI: the owner wants approved PRs merged
+  whatever CI says.

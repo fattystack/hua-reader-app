@@ -1,6 +1,6 @@
-# Claude (Opus 5.5, on the owner's Claude subscription) reviews every PR the way CodeRabbit does, and merges it once it approves
-# and CI is green on the same commit: does it do what it says, does it fit the project, and is it safe. Reviews post as the
-# clover-reviewer app when its secrets exist, else github-actions.
+# Claude (Opus 5.5, on the owner's Claude subscription) reviews every PR the way CodeRabbit does, and merges it as soon as it
+# approves: does it do what it says, does it fit the project, and is it safe. Reviews post as the clover-reviewer app when its
+# secrets exist, else github-actions.
 #
 # What a review posts (.github/claude-review/review.py posts it; Claude itself only reads):
 # - A walkthrough comment, edited in place: a release-note summary, the changes file by file, a sequence diagram, review effort,
@@ -8,7 +8,8 @@
 # - One review per commit, with inline comments that carry a severity, a committable suggestion and a prompt for AI agents.
 #   Nitpicks and findings outside the diff fold into the review body.
 # - Incremental reviews: after the first, a push is reviewed from the last reviewed commit, open threads aren't repeated, and
-#   threads the new commits fix are marked addressed and resolved.
+#   threads the new commits fix are marked addressed and resolved. A review with a blocking finding that has no thread (outside
+#   the diff) makes the next one full, so the blocker can't be forgotten.
 # Comment `@claude review` (new commits) or `@claude full review` (everything) to review now. Questions and the other commands
 # are in claude-chat.yml. Rules by path live in .github/claude-review/guidelines.md, which Claude reads from the base commit.
 #
@@ -28,30 +29,25 @@
 # set up by scripts/setup-review-runner.sh) so reviews never queue behind the Xcode CI runner. Linters CodeRabbit runs
 # (shellcheck, actionlint, swiftlint, gitleaks) are used when that Mac has them.
 #
-# A merge needs two things on the PR's head commit: Claude's approval, naming that commit, and a green
-# "ReaderCore and iOS" check. The `merge` job runs after the review and again when CI finishes; whichever runs last merges.
+# A merge needs one thing: Claude's approval of the PR's head commit, naming that commit. CI's result doesn't matter.
 # Keep the repo private; the jobs only read the PR and call gh, they never build or run its code.
 name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # `unlabeled` only runs the merge gate, so taking `hold` off an approved PR merges it.
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled]
   # `@claude review` and `@claude full review`.
   issue_comment:
     types: [created]
-  # CI finishing on a PR branch is the second half of the merge gate.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
 
 permissions: {}
 
-# A new push cancels the review of the old commit. A CI completion must not cancel a review in progress, so it gets its own
-# group and never cancels anything. Every PR comment starts a run here (most skip at once), so comments get a group each:
-# sharing the review's group would let them cancel a review that's waiting for the runner.
+# A new push cancels the review of the old commit. Every PR comment and label removal starts a run here (most skip at once),
+# so each gets a group of its own: sharing the review's group would let them cancel a review that's waiting for the runner.
 concurrency:
-  group: ${{ github.event_name == 'workflow_run' && format('claude-merge-{0}', github.event.workflow_run.pull_requests[0].number || github.run_id) || github.event_name == 'issue_comment' && format('claude-comment-{0}', github.run_id) || format('claude-review-{0}', github.event.pull_request.number) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ (github.event_name == 'issue_comment' || github.event.action == 'unlabeled') && format('claude-other-{0}', github.run_id) || format('claude-review-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' }}
 
 jobs:
   review:
@@ -59,6 +55,7 @@ jobs:
     if: >-
       (
         github.event_name == 'pull_request' &&
+        github.event.action != 'unlabeled' &&
         !github.event.pull_request.draft &&
         !contains(github.event.pull_request.labels.*.name, 'review-paused') &&
         github.event.pull_request.head.repo.full_name == github.repository &&
@@ -162,7 +159,8 @@ jobs:
             - `meta.json`: the review mode. In incremental mode, `since` is the last commit you reviewed.
             - `guidelines.md`: this repo's review rules, by path, from the base branch (the PR can't change them).
             - `threads.json`: your open review threads from earlier reviews, with any replies.
-            - `previous-review.md`: the body of your last review (incremental mode only).
+            - `previous-review.md`: the body of your last review, if any. Its findings outside the diff have no thread:
+              check each blocking one again and report it again if it still applies.
             - `commits.txt`: the PR's commits.
             - `incremental.diff`: what changed since `since` (incremental mode only).
             - `lint.txt`: linter output on the changed files.
@@ -252,34 +250,28 @@ jobs:
           SHA: ${{ steps.ctx.outputs.sha }}
         run: python3 "$REVIEW_PY" failed || true
 
-  # Merges only when Claude approved the PR's current head commit, naming it in the review, and CI passed on it.
-  # Runs twice per commit: after the review (pull_request or a review command), and when CI finishes (workflow_run, which runs
-  # main's copy of this file and checks out nothing). Whichever runs last merges; a new push re-runs the review first.
-  # Label a PR `hold` to keep it open after approval.
+  # Merges as soon as Claude approves the PR's current head commit, naming it in the review. CI isn't waited for: it still
+  # runs on the PR, but a red or unfinished CI doesn't hold the merge. A new push re-runs the review first.
+  # Label a PR `hold` to keep it open after approval; taking the label off merges it. Drafts never merge.
   merge:
     needs: review
     # Not only on review success: a review job that fails after posting its approval must still reach the gate, which
-    # re-reads everything itself. On workflow_run the review job is skipped by design and the CI result is the trigger.
-    # Keep `!cancelled()`: without it GitHub adds an implicit success(), which a skipped `needs: review` fails, and the
-    # workflow_run path would never run.
+    # re-reads everything itself. Keep `!cancelled()`: without it GitHub adds an implicit success(), which skips this job
+    # whenever the review job fails.
     if: >-
       !cancelled() && (
-        (github.event_name != 'workflow_run' && needs.review.result != 'skipped') ||
-        (github.event_name == 'workflow_run' &&
-         github.event.workflow_run.event == 'pull_request' &&
-         github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.pull_requests[0].number > 0)
+        needs.review.result != 'skipped' ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'hold')
       )
     runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 5
     permissions:
-      checks: read
       contents: write
       pull-requests: write
     env:
       HAS_BOT: ${{ secrets.CLOVER_BOT_APP_ID != '' }}
-      PR: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0].number || needs.review.outputs.pr }}
-      SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || needs.review.outputs.sha }}
+      PR: ${{ needs.review.outputs.pr || github.event.pull_request.number }}
+      SHA: ${{ needs.review.outputs.sha || github.event.pull_request.head.sha }}
     steps:
       - id: bot
         if: env.HAS_BOT == 'true'
@@ -290,11 +282,9 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Merge if Claude approved this commit and CI passed on it
+      - name: Merge if Claude approved this commit
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || secrets.GITHUB_TOKEN }}
-          # The job's own token reads the check run; the app installation holds only contents and pull requests.
-          CHECKS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "$PR" ] || [ -z "$SHA" ]; then
@@ -303,6 +293,7 @@ jobs:
           fi
           state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json state --jq .state)
           head=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          draft=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
           # A review counts only if GitHub recorded it against this commit and its text names this commit: an approval
           # written for an older commit could otherwise land on a newer head.
           # The reviewer is matched by its exact login (with or without GitHub's "[bot]" suffix), not a prefix, so an
@@ -310,19 +301,17 @@ jobs:
           verdict=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json reviews \
             --jq "[.reviews[] | select((.author.login == \"clover-reviewer\" or .author.login == \"clover-reviewer[bot]\" or .author.login == \"github-actions\" or .author.login == \"github-actions[bot]\") and .commit.oid == \"$SHA\" and (.body | contains(\"$SHA\")))] | last | .state // \"NONE\"")
           held=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | index("hold") != null')
-          ci=$(GH_TOKEN="$CHECKS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ReaderCore%20and%20iOS" \
-            --jq '[.check_runs[]] | sort_by(.started_at) | last | (.conclusion // .status) // "missing"')
-          echo "PR #$PR is $state at $head. Claude's verdict on $SHA: $verdict. CI: $ci. Hold: $held."
+          echo "PR #$PR is $state at $head. Draft: $draft. Claude's verdict on $SHA: $verdict. Hold: $held."
           if [ "$state" != "OPEN" ]; then
             echo "Not merging: the PR is $state."
           elif [ "$head" != "$SHA" ]; then
             echo "Not merging: $SHA is no longer the head commit."
+          elif [ "$draft" = "true" ]; then
+            echo "Not merging: the PR is a draft."
           elif [ "$held" = "true" ]; then
             echo "Not merging: labelled hold."
           elif [ "$verdict" != "APPROVED" ]; then
             echo "Not merging: Claude has not approved $SHA by name."
-          elif [ "$ci" != "success" ]; then
-            echo "Not merging: CI is $ci on $SHA. This job runs again when CI completes."
           else
             gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"
           fi
