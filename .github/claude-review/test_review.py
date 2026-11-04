@@ -102,6 +102,13 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(body.endswith(f"Reviewed `{self.SHA}`"))
         self.assertIn("🧹 Nitpick comments (29)", body)
 
+    def test_only_a_review_without_threadless_blockers_allows_an_incremental_next(self):
+        minor_outside = review.render_review(self.SHA, [], [finding(severity="minor")], [], "", [])
+        major_outside = review.render_review(self.SHA, [], [finding()], [], "", [])
+        self.assertIn(review.THREADED, minor_outside)
+        self.assertNotIn(review.THREADED, major_outside)
+        self.assertTrue(major_outside.endswith(f"Reviewed `{self.SHA}`"))
+
     def test_walkthrough(self):
         out = review.render_walkthrough({
             "summary": [{"category": "Bug fix", "text": "Pages no longer flicker."}],
