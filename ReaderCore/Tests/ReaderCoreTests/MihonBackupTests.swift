@@ -36,8 +36,11 @@ import Testing
     private static let read: [UInt8] = history("/c/1", at: 1_700_000_100_000) + history("/c/2", at: 1_700_000_200_000)
     private static let tracking: [UInt8] = PB.msg(18, PB.num(1, 2) + PB.str(2, "tracker"))  // tracking is skipped
     private static let first: [UInt8] = manga("/title/1", title: "One", extra: details + genres + cover + chapters + filed + read + tracking)
-    private static let others: [UInt8] = manga("/title/2", title: "Read once", extra: PB.num(100, 0) + chapter("/c/x", "X", read: true))
-        + manga("/title/3", title: "Browsed", extra: PB.num(100, 0)) + manga("", title: "No url")
+    private static let readOnce: [UInt8] = PB.num(100, 0) + chapter("/c/x", "X", read: true) + history("/c/x", at: 1_700_000_300_000)
+    private static let others: [UInt8] = manga("/title/2", title: "Read once", extra: readOnce)
+        + manga("/title/3", title: "Browsed", extra: PB.num(100, 0))
+        + manga("/title/4", title: "Marked read", extra: PB.num(100, 0) + chapter("/c/y", "Y", read: true))
+        + manga("", title: "No url")
     private static let categories: [UInt8] = PB.msg(2, PB.str(1, "Later") + long(2, 5)) + PB.msg(2, PB.str(1, "Reading") + long(2, 2))
     private static let sources: [UInt8] = PB.msg(101, PB.str(1, "MangaDex") + long(2, sourceID))
         + PB.msg(104, PB.str(1, "preference"))  // preferences are skipped
@@ -80,11 +83,20 @@ import Testing
         #expect(matched[333] == nil)
     }
 
+    @Test func aSameNamedSourceInAnotherLanguageIsNotTaken() {
+        let english = MihonInstalledSource(pkg: "ext.en.foo", index: 0, name: "Foo", lang: "en")
+        let french = MihonSourceID.make(name: "Foo", lang: "fr")
+        let ownID: Int64 = 777  // set by the source itself, so it is no language's
+        let matched = MihonSourceMatch.match([french, ownID], names: [french: "Foo", ownID: "Foo"], installed: [english])
+        #expect(matched[french] == nil, "the backup's Foo is the French one")
+        #expect(matched[ownID] == english)
+    }
+
     // MARK: decoding
 
     @Test func decodesTheLibrary() throws {
         let backup = try MihonBackup.decode(PB.gzip(Self.full))
-        #expect(backup.manga.count == 3, "the series with no url is dropped")
+        #expect(backup.manga.count == 4, "the series with no url is dropped")
         let one = backup.manga[0]
         #expect(one.source == Self.sourceID)
         #expect(one.url == "/title/1")
@@ -115,7 +127,7 @@ import Testing
 
     @Test func readsAnInflatedBackupToo() throws {
         let backup = try MihonBackup.decode(Data(Self.full))
-        #expect(backup.manga.count == 3)
+        #expect(backup.manga.count == 4)
     }
 
     @Test func readsOlderHistoryAndPackedCategories() throws {
@@ -151,7 +163,8 @@ import Testing
 
     @Test func importItemsKeepLibraryAndReadSeries() throws {
         let items = try MihonBackup.decode(PB.gzip(Self.full)).importItems()
-        #expect(items.map(\.url) == ["/title/1", "/title/2"], "a series that was only browsed is left out")
+        // Only browsed, or only marked read with no history: nothing would show either outside the Library.
+        #expect(items.map(\.url) == ["/title/1", "/title/2"])
 
         let one = items[0]
         #expect(one.inLibrary)
@@ -169,7 +182,9 @@ import Testing
         let two = items[1]
         #expect(!two.inLibrary, "read but not in the library: it goes to History")
         #expect(two.readChapterURLs == ["/c/x"])
-        #expect(two.lastRead == nil, "no history to say when")
+        #expect(two.lastRead == MihonImportItem.LastRead(
+            chapterTitle: "X", position: 1, page: 0, finished: true, at: Date(timeIntervalSince1970: 1_700_000_300)
+        ))
         #expect(two.categoryName == nil)
     }
 

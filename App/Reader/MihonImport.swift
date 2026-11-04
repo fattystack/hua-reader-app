@@ -18,7 +18,10 @@ enum MihonImport {
         try await Task.detached(priority: .userInitiated) {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
-            let backup = try MihonBackup.decode(try Data(contentsOf: url))
+            // The size above can be missing; the bytes read are the last word.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            guard data.count <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
+            let backup = try MihonBackup.decode(data)
             return (backup, backup.importItems())
         }.value
     }
@@ -90,10 +93,9 @@ enum MihonImport {
                 entry = found
                 isNew = false
             } else {
-                entry = SavedSeries(serverID: UUID(), seriesID: item.url, title: item.title, thumbnailURL: item.thumbnailURL)
-                entry.serverID = nil
-                entry.externalPkg = source.pkg
-                entry.externalSource = source.index
+                entry = SavedSeries.newExternal(
+                    pkg: source.pkg, source: source.index, url: item.url, title: item.title, thumbnailURL: item.thumbnailURL
+                )
                 context.insert(entry)
                 byKey[key] = entry
                 isNew = true

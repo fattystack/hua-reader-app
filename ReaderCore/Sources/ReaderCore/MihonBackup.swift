@@ -123,11 +123,9 @@ public struct MihonBackup: Equatable, Sendable {
 
         /// The same repository as Reader stores one: its repo.json link, which carries the signing key.
         public var external: BackupExternalRepo {
-            var base = baseURL
-            while base.hasSuffix("/") { base.removeLast() }
-            for suffix in ["/index.min.json", "/repo.json"] where base.hasSuffix(suffix) { base.removeLast(suffix.count) }
-            return BackupExternalRepo(
-                url: base + "/repo.json", name: name, website: website, fingerprint: fingerprint, addedAt: .now
+            BackupExternalRepo(
+                url: MihonBackup.strippedRepoBase(baseURL) + "/repo.json", name: name, website: website,
+                fingerprint: fingerprint, addedAt: .now
             )
         }
     }
@@ -381,7 +379,8 @@ public struct MihonInstalledSource: Hashable, Sendable {
 public enum MihonSourceMatch {
     /// The installed source for each of `ids`. The id worked out from an installed source's name and language decides.
     /// A source that sets its own id (often one that was renamed) doesn't give that id back, so a backup source whose
-    /// name only one installed source has is taken as that one. Ids that match nothing are left out.
+    /// name only one installed source has is taken as that one, unless the id is that name's in another language: the
+    /// backup names a source without its language. Ids that match nothing are left out.
     public static func match(
         _ ids: Set<Int64>, names: [Int64: String], installed: [MihonInstalledSource]
     ) -> [Int64: MihonInstalledSource] {
@@ -393,16 +392,34 @@ public enum MihonSourceMatch {
             }
         }
         let byName = Dictionary(grouping: installed) { $0.name.lowercased() }
+        let languages = knownLanguages.union(installed.map(\.lang))
         var out: [Int64: MihonInstalledSource] = [:]
         for id in ids {
             if let source = byID[id] {
                 out[id] = source
-            } else if let name = names[id]?.lowercased(), !name.isEmpty, let same = byName[name], same.count == 1 {
+            } else if let name = names[id]?.lowercased(), !name.isEmpty, let same = byName[name], same.count == 1,
+                      !isOtherLanguage(id, name: same[0].name, languages: languages) {
                 out[id] = same[0]
             }
         }
         return out
     }
+
+    /// The id is the one `name` would have in a language other than the installed source's.
+    static func isOtherLanguage(_ id: Int64, name: String, languages: Set<String>) -> Bool {
+        languages.contains { lang in
+            MihonSourceID.versionIDs.contains { MihonSourceID.make(name: name, lang: lang, versionID: $0) == id }
+        }
+    }
+
+    /// Language codes extension sources use, so a same-named source in a language not installed here is recognised.
+    static let knownLanguages: Set<String> = [
+        "all", "other", "af", "ar", "az", "be", "bg", "bn", "ca", "cs", "cy", "da", "de", "el", "en", "eo", "es", "es-419",
+        "et", "eu", "fa", "fi", "fil", "fr", "ga", "gl", "he", "hi", "hr", "hu", "hy", "id", "is", "it", "ja", "jv", "ka",
+        "kk", "km", "ko", "la", "lo", "lt", "lv", "mk", "mn", "ms", "my", "ne", "nl", "no", "pl", "pt", "pt-BR", "pt-PT",
+        "ro", "ru", "si", "sk", "sl", "sq", "sr", "sv", "sw", "ta", "th", "tl", "tr", "uk", "ur", "uz", "vi", "zh",
+        "zh-Hans", "zh-Hant", "zh-TW",
+    ]
 }
 
 // MARK: - What an import adds
@@ -446,7 +463,7 @@ extension MihonBackup {
         Dictionary(sources.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Library series, plus series outside the library that were read (they belong in History). Each series once.
+    /// Library series, plus series outside the library with reading history (History lists them). Each series once.
     public func importItems() -> [MihonImportItem] {
         let categoryNames = Dictionary(categories.map { ($0.order, $0.name) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
@@ -454,7 +471,8 @@ extension MihonBackup {
         for manga in self.manga {
             let read = manga.chapters.filter(\.read).map(\.url)
             let last = lastRead(manga)
-            guard manga.favorite || last != nil || !read.isEmpty else { continue }
+            // Read chapters alone, with no history, would be kept where nothing shows them.
+            guard manga.favorite || last != nil else { continue }
             guard seen.insert("\(manga.source)|\(manga.url)").inserted else { continue }
             let filed = manga.categories.filter { categoryNames[$0]?.isEmpty == false }.sorted()
             items.append(MihonImportItem(
@@ -556,10 +574,13 @@ extension MihonBackup {
     }
 
     /// A repository link without its file name or trailing slash, in lower case.
-    static func repoBase(_ url: String) -> String {
-        var base = url.lowercased()
+    static func repoBase(_ url: String) -> String { strippedRepoBase(url).lowercased() }
+
+    /// A repository link without its file name or trailing slash, case kept.
+    static func strippedRepoBase(_ url: String) -> String {
+        var base = url
         while base.hasSuffix("/") { base.removeLast() }
-        for suffix in ["/index.min.json", "/repo.json"] where base.hasSuffix(suffix) { base.removeLast(suffix.count) }
+        for suffix in ["/index.min.json", "/repo.json"] where base.lowercased().hasSuffix(suffix) { base.removeLast(suffix.count) }
         return base
     }
 }
