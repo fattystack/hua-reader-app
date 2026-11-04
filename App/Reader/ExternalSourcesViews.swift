@@ -6,6 +6,12 @@ enum ExternalSources {
     static let noticeKey = "externalSourcesNoticeAccepted"
     static let adultKey = "externalSourcesShowAdult"
 
+    /// A row's footnote, led by a red "18+" (or "Some 18+") when the package has adult content.
+    static func detailLine(adult: String?, _ rest: Text) -> Text {
+        guard let adult else { return rest.font(.footnote) }
+        return Text("\(Text(adult).foregroundStyle(.red).fontWeight(.semibold))\(Text(" · ").foregroundStyle(.secondary))\(rest)").font(.footnote)
+    }
+
     /// Fetches off the main actor with a 20 second limit; failures surface as `ExternalRepoError`.
     static func load(_ url: URL) async throws -> ExternalRepo {
         try await ExternalRepoParser.load(from: url) { link in
@@ -136,9 +142,9 @@ struct ExternalSourcesView: View {
                                 SourceIcon(url: ExternalPackage(item).icon, file: ExternalPackage(item).iconFile, name: item.name)
                                 VStack(alignment: .leading) {
                                     Text(item.name)
-                                    Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
-                                        .font(.footnote)
-                                        .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary)
+                                    ExternalSources.detailLine(adult: item.nsfw ? "18+" : nil,
+                                                               Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
+                                                                   .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary))
                                 }
                                 Spacer(minLength: 8)
                                 if item.hasUpdate {
@@ -563,9 +569,9 @@ struct ExternalRepoDetailView: View {
                             SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
                             VStack(alignment: .leading) {
                                 Text(item.name)
-                                Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                ExternalSources.detailLine(adult: item.adultTag,
+                                                           Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                               .foregroundStyle(.secondary))
                             }
                             Spacer()
                             trailing(for: item)

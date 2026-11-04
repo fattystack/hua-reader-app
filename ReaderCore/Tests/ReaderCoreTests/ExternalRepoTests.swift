@@ -110,6 +110,17 @@ import Testing
         #expect(repo.languages(includeNSFW: false) == ["en"])
     }
 
+    @Test func contentRatingSplitsAdultFromMixed() throws {
+        let list = try ExternalRepoParser.parseExtensionList(Data(
+            Self.ext("Safe", "p.safe", nsfw: 1, langs: ["en"]) + Self.ext("Mixed", "p.mixed", nsfw: 2, langs: ["en"]) + Self.ext("Adult", "p.adult", nsfw: 3, langs: ["en"])
+        ))
+        #expect(list.map(\.nsfw) == [false, false, true])
+        #expect(list.map(\.mixedContent) == [false, true, false])
+        #expect(list.map(\.adultTag) == [nil, "Some 18+", "18+"])
+        let repo = ExternalRepo(url: Self.root, name: "", website: "", fingerprint: "", sources: list)
+        #expect(repo.visible(includeNSFW: false).map(\.name) == ["Safe", "Mixed"])
+    }
+
     @Test func extensionLanguagesCollapseToTheBigOnes() {
         #expect(ExtensionLanguage.of(["en"]) == .english)
         #expect(ExtensionLanguage.of(["ja"]) == .japanese)
