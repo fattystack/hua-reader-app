@@ -35,18 +35,19 @@ name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # `unlabeled` only runs the merge gate, so taking `hold` off an approved PR merges it.
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled]
   # `@claude review` and `@claude full review`.
   issue_comment:
     types: [created]
 
 permissions: {}
 
-# A new push cancels the review of the old commit. Every PR comment starts a run here (most skip at once), so comments get a
-# group each: sharing the review's group would let them cancel a review that's waiting for the runner.
+# A new push cancels the review of the old commit. Every PR comment and label removal starts a run here (most skip at once),
+# so each gets a group of its own: sharing the review's group would let them cancel a review that's waiting for the runner.
 concurrency:
-  group: ${{ github.event_name == 'issue_comment' && format('claude-comment-{0}', github.run_id) || format('claude-review-{0}', github.event.pull_request.number) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ (github.event_name == 'issue_comment' || github.event.action == 'unlabeled') && format('claude-other-{0}', github.run_id) || format('claude-review-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' }}
 
 jobs:
   review:
@@ -54,6 +55,7 @@ jobs:
     if: >-
       (
         github.event_name == 'pull_request' &&
+        github.event.action != 'unlabeled' &&
         !github.event.pull_request.draft &&
         !contains(github.event.pull_request.labels.*.name, 'review-paused') &&
         github.event.pull_request.head.repo.full_name == github.repository &&
@@ -250,13 +252,17 @@ jobs:
 
   # Merges as soon as Claude approves the PR's current head commit, naming it in the review. CI isn't waited for: it still
   # runs on the PR, but a red or unfinished CI doesn't hold the merge. A new push re-runs the review first.
-  # Label a PR `hold` to keep it open after approval; drafts never merge.
+  # Label a PR `hold` to keep it open after approval; taking the label off merges it. Drafts never merge.
   merge:
     needs: review
     # Not only on review success: a review job that fails after posting its approval must still reach the gate, which
     # re-reads everything itself. Keep `!cancelled()`: without it GitHub adds an implicit success(), which skips this job
     # whenever the review job fails.
-    if: "!cancelled() && needs.review.result != 'skipped'"
+    if: >-
+      !cancelled() && (
+        needs.review.result != 'skipped' ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'hold')
+      )
     runs-on: [self-hosted, manga-reader-review]
     timeout-minutes: 5
     permissions:
@@ -264,8 +270,8 @@ jobs:
       pull-requests: write
     env:
       HAS_BOT: ${{ secrets.CLOVER_BOT_APP_ID != '' }}
-      PR: ${{ needs.review.outputs.pr }}
-      SHA: ${{ needs.review.outputs.sha }}
+      PR: ${{ needs.review.outputs.pr || github.event.pull_request.number }}
+      SHA: ${{ needs.review.outputs.sha || github.event.pull_request.head.sha }}
     steps:
       - id: bot
         if: env.HAS_BOT == 'true'
