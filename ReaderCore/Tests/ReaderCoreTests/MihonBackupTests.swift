@@ -1,0 +1,245 @@
+import Foundation
+import Testing
+@testable import ReaderCore
+
+@Suite struct MihonBackupTests {
+    // MARK: fixtures, built with the protobuf encoder from ExternalRepoTests
+
+    private typealias PB = ExternalRepoTests
+
+    private static func long(_ field: Int, _ value: Int64) -> [UInt8] { PB.num(field, UInt64(bitPattern: value)) }
+
+    private static func chapter(
+        _ url: String, _ name: String, read: Bool = false, page: Int64 = 0, order: Int64 = 0
+    ) -> [UInt8] {
+        PB.msg(16, PB.str(1, url) + PB.str(2, name) + (read ? PB.num(4, 1) : []) + long(6, page)
+            + PB.num(8, 1_600_000_000_000) + [0x4d, 0, 0, 0x80, 0x3f] + long(10, order))  // field 9 is a fixed32 float
+    }
+
+    private static func history(_ url: String, at ms: Int64) -> [UInt8] {
+        PB.msg(104, PB.str(1, url) + long(2, ms) + long(3, 60_000))
+    }
+
+    private static let sourceID: Int64 = 2_499_283_573_021_220_255  // MangaDex (en)
+
+    private static func manga(_ url: String, title: String, extra: [UInt8] = []) -> [UInt8] {
+        PB.msg(1, long(1, sourceID) + PB.str(2, url) + PB.str(3, title) + extra)
+    }
+
+    // Split up so the type checker doesn't have to take one long chain of `+` at once.
+    private static let details: [UInt8] = PB.str(4, "Artist") + PB.str(5, "Author") + PB.str(6, "About it")
+    private static let genres: [UInt8] = PB.str(7, "Action") + PB.str(7, "Comedy") + PB.num(8, 1)
+    private static let cover: [UInt8] = PB.str(9, "https://x.test/1.jpg") + long(13, 1_700_000_000_000)
+    private static let chapters: [UInt8] = chapter("/c/3", "Chapter 3", order: 0) + chapter("/c/2", "Chapter 2", page: 7, order: 1)
+        + chapter("/c/1", "Chapter 1", read: true, order: 2)
+    private static let filed: [UInt8] = long(17, 5) + long(17, 2)
+    private static let read: [UInt8] = history("/c/1", at: 1_700_000_100_000) + history("/c/2", at: 1_700_000_200_000)
+    private static let tracking: [UInt8] = PB.msg(18, PB.num(1, 2) + PB.str(2, "tracker"))  // tracking is skipped
+    private static let first: [UInt8] = manga("/title/1", title: "One", extra: details + genres + cover + chapters + filed + read + tracking)
+    private static let others: [UInt8] = manga("/title/2", title: "Read once", extra: PB.num(100, 0) + chapter("/c/x", "X", read: true))
+        + manga("/title/3", title: "Browsed", extra: PB.num(100, 0)) + manga("", title: "No url")
+    private static let categories: [UInt8] = PB.msg(2, PB.str(1, "Later") + long(2, 5)) + PB.msg(2, PB.str(1, "Reading") + long(2, 2))
+    private static let sources: [UInt8] = PB.msg(101, PB.str(1, "MangaDex") + long(2, sourceID))
+        + PB.msg(104, PB.str(1, "preference"))  // preferences are skipped
+    private static let repoBody: [UInt8] = PB.str(1, "https://repo.test/extensions/repo") + PB.str(2, "Repo") + PB.str(3, "r")
+        + PB.str(4, "https://repo.test") + PB.str(5, "ab12")
+    private static let full: [UInt8] = first + others + categories + sources + PB.msg(106, repoBody)
+
+    // MARK: source ids
+
+    @Test func md5MatchesKnownDigests() {
+        let hex = { (text: String) in MD5.digest(Array(text.utf8)).map { String(format: "%02x", $0) }.joined() }
+        #expect(hex("") == "d41d8cd98f00b204e9800998ecf8427e")
+        #expect(hex("abc") == "900150983cd24fb0d6963f7d28e17f72")
+        #expect(hex(String(repeating: "x", count: 100)) == "aed563ecafb4bcc5654c597a421547b2")  // two blocks
+    }
+
+    @Test func sourceIDsAreMihons() {
+        #expect(MihonSourceID.make(name: "MangaDex", lang: "en") == 2_499_283_573_021_220_255)
+        #expect(MihonSourceID.make(name: "Asura Scans", lang: "en") == 6_247_824_327_199_706_550)
+        #expect(MihonSourceID.make(name: "Sample Source", lang: "en", versionID: 2) == 2_680_077_502_494_881_702)
+        #expect(MihonSourceID.make(name: "Sample Source", lang: "fr") == 3_313_851_549_851_289_808)
+    }
+
+    @Test func matchesByIDThenByAUniqueName() {
+        let mangadexEN = MihonInstalledSource(pkg: "ext.mangadex", index: 0, name: "MangaDex", lang: "en")
+        let mangadexFR = MihonInstalledSource(pkg: "ext.mangadex", index: 1, name: "MangaDex", lang: "fr")
+        let sample = MihonInstalledSource(pkg: "ext.sample", index: 0, name: "Sample Source", lang: "en")
+        let renamed = MihonInstalledSource(pkg: "ext.renamed", index: 0, name: "New Name", lang: "en")
+        let installed = [mangadexEN, mangadexFR, sample, renamed]
+        let frID = MihonSourceID.make(name: "MangaDex", lang: "fr")
+        let bumped = MihonSourceID.make(name: "Sample Source", lang: "en", versionID: 2)
+        let names: [Int64: String] = [111: "New Name", 222: "MangaDex", 333: "Gone"]
+
+        let matched = MihonSourceMatch.match([Self.sourceID, frID, bumped, 111, 222, 333], names: names, installed: installed)
+        #expect(matched[Self.sourceID] == mangadexEN)
+        #expect(matched[frID] == mangadexFR)
+        #expect(matched[bumped] == sample, "a source that bumped versionId still matches")
+        #expect(matched[111] == renamed, "a source with its own id matches by its unique name")
+        #expect(matched[222] == nil, "two installed sources share that name, so neither is guessed")
+        #expect(matched[333] == nil)
+    }
+
+    // MARK: decoding
+
+    @Test func decodesTheLibrary() throws {
+        let backup = try MihonBackup.decode(PB.gzip(Self.full))
+        #expect(backup.manga.count == 3, "the series with no url is dropped")
+        let one = backup.manga[0]
+        #expect(one.source == Self.sourceID)
+        #expect(one.url == "/title/1")
+        #expect(one.title == "One")
+        #expect(one.artist == "Artist")
+        #expect(one.author == "Author")
+        #expect(one.description == "About it")
+        #expect(one.genres == ["Action", "Comedy"])
+        #expect(one.status == 1)
+        #expect(one.thumbnailURL == "https://x.test/1.jpg")
+        #expect(one.dateAdded == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(one.favorite, "favorite is left out when true, its default")
+        #expect(one.categories == [5, 2])
+        #expect(one.chapters.map(\.url) == ["/c/3", "/c/2", "/c/1"])
+        #expect(one.chapters[1].lastPageRead == 7)
+        #expect(one.chapters[1].sourceOrder == 1)
+        #expect(one.chapters[2].read)
+        #expect(one.chapters[0].dateUpload == 1_600_000_000_000)
+        #expect(one.history == [
+            MihonBackup.History(url: "/c/1", lastRead: Date(timeIntervalSince1970: 1_700_000_100)),
+            MihonBackup.History(url: "/c/2", lastRead: Date(timeIntervalSince1970: 1_700_000_200)),
+        ])
+        #expect(!backup.manga[1].favorite)
+        #expect(backup.categories == [.init(name: "Later", order: 5), .init(name: "Reading", order: 2)])
+        #expect(backup.sources == [.init(id: Self.sourceID, name: "MangaDex")])
+        #expect(backup.repos == [.init(baseURL: "https://repo.test/extensions/repo", name: "Repo", website: "https://repo.test", fingerprint: "ab12")])
+    }
+
+    @Test func readsAnInflatedBackupToo() throws {
+        let backup = try MihonBackup.decode(Data(Self.full))
+        #expect(backup.manga.count == 3)
+    }
+
+    @Test func readsOlderHistoryAndPackedCategories() throws {
+        let packed: [UInt8] = PB.msg(17, PB.varint(3) + PB.varint(300))
+        let old = PB.msg(102, PB.str(0, "/c/1") + long(1, 1_500_000_000_000))
+        let data = Self.manga("/t", title: "Old", extra: Self.chapter("/c/1", "One") + packed + old)
+        let manga = try MihonBackup.decode(PB.gzip(data)).manga[0]
+        #expect(manga.categories == [3, 300])
+        #expect(manga.history == [MihonBackup.History(url: "/c/1", lastRead: Date(timeIntervalSince1970: 1_500_000_000))])
+    }
+
+    @Test func rejectsWhatIsNotABackup() {
+        #expect(throws: MihonBackupError.invalid) { try MihonBackup.decode(Data("not a backup".utf8)) }
+        #expect(throws: MihonBackupError.invalid) { try MihonBackup.decode(Data()) }
+        #expect(throws: MihonBackupError.invalid) { try MihonBackup.decode(Data([0x1f, 0x8b, 8, 0, 1, 2, 3])) }
+        // A length running past the end of the data.
+        #expect(throws: MihonBackupError.invalid) { try MihonBackup.decode(PB.gzip([0x0a, 0x7f, 1, 2])) }
+        // Well-formed protobuf with none of the fields a backup has.
+        #expect(throws: MihonBackupError.invalid) { try MihonBackup.decode(PB.gzip(PB.str(7, "something else"))) }
+    }
+
+    @Test func cutsLongTextAndDropsLongURLs() throws {
+        let long = String(repeating: "a", count: MihonBackup.maxTextLength + 10)
+        let data = Self.manga("/t", title: long, extra: Self.chapter("/" + long, "Too long") + Self.chapter("/ok", "Fine"))
+            + Self.manga("/" + long, title: "Dropped")
+        let backup = try MihonBackup.decode(PB.gzip(data))
+        #expect(backup.manga.count == 1)
+        #expect(backup.manga[0].title.count == MihonBackup.maxTextLength)
+        #expect(backup.manga[0].chapters.map(\.url) == ["/ok"])
+    }
+
+    // MARK: what an import adds
+
+    @Test func importItemsKeepLibraryAndReadSeries() throws {
+        let items = try MihonBackup.decode(PB.gzip(Self.full)).importItems()
+        #expect(items.map(\.url) == ["/title/1", "/title/2"], "a series that was only browsed is left out")
+
+        let one = items[0]
+        #expect(one.inLibrary)
+        #expect(one.genre == "Action, Comedy")
+        #expect(one.categoryName == "Reading", "the first category in the backup's order")
+        #expect(one.hasMoreCategories)
+        #expect(one.readChapterURLs == ["/c/1"])
+        #expect(one.chapterCount == 3)
+        #expect(one.addedAt == Date(timeIntervalSince1970: 1_700_000_000))
+        // Chapter 2 was opened last. It is second from the top of the source's list, so second in reading order.
+        #expect(one.lastRead == MihonImportItem.LastRead(
+            chapterTitle: "Chapter 2", position: 2, page: 7, finished: false, at: Date(timeIntervalSince1970: 1_700_000_200)
+        ))
+
+        let two = items[1]
+        #expect(!two.inLibrary, "read but not in the library: it goes to History")
+        #expect(two.readChapterURLs == ["/c/x"])
+        #expect(two.lastRead == nil, "no history to say when")
+        #expect(two.categoryName == nil)
+    }
+
+    @Test func importItemsTakeEachSeriesOnce() throws {
+        let data = Self.manga("/t", title: "First") + Self.manga("/t", title: "Again")
+        let items = try MihonBackup.decode(PB.gzip(data)).importItems()
+        #expect(items.map(\.title) == ["First"])
+    }
+
+    @Test func aFinishedLastChapterStartsAtItsFirstPage() throws {
+        let data = Self.manga("/t", title: "T", extra:
+            Self.chapter("/c/2", "Two", order: 0) + Self.chapter("/c/1", "One", read: true, page: 19, order: 1)
+            + Self.history("/c/1", at: 1_700_000_000_000) + Self.history("/gone", at: 1_800_000_000_000))
+        let last = try #require(try MihonBackup.decode(PB.gzip(data)).importItems().first?.lastRead)
+        #expect(last.chapterTitle == "One", "history for a chapter the backup doesn't list is ignored")
+        #expect(last.position == 1)
+        #expect(last.finished)
+        #expect(last.page == 0)
+    }
+
+    // MARK: repositories
+
+    @Test func reposBecomeRepoJSONLinks() {
+        let base = MihonBackup.Repo(baseURL: "https://repo.test/ext/repo", name: "R", website: "w", fingerprint: "ab")
+        #expect(base.external.url == "https://repo.test/ext/repo/repo.json")
+        #expect(base.external.fingerprint == "ab")
+        for spelled in ["https://repo.test/ext/repo/", "https://repo.test/ext/repo/index.min.json", "https://repo.test/ext/repo/repo.json"] {
+            let repo = MihonBackup.Repo(baseURL: spelled, name: "R", website: "w", fingerprint: "ab")
+            #expect(repo.external.url == "https://repo.test/ext/repo/repo.json")
+        }
+    }
+
+    @Test func offersOnlyReposNotAddedUnderEitherLink() {
+        let backup = MihonBackup(manga: [], repos: [
+            .init(baseURL: "https://a.test/repo", name: "A", website: "", fingerprint: "aa"),
+            .init(baseURL: "https://b.test/repo", name: "B", website: "", fingerprint: "bb"),
+            .init(baseURL: "https://b.test/repo/", name: "B again", website: "", fingerprint: "bb"),
+            .init(baseURL: "file:///etc", name: "Local", website: "", fingerprint: ""),
+        ])
+        let offered = backup.offeredRepos(known: ["https://a.test/repo/index.min.json"])
+        #expect(offered.map(\.url) == ["https://b.test/repo/repo.json"])
+        #expect(offered.map(\.fingerprint) == ["bb"])
+    }
+
+    // MARK: summary
+
+    @Test func summaryNamesWhatWasAddedAndWhatIsMissing() {
+        var summary = MihonImportSummary()
+        summary.added = 3
+        summary.updated = 1
+        summary.history = 2
+        summary.moreCategories = 1
+        summary.missing = ["MangaDex": 4, "Asura Scans": 1]
+        #expect(summary.text == "Added 3 series to the Library. Brought reading progress forward on 1 series. "
+            + "Kept reading history for 2 series outside the Library. "
+            + "Reader keeps one category per series, so 1 series went into the first of theirs. "
+            + "5 series need a source that isn’t installed: MangaDex (4), Asura Scans (1). "
+            + "Install those extensions under Browse, then import the backup again to add them.")
+
+        var none = MihonImportSummary()
+        none.unchanged = 2
+        none.missing = ["X": 1]
+        #expect(none.text == "No series were added to the Library. 2 series already here had nothing newer. "
+            + "1 series needs a source that isn’t installed: X (1). "
+            + "Install those extensions under Browse, then import the backup again to add them.")
+    }
+
+    @Test func summaryListsSixSourcesAtMost() {
+        var summary = MihonImportSummary()
+        summary.missing = Dictionary(uniqueKeysWithValues: (1...8).map { ("S\($0)", $0) })
+        #expect(summary.text.contains("S8 (8), S7 (7), S6 (6), S5 (5), S4 (4), S3 (3), 2 more."))
+    }
+}

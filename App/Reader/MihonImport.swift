@@ -1,0 +1,151 @@
+import ReaderCore
+import SwiftData
+import UniformTypeIdentifiers
+
+extension UTType {
+    /// Mihon's backup file (.tachibk). Older Tachiyomi backups end in .proto.gz and are picked as gzip.
+    static let mihonBackup = UTType(importedAs: "com.fattystack.mangoreader.tachibk")
+}
+
+/// Imports a Mihon or Tachiyomi backup. Each series is matched to an installed extension by its source id, and goes
+/// into the Library as a series from that extension, with the chapters marked read, the chapter read last and its
+/// category. Nothing is downloaded and nothing already here is overwritten: reading progress only moves forward.
+@MainActor
+enum MihonImport {
+    /// Reads and decodes the file, and works out what it adds, off the main actor. `url` must already be open for
+    /// reading (security scope).
+    nonisolated static func read(_ url: URL) async throws -> (backup: MihonBackup, items: [MihonImportItem]) {
+        try await Task.detached(priority: .userInitiated) {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
+            let backup = try MihonBackup.decode(try Data(contentsOf: url))
+            return (backup, backup.importItems())
+        }.value
+    }
+
+    /// The installed source for each of `ids`. Every installed package's engine is asked which sources it has, one
+    /// package at a time; packages named like a source in the backup go first, and the asking stops once every id is
+    /// matched. A package whose engine fails is passed over.
+    static func match(
+        _ ids: Set<Int64>, names: [Int64: String], context: ModelContext, progress: (Int, Int) -> Void
+    ) async -> [Int64: MihonInstalledSource] {
+        guard !ids.isEmpty else { return [:] }
+        let records = ((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).filter(\.hasFile)
+        let wanted = Set(names.values.map(Self.squashed))
+        let packages = records.map(\.pkg).sorted { lhs, rhs in
+            let left = wanted.contains(Self.squashed(lastComponent(lhs))), right = wanted.contains(Self.squashed(lastComponent(rhs)))
+            return left != right ? left : lhs < rhs
+        }
+        var installed: [MihonInstalledSource] = []
+        var foundByID = Set<Int64>()
+        for (done, pkg) in packages.enumerated() {
+            progress(done, packages.count)
+            guard let infos = try? await ExternalSources.adapter(pkg).sources() else { continue }
+            let sources = infos.map { MihonInstalledSource(pkg: pkg, index: $0.index, name: $0.name, lang: $0.lang) }
+            installed += sources
+            for source in sources {
+                foundByID.formUnion(MihonSourceID.versionIDs.map { MihonSourceID.make(name: source.name, lang: source.lang, versionID: $0) })
+            }
+            // Matching by name alone needs every package asked, to be sure the name is unique; by id it doesn't.
+            if ids.isSubset(of: foundByID) { break }
+        }
+        progress(packages.count, packages.count)
+        return MihonSourceMatch.match(ids, names: names, installed: installed)
+    }
+
+    /// Writes the series into the Library. A series already here keeps what it has: it joins the Library if the
+    /// backup had it there, gains the chapters the backup marks read, and takes the backup's last read chapter only
+    /// when that is newer than its own.
+    static func apply(
+        _ items: [MihonImportItem], matches: [Int64: MihonInstalledSource], names: [Int64: String],
+        context: ModelContext, progress: (Int, Int) -> Void
+    ) async throws -> MihonImportSummary {
+        let stored = try context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.externalPkg != nil }))
+        var byKey = Dictionary(stored.compactMap { entry in entry.externalKey.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
+        var categories = Dictionary(
+            try context.fetch(FetchDescriptor<CategoryRecord>()).map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        func category(named name: String) -> CategoryRecord {
+            if let found = categories[name.lowercased()] { return found }
+            let made = CategoryRecord(name: name)
+            context.insert(made)
+            categories[name.lowercased()] = made
+            return made
+        }
+
+        var summary = MihonImportSummary()
+        for (index, item) in items.enumerated() {
+            if index % 100 == 0 {
+                progress(index, items.count)
+                await Task.yield() // lets the progress bar draw on a large library
+            }
+            guard let source = matches[item.sourceID] else {
+                if item.inLibrary { summary.missing[names[item.sourceID] ?? MihonImportSummary.unknownSource, default: 0] += 1 }
+                continue
+            }
+            let key = SavedSeries.externalKey(pkg: source.pkg, source: source.index, url: item.url)
+            let entry: SavedSeries
+            let isNew: Bool
+            if let found = byKey[key] {
+                entry = found
+                isNew = false
+            } else {
+                entry = SavedSeries(serverID: UUID(), seriesID: item.url, title: item.title, thumbnailURL: item.thumbnailURL)
+                entry.serverID = nil
+                entry.externalPkg = source.pkg
+                entry.externalSource = source.index
+                context.insert(entry)
+                byKey[key] = entry
+                isNew = true
+            }
+            if entry.externalSeries == nil {
+                // No memo: the source hands one back the first time the series page or the Updates check asks it.
+                let series = ExternalSeries(
+                    title: item.title, author: item.author, artist: item.artist, description: item.description,
+                    genre: item.genre, status: item.status, thumbnail_url: item.thumbnailURL, url: item.url
+                )
+                entry.refreshExternal(series, chapterCount: item.chapterCount)
+            }
+
+            let joins = item.inLibrary && !entry.inLibrary
+            if joins {
+                entry.inLibrary = true
+                entry.addedAt = item.addedAt ?? .now
+                entry.categoryID = item.categoryName.map { category(named: $0).id.uuidString }
+                if item.hasMoreCategories { summary.moreCategories += 1 }
+            }
+            var changed = false
+            var log = entry.externalChapterLog
+            if log.markRead(item.readChapterURLs) {
+                entry.externalChapterLog = log
+                changed = true
+            }
+            if let last = item.lastRead, entry.lastReadAt.map({ $0 < last.at }) ?? true {
+                entry.lastChapterTitle = last.chapterTitle
+                if last.position > 0 { entry.lastChapter = last.position }
+                entry.lastPage = last.page
+                entry.lastProgression = last.finished ? 1 : 0
+                entry.lastReadAt = last.at
+                changed = true
+            }
+
+            if joins {
+                summary.added += 1
+            } else if isNew {
+                summary.history += 1
+            } else if changed {
+                summary.updated += 1
+            } else {
+                summary.unchanged += 1
+            }
+        }
+        progress(items.count, items.count)
+        try context.save()
+        return summary
+    }
+
+    private static func lastComponent(_ pkg: String) -> String { pkg.split(separator: ".").last.map(String.init) ?? pkg }
+
+    /// Letters and digits only, lower case: "Asura Scans" and the package "asurascans" meet as "asurascans".
+    private static func squashed(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+}

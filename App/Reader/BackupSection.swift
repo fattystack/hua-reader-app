@@ -28,6 +28,9 @@ struct BackupSection: View {
     @State private var exportDocument: BackupDocument?
     @State private var exporting = false
     @State private var importing = false
+    /// The file picker is open for a Mihon or Tachiyomi backup rather than one of Reader's own. One picker serves both:
+    /// two `fileImporter`s on one view don't both work.
+    @State private var importsMihon = false
     @State private var message: String?
     /// Repositories the restored backup lists, waiting for the user to add them or not.
     @State private var offeredRepos: [BackupExternalRepo] = []
@@ -39,8 +42,16 @@ struct BackupSection: View {
         Section {
             Button("Create backup") { Task { await create() } }
                 .disabled(working != nil)
-            Button("Restore backup") { importing = true }
-                .disabled(working != nil)
+            Button("Restore backup") {
+                importsMihon = false
+                importing = true
+            }
+            .disabled(working != nil)
+            Button("Import from Mihon or Tachiyomi") {
+                importsMihon = true
+                importing = true
+            }
+            .disabled(working != nil)
             if let working {
                 VStack(alignment: .leading, spacing: 6) {
                     if let progress, progress.total > 0 {
@@ -56,7 +67,7 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.")
+            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.")
         }
         .fileExporter(
             isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
@@ -64,9 +75,13 @@ struct BackupSection: View {
         ) { result in
             if case .failure(let error) = result { message = error.localizedDescription }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.readerBackup]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: importsMihon ? [.mihonBackup, .gzip] : [.readerBackup]) { result in
             switch result {
-            case .success(let url): Task { await restore(from: url) }
+            case .success(let url):
+                let mihon = importsMihon
+                Task {
+                    if mihon { await importMihon(from: url) } else { await restore(from: url) }
+                }
             case .failure(let error): message = error.localizedDescription
             }
         }
@@ -193,6 +208,41 @@ struct BackupSection: View {
                 message = summary
             } else {
                 restoreSummary = summary
+                offeredRepos = offered
+                askRepos = true
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Imports a Mihon or Tachiyomi backup, then offers the repositories it lists, as a restore does.
+    private func importMihon(from source: URL) async {
+        working = "Reading backup"
+        progress = nil
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            working = nil
+            progress = nil
+        }
+        do {
+            let (backup, items) = try await MihonImport.read(source)
+            let names = backup.sourceNames
+            working = "Checking extension"
+            let matches = await MihonImport.match(Set(items.map(\.sourceID)), names: names, context: context) { done, total in
+                progress = (done, total)
+            }
+            working = "Adding series"
+            let summary = try await MihonImport.apply(items, matches: matches, names: names, context: context) { done, total in
+                progress = (done, total)
+            }
+            let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
+            let offered = backup.offeredRepos(known: known)
+            if offered.isEmpty {
+                message = summary.text
+            } else {
+                restoreSummary = summary.text
                 offeredRepos = offered
                 askRepos = true
             }
