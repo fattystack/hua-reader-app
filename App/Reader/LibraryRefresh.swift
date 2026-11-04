@@ -13,7 +13,7 @@ enum LibraryRefresh {
     static let refreshedAtKey = "libraryRefreshedAt"
 
     /// The refresh running now. A pull, or the timer, while one runs waits for it rather than starting a second.
-    @MainActor private static var current: Task<Void, Never>?
+    @MainActor private static var current: Task<Int?, Never>?
 
     static var autoEnabled: Bool {
         #if DEBUG
@@ -30,35 +30,37 @@ enum LibraryRefresh {
     /// `folder` checks the watched folder first. The automatic refresh leaves it out: opening the app checks it already.
     /// Extension series and plugin novels carry on after this returns, as from Updates: a large Library from one site
     /// takes minutes.
+    /// Returns how many new chapters the Updates check found, for the pull's pill; nil when it didn't run (Downloaded
+    /// only, or the refresh was cancelled).
     @MainActor
-    static func run(container: ModelContainer, folder: (@MainActor () async -> Void)? = nil) async {
+    @discardableResult
+    static func run(container: ModelContainer, folder: (@MainActor () async -> Void)? = nil) async -> Int? {
         if let folder { await folder() }
-        if let current {
-            await current.value
-            return
-        }
+        if let current { return await current.value }
         let task = Task { @MainActor in await refreshAll(container: container) }
         current = task
-        await withTaskCancellationHandler {
+        let found = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
         current = nil
+        return found
     }
 
     @MainActor
-    private static func refreshAll(container: ModelContainer) async {
-        guard !Privacy.offlineOnly else { return } // downloaded only: no network
+    private static func refreshAll(container: ModelContainer) async -> Int? {
+        guard !Privacy.offlineOnly else { return nil } // downloaded only: no network
         await refreshServerSeries(container: container)
-        guard !Task.isCancelled else { return }
-        _ = await ChapterAlerts.refresh(container: container, notify: false)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return nil }
+        let found = await ChapterAlerts.refresh(container: container, notify: false)
+        guard !Task.isCancelled else { return nil }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: refreshedAtKey)
         Task {
             await ExternalSeriesRefresh.refreshLibrary(container: container)
             await NovelPluginRefresh.refreshLibrary(container: container)
         }
+        return found.new.count
     }
 
     /// While the app is open: refreshes once the last refresh is `LibraryRefreshPolicy.interval` old, so on opening

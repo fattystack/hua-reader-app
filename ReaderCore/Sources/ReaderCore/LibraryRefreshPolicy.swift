@@ -48,4 +48,26 @@ public enum LibraryRefreshPolicy {
     public static func isDue(enabled: Bool, lastRefresh: Date?, now: Date = .now) -> Bool {
         enabled && CacheFreshness.needsRefresh(fetchedAt: lastRefresh, now: now, maxAge: interval)
     }
+
+    // MARK: Pull
+
+    /// How far past the top the Library is pulled before letting go refreshes.
+    public static let pullThreshold: Double = 80
+
+    /// How full the pull ring is for `distance` points pulled past the top: 0 at rest, 1 once letting go refreshes.
+    public static func pullProgress(_ distance: Double) -> Double {
+        guard distance.isFinite, distance > 0 else { return 0 }
+        return min(distance / pullThreshold, 1)
+    }
+
+    /// The pill under the bar once a pull's refresh is done. `newChapters` is what the Updates check found; nil when it
+    /// didn't run. `offline`: Downloaded only is on, so nothing was asked of a server.
+    public static func doneLine(newChapters: Int?, offline: Bool) -> String {
+        if offline { return "Downloaded only is on" }
+        switch newChapters ?? 0 {
+        case ...0: return "Library refreshed"
+        case 1: return "1 new chapter"
+        default: return "\(count) new chapters"
+        }
+    }
 }

@@ -51,4 +51,22 @@ import Testing
         #expect(!LibraryRefreshPolicy.isDue(enabled: false, lastRefresh: nil, now: now))
         #expect(!LibraryRefreshPolicy.isDue(enabled: false, lastRefresh: now.addingTimeInterval(-86400), now: now))
     }
+
+    @Test func theRingFillsWithThePullAndStopsFull() {
+        #expect(LibraryRefreshPolicy.pullProgress(0) == 0)
+        #expect(LibraryRefreshPolicy.pullProgress(-30) == 0)
+        #expect(LibraryRefreshPolicy.pullProgress(.nan) == 0)
+        #expect(LibraryRefreshPolicy.pullProgress(LibraryRefreshPolicy.pullThreshold / 2) == 0.5)
+        #expect(LibraryRefreshPolicy.pullProgress(LibraryRefreshPolicy.pullThreshold) == 1)
+        #expect(LibraryRefreshPolicy.pullProgress(LibraryRefreshPolicy.pullThreshold * 3) == 1)
+    }
+
+    @Test func theDoneLineSaysWhatTheCheckFound() {
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 0, offline: false) == "Library refreshed")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: nil, offline: false) == "Library refreshed")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 1, offline: false) == "1 new chapter")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 12, offline: false) == "12 new chapters")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: nil, offline: true) == "Downloaded only is on")
+    }
 }
+
