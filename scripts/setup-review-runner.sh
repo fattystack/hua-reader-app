@@ -15,3 +15,6 @@ token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .to
   --name "$(scutil --get LocalHostName)-manga-reader-review" --labels manga-reader-review --work _work
 ./svc.sh install
 ./svc.sh start
+
+# The linters the review runs on changed files when they're installed. Optional.
+brew install shellcheck actionlint swiftlint gitleaks || echo "Linters not installed; reviews run without them."

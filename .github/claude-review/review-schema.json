@@ -1,0 +1,102 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "walkthrough", "changes", "effort", "checks", "findings", "prior_threads"],
+  "properties": {
+    "summary": {
+      "description": "Release-note bullets for the whole PR.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "text"],
+        "properties": {
+          "category": {"enum": ["New feature", "Bug fix", "Improvement", "Refactor", "Security", "Tests", "Documentation", "Chores"]},
+          "text": {"type": "string"}
+        }
+      }
+    },
+    "walkthrough": {"description": "One paragraph: what the PR changes and how the pieces fit.", "type": "string"},
+    "changes": {
+      "description": "Files grouped by purpose.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cohort", "files", "summary"],
+        "properties": {
+          "cohort": {"type": "string"},
+          "files": {"type": "array", "items": {"type": "string"}},
+          "summary": {"type": "string"}
+        }
+      }
+    },
+    "sequence_diagram": {"description": "Mermaid sequenceDiagram source without a code fence, or empty when no control flow changed.", "type": "string"},
+    "effort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "minutes"],
+      "properties": {
+        "score": {"type": "integer"},
+        "minutes": {"type": "integer"}
+      }
+    },
+    "related_prs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "reason"],
+        "properties": {"number": {"type": "integer"}, "reason": {"type": "string"}}
+      }
+    },
+    "checks": {
+      "description": "Pre-merge checks: Title, Description, Tests, Docs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "note"],
+        "properties": {
+          "name": {"type": "string"},
+          "status": {"enum": ["pass", "warn", "fail"]},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "kind", "severity", "title", "body", "agent_prompt"],
+        "properties": {
+          "path": {"type": "string"},
+          "start_line": {"description": "First line of a multi-line range, in the head version of the file.", "type": "integer"},
+          "line": {"description": "Last (or only) line, in the head version of the file.", "type": "integer"},
+          "kind": {"enum": ["potential_issue", "refactor_suggestion", "nitpick"]},
+          "severity": {"enum": ["critical", "major", "minor", "trivial"]},
+          "title": {"type": "string"},
+          "body": {"type": "string"},
+          "suggestion": {"description": "Exact replacement for lines start_line..line, with indentation, no code fence. Omit when there is no drop-in fix.", "type": "string"},
+          "agent_prompt": {"description": "Self-contained instructions a coding agent could follow to fix it.", "type": "string"}
+        }
+      }
+    },
+    "prior_threads": {
+      "description": "One entry per open thread in threads.json.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string"},
+          "status": {"enum": ["fixed", "dismissed", "open"]},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "skipped_files": {"type": "array", "items": {"type": "string"}}
+  }
+}

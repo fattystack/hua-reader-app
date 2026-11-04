@@ -20,5 +20,6 @@ xcuserdata/
 App/Reader.xcodeproj/
 # your signing team (see App/Signing.xcconfig)
 App/Local.xcconfig
+__pycache__/
 # novel plugin runtime build dependencies
 App/NovelPluginRuntime/node_modules/

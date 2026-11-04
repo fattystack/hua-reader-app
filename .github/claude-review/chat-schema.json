@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reply"],
+  "properties": {
+    "reply": {"description": "The answer, in Markdown.", "type": "string"},
+    "resolve_thread": {"description": "True only when replying in one of your own review threads and the reply shows the finding is fixed or wrong.", "type": "boolean"}
+  }
+}
