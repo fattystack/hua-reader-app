@@ -17,6 +17,15 @@ extension SavedSeries {
 
     var externalKey: String? { externalPkg.map { Self.externalKey(pkg: $0, source: externalSource, url: seriesID) } }
 
+    /// A new entry for an extension series, not yet inserted: no server, the package and the source inside it.
+    static func newExternal(pkg: String, source: Int, url: String, title: String, thumbnailURL: String?) -> SavedSeries {
+        let entry = SavedSeries(serverID: UUID(), seriesID: url, title: title, thumbnailURL: thumbnailURL)
+        entry.serverID = nil
+        entry.externalPkg = pkg
+        entry.externalSource = source
+        return entry
+    }
+
     static func findExternal(_ context: ModelContext, pkg: String, source: Int, url: String) -> SavedSeries? {
         let all = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.seriesID == url }))) ?? []
         return all.first { $0.externalPkg == pkg && $0.externalSource == source }
@@ -28,10 +37,7 @@ extension SavedSeries {
         _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries, chapterCount: Int = 0, categoryID: String? = nil
     ) -> SavedSeries {
         let entry = findExternal(context, pkg: pkg, source: source, url: series.url) ?? {
-            let new = SavedSeries(serverID: UUID(), seriesID: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
-            new.serverID = nil
-            new.externalPkg = pkg
-            new.externalSource = source
+            let new = SavedSeries.newExternal(pkg: pkg, source: source, url: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
             context.insert(new)
             return new
         }()
@@ -78,10 +84,7 @@ extension SavedSeries {
         _ context: ModelContext, pkg: String, source: Int, series: ExternalSeries, chapterCount: Int
     ) -> SavedSeries {
         let entry = findExternal(context, pkg: pkg, source: source, url: series.url) ?? {
-            let new = SavedSeries(serverID: UUID(), seriesID: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
-            new.serverID = nil
-            new.externalPkg = pkg
-            new.externalSource = source
+            let new = SavedSeries.newExternal(pkg: pkg, source: source, url: series.url, title: series.title, thumbnailURL: series.thumbnail_url)
             context.insert(new)
             return new
         }()
