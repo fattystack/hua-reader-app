@@ -40,6 +40,41 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
 
     /// "EN", "ALL" or "MULTI" when the package spans several languages.
     public var languageLabel: String { languages.count == 1 ? languages[0].uppercased() : languages.isEmpty ? "" : "MULTI" }
+
+    /// The short tag a repository list shows: "EN", "JP", "CHN", "KR", "SP" or "Multi"; other languages keep their code.
+    public var shortLanguage: String { ExtensionLanguage.shortLabel(languages) }
+}
+
+/// The few languages a repository list filters by. Packages in any other single language show under All only.
+public enum ExtensionLanguage: String, CaseIterable, Sendable {
+    case english = "EN", japanese = "JP", chinese = "CHN", korean = "KR", spanish = "SP", multi = "Multi"
+
+    /// The filter a package belongs to, if any. A package spanning several languages (or Mihon's "all") is Multi.
+    public static func of(_ languages: [String]) -> ExtensionLanguage? {
+        let codes = languages.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        if codes.count > 1 || codes.contains("all") || codes.contains("multi") { return .multi }
+        guard let code = codes.first else { return nil }
+        switch code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? code {
+        case "en": return .english
+        case "ja", "jp": return .japanese
+        case "zh": return .chinese
+        case "ko", "kr": return .korean
+        case "es": return .spanish
+        default: return nil
+        }
+    }
+
+    /// "EN" for ["en"], "Multi" for ["all"] or ["en", "fr"], "FR" for ["fr"], "" for none.
+    public static func shortLabel(_ languages: [String]) -> String {
+        if let known = of(languages) { return known.rawValue }
+        return languages.first?.uppercased() ?? ""
+    }
+
+    /// The filters with at least one package, in display order.
+    public static func present(in sources: [ExternalSource]) -> [ExtensionLanguage] {
+        let found = Set(sources.compactMap { of($0.languages) })
+        return allCases.filter(found.contains)
+    }
 }
 
 public enum ExternalRepoError: LocalizedError, Equatable, Sendable {

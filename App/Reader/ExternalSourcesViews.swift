@@ -519,7 +519,7 @@ struct ExternalRepoDetailView: View {
     @AppStorage(ExternalSources.adultKey) private var showAdult = false
     @State private var loaded: ExternalRepo?
     @State private var error: String?
-    @State private var language: String?
+    @State private var language: ExtensionLanguage?
     @State private var query = ""
     @Query private var installed: [InstalledExtensionRecord]
     @State private var working: Set<String> = []
@@ -536,13 +536,15 @@ struct ExternalRepoDetailView: View {
                 .listRowBackground(Theme.groupedRow)
             }
             if let loaded {
-                let languages = loaded.languages(includeNSFW: showAdult)
-                if languages.count > 1 {
+                let listed = loaded.visible(includeNSFW: showAdult)
+                let languages = ExtensionLanguage.present(in: listed)
+                // One filter is worth showing only when it hides something.
+                if languages.count > 1 || (languages.count == 1 && listed.contains { ExtensionLanguage.of($0.languages) == nil }) {
                     Section {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
                                 chip("All", tag: nil)
-                                ForEach(languages, id: \.self) { chip($0.uppercased(), tag: $0) }
+                                ForEach(languages, id: \.self) { chip($0.rawValue, tag: $0) }
                             }
                         }
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -550,7 +552,7 @@ struct ExternalRepoDetailView: View {
                     }
                 }
                 let shown = loaded.visible(includeNSFW: showAdult).filter {
-                    (language == nil || $0.languages.contains(language!)) && (query.isEmpty || $0.name.localizedStandardContains(query))
+                    (language == nil || ExtensionLanguage.of($0.languages) == language) && (query.isEmpty || $0.name.localizedStandardContains(query))
                 }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 if shown.isEmpty && !query.isEmpty {
                     ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
@@ -561,7 +563,7 @@ struct ExternalRepoDetailView: View {
                             SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
                             VStack(alignment: .leading) {
                                 Text(item.name)
-                                Text([item.languageLabel, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
@@ -654,7 +656,7 @@ struct ExternalRepoDetailView: View {
         return [ExternalSources.count(count, "source"), day.map { "Refreshed \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func chip(_ title: String, tag: String?) -> some View {
+    private func chip(_ title: String, tag: ExtensionLanguage?) -> some View {
         Button(title) { language = tag }
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)

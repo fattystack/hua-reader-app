@@ -63,6 +63,7 @@ import Testing
         #expect(repo.sources[0].versionName == "1.4.12" && repo.sources[0].versionCode == 12)
         #expect(repo.sources[1].languages == ["en", "fr"] && repo.sources[1].languageLabel == "MULTI")
         #expect(repo.sources[0].languageLabel == "EN")
+        #expect(repo.sources[1].shortLanguage == "Multi" && repo.sources[0].shortLanguage == "EN")
     }
 
     @Test func directIndexLinkWorksAndUsesIndexSigningKey() async throws {
@@ -107,6 +108,23 @@ import Testing
         #expect(repo.sourceCount(includeNSFW: false) == 1)
         #expect(repo.languages(includeNSFW: true) == ["en", "fr"])
         #expect(repo.languages(includeNSFW: false) == ["en"])
+    }
+
+    @Test func extensionLanguagesCollapseToTheBigOnes() {
+        #expect(ExtensionLanguage.of(["en"]) == .english)
+        #expect(ExtensionLanguage.of(["ja"]) == .japanese)
+        #expect(ExtensionLanguage.of(["zh-Hant"]) == .chinese && ExtensionLanguage.of(["zh"]) == .chinese)
+        #expect(ExtensionLanguage.of(["ko"]) == .korean)
+        #expect(ExtensionLanguage.of(["es-419"]) == .spanish)
+        #expect(ExtensionLanguage.of(["all"]) == .multi && ExtensionLanguage.of(["en", "fr"]) == .multi)
+        #expect(ExtensionLanguage.of(["ar"]) == nil && ExtensionLanguage.of([]) == nil)
+        #expect(ExtensionLanguage.shortLabel(["all"]) == "Multi")
+        #expect(ExtensionLanguage.shortLabel(["ja"]) == "JP")
+        #expect(ExtensionLanguage.shortLabel(["fr"]) == "FR")
+        let sources = [["ar"], ["ko"], ["all"], ["en"], ["af"]].enumerated().map {
+            ExternalSource(name: "S\($0.offset)", packageName: "p\($0.offset)", languages: $0.element, versionCode: 1, versionName: "1", nsfw: false, sourceCount: 1)
+        }
+        #expect(ExtensionLanguage.present(in: sources) == [.english, .korean, .multi])
     }
 
     @Test func protobufApkURLIsRead() throws {
