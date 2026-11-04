@@ -7,6 +7,9 @@ struct ReaderApp: App {
     private let container: ModelContainer
     @State private var pro: ProStore
     @Environment(\.scenePhase) private var scenePhase
+    /// App-level state lives as long as the process, so the logo plays on a cold start and not on a return from the
+    /// background.
+    @State private var showSplash = LaunchSplash.shouldShow
     #if DEBUG
     @State private var alertsReport = ""
     #endif
@@ -33,6 +36,9 @@ struct ReaderApp: App {
         WindowGroup {
             RootTabView()
                 .environment(pro)
+                .overlay {
+                    if showSplash { LaunchSplash { showSplash = false } }
+                }
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !alertsReport.isEmpty { Text(alertsReport).font(.caption2).accessibilityIdentifier("chapterAlertsReport") }

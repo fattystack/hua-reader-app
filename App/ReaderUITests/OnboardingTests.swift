@@ -32,4 +32,14 @@ final class OnboardingTests: ReaderUITestCase {
         app.buttons["Skip"].tap()
         XCTAssertTrue(app.staticTexts["Your library is empty"].waitForExistence(timeout: 5))
     }
+
+    /// A cold start after the intro has been seen shows the logo, then fades into the Library.
+    func testColdStartShowsTheLogoThenTheLibrary() {
+        launch(.seeded, extraArguments: ["-UITestShowSplash"])
+        let splash = app.descendants(matching: .any)["launch-splash"]
+        XCTAssertTrue(splash.waitForExistence(timeout: 10))
+        snap("18-launch-splash")
+        XCTAssertTrue(splash.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tab("Library").waitForExistence(timeout: 5))
+    }
 }
