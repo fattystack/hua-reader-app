@@ -95,8 +95,8 @@ struct OnboardingView: View {
     }
 }
 
-/// The first thing a new install shows: the logo alone in the middle of a cream page, as a splash, then it rises to make
-/// room for a greeting and a button.
+/// The first thing a new install shows: the logo alone in the middle of the page, as `LaunchSplash` shows it on every
+/// other cold start, then it rises to make room for a greeting and a button.
 private struct WelcomePage: View {
     let onStart: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -119,7 +119,7 @@ private struct WelcomePage: View {
                         .font(.largeTitle.weight(.bold))
                     Text("Read the comics and manga you already have. A few screens to get you set up.")
                         .font(.body)
-                        // Tertiary, not secondary: secondary's grey is about 3:1 on the cream page.
+                        // Tertiary, not secondary: body text keeps 4.5:1 on the page in both appearances.
                         .foregroundStyle(Theme.tertiary)
                 }
                 .multilineTextAlignment(.center)
@@ -144,7 +144,7 @@ private struct WelcomePage: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(Theme.welcomeBackground)
+        .background(Theme.background)
         .task {
             if reduceMotion {
                 logoShown = true
