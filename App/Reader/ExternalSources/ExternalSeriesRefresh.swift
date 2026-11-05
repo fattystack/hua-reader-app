@@ -31,7 +31,7 @@ enum ExternalSeriesRefresh {
     /// A pull on Updates skips series checked this recently, so pulling again doesn't ask every site again.
     static let updatesMinimumAge: TimeInterval = 10 * 60
 
-    private struct Target: Sendable {
+    struct Target: Sendable {
         let pkg: String
         let source: Int
         let series: ExternalSeries
@@ -40,36 +40,55 @@ enum ExternalSeriesRefresh {
     /// A refresh is running: another pull doesn't start a second one over it.
     @MainActor private static var running = false
 
+    /// Every Library series from an installed extension: what `refreshLibrary` asks.
+    @MainActor
+    static func libraryTargets(in context: ModelContext) -> [Target] {
+        let installed = Set(((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).map(\.pkg))
+        let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.inLibrary && $0.externalPkg != nil }))) ?? []
+        return saved.compactMap { entry -> Target? in
+            guard let route = entry.externalRoute, installed.contains(route.pkg) else { return nil }
+            return Target(pkg: route.pkg, source: route.source, series: route.series)
+        }
+    }
+
     /// Part of the Updates check: every Library series from an installed extension, three at a time and one at a time
     /// per package (a package is one site, and its engine runs one call at a time anyway). A changed answer updates the
     /// Library entry, so its chapter count and the memo the source wants back stay current.
     @MainActor
     static func refreshLibrary(container: ModelContainer) async {
-        guard !Privacy.offlineOnly, !running else { return } // downloaded only: no network
+        await refreshLibrary(container: container, targets: libraryTargets(in: container.mainContext), progress: nil)
+    }
+
+    /// `targets` from `libraryTargets`, counted by the Library refresh beforehand; `progress` is told as each answers
+    /// (all at once when another refresh of them is already running, or nothing may be asked).
+    @MainActor
+    static func refreshLibrary(container: ModelContainer, targets: [Target], progress: LibraryRefreshProgress?) async {
+        guard !targets.isEmpty else { return }
+        guard !Privacy.offlineOnly, !running else { // downloaded only: no network
+            progress?.advance(by: targets.count)
+            return
+        }
         running = true
         defer { running = false }
-        let context = container.mainContext
-        let installed = Set(((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).map(\.pkg))
-        let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.inLibrary && $0.externalPkg != nil }))) ?? []
-        let targets = saved.compactMap { entry -> Target? in
-            guard let route = entry.externalRoute, installed.contains(route.pkg) else { return nil }
-            return Target(pkg: route.pkg, source: route.source, series: route.series)
-        }
-        guard !targets.isEmpty else { return }
         await HostThrottle.run(targets, total: 3, perHost: 1, host: { $0.pkg }) { target in
-            let url = target.series.url
-            let stamp = ExternalOfflineCache.stamp(pkg: target.pkg, source: target.source, seriesURL: url)
-            guard CacheFreshness.needsRefresh(fetchedAt: stamp?.fetchedAt, maxAge: updatesMinimumAge) else { return }
-            let known = ExternalOfflineCache.update(pkg: target.pkg, source: target.source, seriesURL: url)?.chapters ?? []
-            guard let answer = try? await run(
-                pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true
-            ), answer.changed else { return }
-            await MainActor.run {
-                let context = container.mainContext
-                guard let entry = SavedSeries.findExternal(context, pkg: target.pkg, source: target.source, url: url) else { return }
-                entry.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count)
-                try? context.save()
-            }
+            await refresh(target, container: container)
+            await progress?.advance()
+        }
+    }
+
+    private static func refresh(_ target: Target, container: ModelContainer) async {
+        let url = target.series.url
+        let stamp = ExternalOfflineCache.stamp(pkg: target.pkg, source: target.source, seriesURL: url)
+        guard CacheFreshness.needsRefresh(fetchedAt: stamp?.fetchedAt, maxAge: updatesMinimumAge) else { return }
+        let known = ExternalOfflineCache.update(pkg: target.pkg, source: target.source, seriesURL: url)?.chapters ?? []
+        guard let answer = try? await run(
+            pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true
+        ), answer.changed else { return }
+        await MainActor.run {
+            let context = container.mainContext
+            guard let entry = SavedSeries.findExternal(context, pkg: target.pkg, source: target.source, url: url) else { return }
+            entry.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count)
+            try? context.save()
         }
     }
 }
