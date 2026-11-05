@@ -369,8 +369,7 @@ struct KomgaBooksView: View {
             if let local = seriesComics[DownloadItem.stem(of: book.title)] {
                 openComic = local.id
             } else {
-                downloads.add([book], series: route.series.title, api: route.server.api, source: route.server.source,
-                              importer: importer, context: modelContext)
+                download([book])
             }
             return
         }
@@ -388,19 +387,17 @@ struct KomgaBooksView: View {
 
     /// The bookmark saves or unsaves the series only; a series that has been read stays behind for History.
     private func toggleSaved() {
-        if let saved {
-            if saved.inLibrary && saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary.toggle() }
-        } else {
-            let new = SavedSeries(
-                serverID: route.server.source.id, seriesID: route.series.id, title: route.series.title,
-                thumbnailURL: route.server.api.seriesThumbnail(route.series.id)?.absoluteString
-            )
-            new.inLibrary = true
-            new.chapterCount = books.count
-            new.alternativeTitles = about.alternativeTitles
-            modelContext.insert(new)
-        }
+        guard let saved, saved.inLibrary else { return addToLibrary() }
+        if saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary = false }
         try? modelContext.save()
+    }
+
+    private func addToLibrary() {
+        SavedSeries.addServerSeries(
+            modelContext, server: route.server.source.id, series: route.series.id, title: route.series.title,
+            thumbnail: route.server.api.seriesThumbnail(route.series.id)?.absoluteString,
+            chapterCount: books.count, alternativeTitles: about.alternativeTitles
+        )
     }
 
     private func status(of book: KomgaBook, library: [String: ComicRecord]) -> ChapterDownloadStatus {
@@ -425,7 +422,10 @@ struct KomgaBooksView: View {
         }
     }
 
+    /// Downloading a chapter keeps its series: one not in the Library is saved there first.
     private func download(_ books: [KomgaBook]) {
+        guard !books.isEmpty else { return }
+        if saved?.inLibrary != true { addToLibrary() }
         downloads.add(books, series: route.series.title, api: route.server.api, source: route.server.source,
                       importer: importer, context: modelContext)
     }
