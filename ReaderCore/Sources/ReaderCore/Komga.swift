@@ -21,6 +21,10 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
         public var tags: [String]?
         public var summary: String?
         public var alternateTitles: [AlternateTitle]?
+        /// "LEFT_TO_RIGHT", "RIGHT_TO_LEFT", "VERTICAL" or "WEBTOON"; empty when the series has none set.
+        public var readingDirection: String?
+        /// A language code such as "en" or "ko"; empty when unset.
+        public var language: String?
     }
     public struct AlternateTitle: Codable, Hashable, Sendable {
         public var label: String?
@@ -57,6 +61,23 @@ public struct KomgaSeries: Codable, Hashable, Sendable, Identifiable {
 
     /// Genres, else tags, for the chips under the summary.
     public var genreChips: [String] { metadata?.genres?.isEmpty == false ? metadata!.genres! : (metadata?.tags ?? []) }
+
+    /// What the series' metadata says about how it is read: its reading direction (set on the server, or by the
+    /// ComicInfo.xml Komga scanned), genres and tags, and language.
+    public var readingHints: SeriesReadingHints {
+        let declared: ReadingMode? = switch metadata?.readingDirection ?? "" {
+        case "LEFT_TO_RIGHT": .ltr
+        case "RIGHT_TO_LEFT": .rtl
+        case "VERTICAL": .verticalPaged
+        case "WEBTOON": .vertical
+        default: nil
+        }
+        return SeriesReadingHints(
+            declared: declared,
+            genres: (metadata?.genres ?? []) + (metadata?.tags ?? []),
+            language: metadata?.language.flatMap { $0.isEmpty ? nil : $0 }
+        )
+    }
 }
 
 extension KomgaSeries {

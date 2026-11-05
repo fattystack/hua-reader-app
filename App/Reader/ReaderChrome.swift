@@ -427,6 +427,8 @@ struct ReaderSettingsSheet: View {
     /// Named in the footer: the series, or the comic when it has none. Nil when nothing is saved (a streamed
     /// book with no series key), and the footer says so instead.
     var scopeTitle: String? = nil
+    /// Why the mode shown was picked automatically (a genre, the page shapes); nil when it was picked by hand or saved.
+    var autoExplanation: String? = nil
     var bookmarks: [Int] = []
     var jump: (Int) -> Void = { _ in }
     /// The series in reading order, for the All chapters list.
@@ -450,6 +452,7 @@ struct ReaderSettingsSheet: View {
                 background: $background,
                 cropBorders: $cropBorders,
                 scopeTitle: scopeTitle,
+                autoExplanation: autoExplanation,
                 previousChapter: previousChapter,
                 nextChapter: nextChapter,
                 openChapter: { link, motion in
@@ -519,6 +522,7 @@ struct ReaderQuickSettings: View {
     @Binding var cropBorders: Bool
     @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
     var scopeTitle: String? = nil
+    var autoExplanation: String? = nil
     var previousChapter: ReaderChapterLink? = nil
     var nextChapter: ReaderChapterLink? = nil
     var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
@@ -535,7 +539,17 @@ struct ReaderQuickSettings: View {
                 .accessibilityHidden(true)
             VStack(spacing: 18) {
                 header
-                modeTiles
+                VStack(alignment: .leading, spacing: 8) {
+                    modeTiles
+                    if let autoExplanation {
+                        Text(autoExplanation)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.readerFootnote)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("reader-auto-mode-note")
+                    }
+                }
                 brightnessRow
                 card
                 chapterRow
@@ -988,7 +1002,7 @@ struct ReaderSettingsPage<More: View>: View {
             } header: {
                 ListHeader("Defaults for new series")
             } footer: {
-                Text("Scale, crop borders and Join split pages apply to paged reading.")
+                Text("Automatic goes by each series' genres, language and page shapes: manhwa and webtoons scroll, manga reads right to left, comics left to right. Scale, crop borders and Join split pages apply to paged reading.")
             }
             Section {
                 Toggle("Night light", isOn: $nightLight)
