@@ -54,7 +54,7 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public static func adultTag(nsfw: Bool, mixed: Bool) -> String? { nsfw ? "18+" : mixed ? "Some 18+" : nil }
 }
 
-/// The few languages a repository list filters by. Packages in any other single language show under All only.
+/// The few languages a repository row names by a short tag. Any other single language shows its own code.
 public enum ExtensionLanguage: String, CaseIterable, Sendable {
     case english = "EN", japanese = "JP", chinese = "CHN", korean = "KR", spanish = "SP", multi = "Multi"
 
@@ -77,12 +77,6 @@ public enum ExtensionLanguage: String, CaseIterable, Sendable {
     public static func shortLabel(_ languages: [String]) -> String {
         if let known = of(languages) { return known.rawValue }
         return languages.first?.uppercased() ?? ""
-    }
-
-    /// The filters with at least one package, in display order.
-    public static func present(in sources: [ExternalSource]) -> [ExtensionLanguage] {
-        let found = Set(sources.compactMap { of($0.languages) })
-        return allCases.filter(found.contains)
     }
 }
 

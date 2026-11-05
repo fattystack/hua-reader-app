@@ -15,7 +15,7 @@ final class ExternalRepoFixtureProtocol: URLProtocol, @unchecked Sendable {
 
     private static let index = "H4sIAAAAAAAA/+PiccusKCktSlUISi3IVxLnEs0oKSkottLXT60oSS3KS8zRK0ktLpFyMDA0MjYxNTO3sExMSk5JTSOVv4rtJCOXIxd/cGJuQU6qQnB+aVFyqoKjEGcaxH69RA0eIzZDPRM9QyMLRidxDkYhdLVSTKl5mEY4IYxIImSEkxRTWhGmEc4II5KRjGDGZoQzyBUAAjG9fTYBAAA="
 
-    /// A second repository at /repo2/ for the language chips and 18+ tags: English, Japanese (rated mixed), English and
+    /// A second repository at /repo2/ for the language and 18+ tags: English, Japanese (rated mixed), English and
     /// Spanish (Multi), Korean, Arabic (no chip of its own) and an adult English source.
     private static let languageRepoJSON = #"{"index_v2":"index.pb","meta":{"name":"Language Fixture","website":"https://external.test","signingKeyFingerprint":"\#((try? APKSignature.fingerprint(of: APKTestFixtures.a)) ?? "")"}}"#
 

@@ -124,15 +124,18 @@ extension ExternalSources {
         Task { await ExternalSourceRegistry.shared.forget(pkg) }
     }
 
-    /// Flags installed packages the repository now lists at a higher version, and refreshes their mixed rating
-    /// (installs from before it was recorded start at false).
+    /// Flags installed packages the repository now lists at a higher version, and refreshes their 18+ rating
+    /// (the mixed one starts at false for installs from before it was recorded).
     @MainActor
     static func noteUpdates(from repo: ExternalRepo, in context: ModelContext) {
         let url = repo.url.absoluteString
         let records = (try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []
         for record in records where record.repoURL == url {
             let listed = repo.sources.first { $0.packageName == record.pkg }
-            if let listed, record.mixedContent != listed.mixedContent { record.mixedContent = listed.mixedContent }
+            if let listed {
+                if record.mixedContent != listed.mixedContent { record.mixedContent = listed.mixedContent }
+                if record.nsfw != listed.nsfw { record.nsfw = listed.nsfw }
+            }
             let newer = listed.flatMap { $0.isUpdate(over: record.versionCode) ? $0 : nil }
             record.updateVersionCode = newer?.versionCode ?? 0
             record.updateVersionName = newer?.versionName ?? ""

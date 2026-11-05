@@ -132,10 +132,6 @@ import Testing
         #expect(ExtensionLanguage.shortLabel(["all"]) == "Multi")
         #expect(ExtensionLanguage.shortLabel(["ja"]) == "JP")
         #expect(ExtensionLanguage.shortLabel(["fr"]) == "FR")
-        let sources = [["ar"], ["ko"], ["all"], ["en"], ["af"]].enumerated().map {
-            ExternalSource(name: "S\($0.offset)", packageName: "p\($0.offset)", languages: $0.element, versionCode: 1, versionName: "1", nsfw: false, sourceCount: 1)
-        }
-        #expect(ExtensionLanguage.present(in: sources) == [.english, .korean, .multi])
     }
 
     @Test func protobufApkURLIsRead() throws {
