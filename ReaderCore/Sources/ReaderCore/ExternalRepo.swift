@@ -8,7 +8,10 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var languages: [String]
     public var versionCode: Int
     public var versionName: String
+    /// Adult-only: hidden unless Show 18+ sources is on.
     public var nsfw: Bool
+    /// Rated as mixed by the index (some adult titles, e.g. MangaDex): always listed, tagged "Some 18+".
+    public var mixedContent: Bool
     public var sourceCount: Int
     /// APK file name or full URL when the index gives one.
     public var apk: String
@@ -16,13 +19,14 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var icon: String
     public var id: String { packageName }
 
-    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "", icon: String = "") {
+    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "", icon: String = "", mixedContent: Bool = false) {
         self.name = name
         self.packageName = packageName
         self.languages = languages
         self.versionCode = versionCode
         self.versionName = versionName
         self.nsfw = nsfw
+        self.mixedContent = mixedContent
         self.sourceCount = sourceCount
         self.apk = apk
         self.icon = icon
@@ -40,6 +44,44 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
 
     /// "EN", "ALL" or "MULTI" when the package spans several languages.
     public var languageLabel: String { languages.count == 1 ? languages[0].uppercased() : languages.isEmpty ? "" : "MULTI" }
+
+    /// The short tag a repository list shows: "EN", "JP", "CHN", "KR", "SP" or "Multi"; other languages keep their code.
+    public var shortLanguage: String { ExtensionLanguage.shortLabel(languages) }
+
+    /// "18+" for adult packages, "Some 18+" for mixed ones, nil otherwise.
+    public var adultTag: String? { nsfw ? "18+" : mixedContent ? "Some 18+" : nil }
+}
+
+/// The few languages a repository list filters by. Packages in any other single language show under All only.
+public enum ExtensionLanguage: String, CaseIterable, Sendable {
+    case english = "EN", japanese = "JP", chinese = "CHN", korean = "KR", spanish = "SP", multi = "Multi"
+
+    /// The filter a package belongs to, if any. A package spanning several languages (or Mihon's "all") is Multi.
+    public static func of(_ languages: [String]) -> ExtensionLanguage? {
+        let codes = languages.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        if codes.count > 1 || codes.contains("all") || codes.contains("multi") { return .multi }
+        guard let code = codes.first else { return nil }
+        switch code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? code {
+        case "en": return .english
+        case "ja", "jp": return .japanese
+        case "zh": return .chinese
+        case "ko", "kr": return .korean
+        case "es": return .spanish
+        default: return nil
+        }
+    }
+
+    /// "EN" for ["en"], "Multi" for ["all"] or ["en", "fr"], "FR" for ["fr"], "" for none.
+    public static func shortLabel(_ languages: [String]) -> String {
+        if let known = of(languages) { return known.rawValue }
+        return languages.first?.uppercased() ?? ""
+    }
+
+    /// The filters with at least one package, in display order.
+    public static func present(in sources: [ExternalSource]) -> [ExtensionLanguage] {
+        let found = Set(sources.compactMap { of($0.languages) })
+        return allCases.filter(found.contains)
+    }
 }
 
 public enum ExternalRepoError: LocalizedError, Equatable, Sendable {
@@ -239,7 +281,10 @@ public enum ExternalRepoParser {
                 }
             case (5, .varint(let v)): item.versionCode = Int(truncatingIfNeeded: v)
             case (6, .bytes(let b)): item.versionName = Protobuf.string(b)
-            case (7, .varint(let v)): item.nsfw = v == 3
+            // Content rating: 1 safe, 2 mixed, 3 adult.
+            case (7, .varint(let v)):
+                item.nsfw = v == 3
+                item.mixedContent = v == 2
             case (8, .bytes(let b)):
                 item.sourceCount += 1
                 for case (3, .bytes(let l)) in try Protobuf.fields(b) { langs.insert(Protobuf.string(l)) }
