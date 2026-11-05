@@ -54,7 +54,15 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public static func adultTag(nsfw: Bool, mixed: Bool) -> String? { nsfw ? "18+" : mixed ? "Some 18+" : nil }
 }
 
-/// The few languages a repository list filters by. Packages in any other single language show under All only.
+/// One language's packages on a repository page.
+public struct ExtensionLanguageSection: Equatable, Sendable, Identifiable {
+    /// "multi", a base language code, or "" for packages with no language.
+    public var id: String
+    public var title: String
+    public var sources: [ExternalSource]
+}
+
+/// The few languages a repository row names by a short tag. Any other single language shows its own code.
 public enum ExtensionLanguage: String, CaseIterable, Sendable {
     case english = "EN", japanese = "JP", chinese = "CHN", korean = "KR", spanish = "SP", multi = "Multi"
 
@@ -73,16 +81,51 @@ public enum ExtensionLanguage: String, CaseIterable, Sendable {
         }
     }
 
+    /// The language section a package lists under: "multi", "en", "ja", "zh", "ko", "es", or another base code
+    /// such as "ar"; "" when the index gives none.
+    public static func sectionKey(_ languages: [String]) -> String {
+        if let known = of(languages) { return known.code }
+        let code = languages.first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        return code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? code
+    }
+
+    /// "multi" or the base language code.
+    var code: String {
+        switch self {
+        case .multi: "multi"
+        case .english: "en"
+        case .japanese: "ja"
+        case .chinese: "zh"
+        case .korean: "ko"
+        case .spanish: "es"
+        }
+    }
+
+    /// Sections in display order: Multi, English, Japanese, Chinese, Korean, Spanish, then every other language by
+    /// name, then packages with no language. Packages inside a section are sorted by name.
+    public static func sections(_ sources: [ExternalSource], locale: Locale = .current) -> [ExtensionLanguageSection] {
+        let first = ["multi", "en", "ja", "zh", "ko", "es"]
+        let grouped = Dictionary(grouping: sources) { sectionKey($0.languages) }
+        func title(_ key: String) -> String {
+            switch key {
+            case "multi": return "Multi"
+            case "": return "Other"
+            default: return locale.localizedString(forLanguageCode: key)?.capitalized(with: locale) ?? key.uppercased()
+            }
+        }
+        let rest = grouped.keys.filter { !first.contains($0) && !$0.isEmpty }
+            .sorted { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
+        return (first + rest + [""]).compactMap { key in
+            guard let items = grouped[key], !items.isEmpty else { return nil }
+            let sorted = items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return ExtensionLanguageSection(id: key, title: title(key), sources: sorted)
+        }
+    }
+
     /// "EN" for ["en"], "Multi" for ["all"] or ["en", "fr"], "FR" for ["fr"], "" for none.
     public static func shortLabel(_ languages: [String]) -> String {
         if let known = of(languages) { return known.rawValue }
         return languages.first?.uppercased() ?? ""
-    }
-
-    /// The filters with at least one package, in display order.
-    public static func present(in sources: [ExternalSource]) -> [ExtensionLanguage] {
-        let found = Set(sources.compactMap { of($0.languages) })
-        return allCases.filter(found.contains)
     }
 }
 

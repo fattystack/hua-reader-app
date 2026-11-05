@@ -525,7 +525,6 @@ struct ExternalRepoDetailView: View {
     @AppStorage(ExternalSources.adultKey) private var showAdult = false
     @State private var loaded: ExternalRepo?
     @State private var error: String?
-    @State private var language: ExtensionLanguage?
     @State private var query = ""
     @Query private var installed: [InstalledExtensionRecord]
     @State private var working: Set<String> = []
@@ -542,53 +541,41 @@ struct ExternalRepoDetailView: View {
                 .listRowBackground(Theme.groupedRow)
             }
             if let loaded {
-                let listed = loaded.visible(includeNSFW: showAdult)
-                let languages = ExtensionLanguage.present(in: listed)
-                // One filter is worth showing only when it hides something.
-                if languages.count > 1 || (languages.count == 1 && listed.contains { ExtensionLanguage.of($0.languages) == nil }) {
-                    Section {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack {
-                                chip("All", tag: nil)
-                                ForEach(languages, id: \.self) { chip($0.rawValue, tag: $0) }
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
-                    }
+                let shown = loaded.visible(includeNSFW: showAdult).filter {
+                    query.isEmpty || $0.name.localizedStandardContains(query)
                 }
-                let shown = listed.filter {
-                    (language == nil || ExtensionLanguage.of($0.languages) == language) && (query.isEmpty || $0.name.localizedStandardContains(query))
-                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 if shown.isEmpty && !query.isEmpty {
                     ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
                 }
-                Section {
-                    ForEach(shown) { item in
-                        HStack(spacing: 12) {
-                            SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
-                            VStack(alignment: .leading) {
-                                Text(item.name)
-                                ExternalSources.detailLine(adult: item.adultTag,
-                                                           Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
-                                                               .foregroundStyle(.secondary))
+                // One section per language: Multi, English, the other big languages, then the rest by name.
+                ForEach(ExtensionLanguage.sections(shown)) { section in
+                    Section(section.title) {
+                        ForEach(section.sources) { item in
+                            HStack(spacing: 12) {
+                                SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
+                                VStack(alignment: .leading) {
+                                    Text(item.name)
+                                    ExternalSources.detailLine(adult: item.adultTag,
+                                                               Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                                   .foregroundStyle(.secondary))
+                                }
+                                Spacer()
+                                trailing(for: item)
                             }
-                            Spacer()
-                            trailing(for: item)
-                        }
-                        .swipeActions {
-                            if let record = record(for: item), isOwn(record) {
-                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            .swipeActions {
+                                if let record = record(for: item), isOwn(record) {
+                                    Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                                }
                             }
-                        }
-                        .contextMenu {
-                            if let record = record(for: item), isOwn(record) {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            .contextMenu {
+                                if let record = record(for: item), isOwn(record) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                                }
                             }
                         }
                     }
+                    .listRowBackground(Theme.groupedRow)
                 }
-                .listRowBackground(Theme.groupedRow)
             } else if let error {
                 ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
                     .listRowBackground(Theme.groupedRow)
@@ -660,15 +647,5 @@ struct ExternalRepoDetailView: View {
         let count = loaded?.sourceCount(includeNSFW: showAdult) ?? repo.sourceCount(showAdult: showAdult)
         let day = repo.lastRefreshedAt.map { Calendar.current.isDateInToday($0) ? "today" : $0.formatted(date: .abbreviated, time: .omitted) }
         return [ExternalSources.count(count, "source"), day.map { "Refreshed \($0)" }].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func chip(_ title: String, tag: ExtensionLanguage?) -> some View {
-        Button(title) { language = tag }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .foregroundStyle(language == tag ? Theme.label : Theme.secondary)
-            .background(language == tag ? Theme.raised : .clear, in: Capsule())
-            .buttonStyle(.plain)
     }
 }

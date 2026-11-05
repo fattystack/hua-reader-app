@@ -132,10 +132,18 @@ import Testing
         #expect(ExtensionLanguage.shortLabel(["all"]) == "Multi")
         #expect(ExtensionLanguage.shortLabel(["ja"]) == "JP")
         #expect(ExtensionLanguage.shortLabel(["fr"]) == "FR")
-        let sources = [["ar"], ["ko"], ["all"], ["en"], ["af"]].enumerated().map {
-            ExternalSource(name: "S\($0.offset)", packageName: "p\($0.offset)", languages: $0.element, versionCode: 1, versionName: "1", nsfw: false, sourceCount: 1)
+    }
+
+    @Test func repositorySectionsListMultiThenEnglishThenTheRest() {
+        let sources = [("Zeta", ["en"]), ("Alpha", ["en"]), ("Arab", ["ar"]), ("Kor", ["ko"]), ("Both", ["en", "es"]), ("All", ["all"]),
+                       ("Fr", ["fr"]), ("Jp", ["ja"]), ("Hant", ["zh-Hant"]), ("Es", ["es-419"]), ("None", [])].enumerated().map {
+            ExternalSource(name: $0.element.0, packageName: "p\($0.offset)", languages: $0.element.1, versionCode: 1, versionName: "1", nsfw: false, sourceCount: 1)
         }
-        #expect(ExtensionLanguage.present(in: sources) == [.english, .korean, .multi])
+        let sections = ExtensionLanguage.sections(sources, locale: Locale(identifier: "en_US"))
+        #expect(sections.map(\.title) == ["Multi", "English", "Japanese", "Chinese", "Korean", "Spanish", "Arabic", "French", "Other"])
+        #expect(sections[0].sources.map(\.name) == ["All", "Both"])
+        #expect(sections[1].sources.map(\.name) == ["Alpha", "Zeta"])
+        #expect(ExtensionLanguage.sectionKey(["pt-BR"]) == "pt")
     }
 
     @Test func protobufApkURLIsRead() throws {

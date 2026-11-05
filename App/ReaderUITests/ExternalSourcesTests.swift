@@ -75,7 +75,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Sample Source A").waitForExistence(timeout: 10))
     }
 
-    /// The second fixture repository: language chips limited to the big languages plus Multi, and the red 18+ tags.
+    /// The second fixture repository: short language tags (EN, JP, KR, Multi…) and the red 18+ tags.
     private func openLanguageRepo(showAdult: Bool) {
         let adult = showAdult ? ["-externalSourcesShowAdult", "YES"] : []
         app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture"] + adult + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -95,27 +95,17 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Sample English").waitForExistence(timeout: 10))
     }
 
-    func testLanguageChipsAndAdultTags() {
+    func testLanguageTagsAndAdultTags() {
         openLanguageRepo(showAdult: false)
-        for chip in ["All", "EN", "JP", "KR", "Multi"] {
-            XCTAssertTrue(app.buttons[chip].exists, "\(chip) chip")
+        for code in ["All", "EN", "JP", "KR", "Multi"] {
+            XCTAssertFalse(app.buttons[code].exists, "no \(code) language chip")
         }
-        for code in ["CHN", "SP", "AR", "JA"] {
-            XCTAssertFalse(app.buttons[code].exists, "no \(code) chip")
-        }
-        XCTAssertTrue(text("Some 18+").exists, "mixed source tagged")
-        XCTAssertTrue(text("Sample Arabic").exists, "other languages list under All")
+        XCTAssertTrue(text("Some 18+ · JP").exists, "mixed source tagged, Japanese as JP")
+        XCTAssertTrue(text("Multi · 1.4.12").exists, "English and Spanish source tagged Multi")
+        XCTAssertTrue(text("KR · 1.4.12").exists)
+        XCTAssertTrue(text("AR · 1.4.12").exists, "other languages keep their code")
         XCTAssertFalse(text("Sample Adult").exists, "adult source hidden while 18+ is off")
         snap("93b-external-languages")
-
-        app.buttons["JP"].tap()
-        XCTAssertTrue(text("Sample Japanese").waitForExistence(timeout: 5))
-        XCTAssertFalse(text("Sample English").exists)
-        snap("93c-external-language-jp")
-        app.buttons["Multi"].tap()
-        XCTAssertTrue(text("Sample Multi").waitForExistence(timeout: 5))
-        XCTAssertFalse(text("Sample Japanese").exists)
-        snap("93d-external-language-multi")
 
         app.terminate()
         openLanguageRepo(showAdult: true)
