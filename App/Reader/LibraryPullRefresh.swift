@@ -3,7 +3,8 @@ import SwiftUI
 
 /// What the pill under the bar says about the Library refresh.
 enum LibraryRefreshStatus: Equatable {
-    /// A pull let go, before the refresh has counted its series (the watched folder is checked first).
+    /// A pull let go, before the refresh has counted its series (the watched folder is checked first), and while the
+    /// Updates check asks the servers for new chapters.
     case checking
     /// Series being asked, by a pull or the automatic refresh.
     case updating(LibraryRefreshCount)
@@ -77,7 +78,9 @@ struct LibraryPullRefresh: ViewModifier {
     /// The series count while any Library refresh runs; otherwise a pull's own state.
     private var shown: LibraryRefreshStatus? {
         let progress = LibraryRefreshProgress.shared
-        if progress.isRunning, progress.count.total > 0 { return .updating(progress.count) }
+        if progress.isRunning, progress.count.total > 0 {
+            return progress.checkingUpdates ? .checking : .updating(progress.count)
+        }
         if waiting { return .checking }
         return result
     }

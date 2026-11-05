@@ -13,10 +13,18 @@ final class LibraryRefreshProgress {
 
     private(set) var isRunning = false
     private(set) var count = LibraryRefreshCount()
+    /// The Updates check is running: it asks each server for its recent chapters, not series by series, so the pill
+    /// says it is checking rather than holding a count that doesn't move.
+    private(set) var checkingUpdates = false
 
     func begin(total: Int) {
         count = LibraryRefreshCount(total: total)
+        checkingUpdates = false
         isRunning = true
+    }
+
+    func setCheckingUpdates(_ checking: Bool) {
+        checkingUpdates = checking
     }
 
     func advance(by series: Int = 1) {
@@ -25,6 +33,7 @@ final class LibraryRefreshProgress {
 
     func end() {
         isRunning = false
+        checkingUpdates = false
     }
 }
 
@@ -55,7 +64,8 @@ enum LibraryRefresh {
 
     /// `folder` checks the watched folder first. The automatic refresh leaves it out: opening the app checks it already.
     /// Extension series and plugin novels are part of it, so a large Library from one site keeps it running for minutes;
-    /// nothing waits on it but the pill, which counts the series as they answer.
+    /// nothing waits on it but the pill, which counts the series as they answer. Cancelling it (the app going to the
+    /// background) stops the server series and the Updates check, not those.
     /// Returns how many new chapters the Updates check found on Komga, Kavita and OPDS servers, for the pull's pill;
     /// extension series and plugin novels update their Library entries but aren't in that count. Nil when it didn't
     /// run (Downloaded only, or the refresh was cancelled).
@@ -87,11 +97,18 @@ enum LibraryRefresh {
         defer { progress.end() }
         await refreshServerSeries(servers, container: container, progress: progress)
         guard !Task.isCancelled else { return nil }
+        progress.setCheckingUpdates(true)
         let found = await ChapterAlerts.refresh(container: container, notify: false)
+        progress.setCheckingUpdates(false)
         guard !Task.isCancelled else { return nil }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: refreshedAtKey)
-        await ExternalSeriesRefresh.refreshLibrary(container: container, targets: external, progress: progress)
-        await NovelPluginRefresh.refreshLibrary(container: container, targets: novels, progress: progress)
+        // Its own task, so the background cancel doesn't stop it part way, as when it was started after the refresh:
+        // cut short every time, a large Library from one site would start from the top each time and never reach its
+        // last series. The refresh still waits for it, so the pill counts these series too.
+        await Task { @MainActor in
+            await ExternalSeriesRefresh.refreshLibrary(container: container, targets: external, progress: progress)
+            await NovelPluginRefresh.refreshLibrary(container: container, targets: novels, progress: progress)
+        }.value
         return found.new.count
     }
 
