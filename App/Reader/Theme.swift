@@ -161,6 +161,13 @@ extension View {
         background(Theme.background)
     }
 
+    /// The title of a tab's root page (Library, Browse, More): large type inside the bar, on the same row as the bar's
+    /// buttons, so every tab puts its title in the same place. `.large` would put it on a row of its own under the bar,
+    /// and hide it altogether under content pinned to the top, such as Browse's switcher. Pushed pages stay `.inline`.
+    func tabTitle(_ title: String) -> some View {
+        navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+    }
+
     /// A grouped List or Form on the theme's page. Its rows take their colour from `.listRowBackground`:
     /// `Theme.groupedRow`, or clear where a row draws itself.
     func themedList() -> some View {

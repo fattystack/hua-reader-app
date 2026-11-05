@@ -60,8 +60,7 @@ struct BrowseView: View {
             tabContent
             .safeAreaInset(edge: .top, spacing: 0) { tabPicker }
             .themedPage()
-            .navigationTitle("Browse")
-            .navigationBarTitleDisplayMode(.large)
+            .tabTitle("Browse")
             .toolbar {
                 if tab == .sources {
                     ToolbarItemGroup(placement: .topBarTrailing) { languagesMenu }

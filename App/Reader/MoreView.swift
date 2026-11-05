@@ -20,8 +20,9 @@ struct MoreView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
+                    // 20 under the bar, as Library's first card.
                     toggles
-                        .padding(.top, 24)
+                        .padding(.top, 20)
                     MoreGroup("Library", rows: library, value: value)
                     MoreGroup("Settings", rows: settings, value: value)
                     #if DEBUG
@@ -32,8 +33,7 @@ struct MoreView: View {
                 .padding(.bottom, 24)
             }
             .themedPage()
-            .navigationTitle("More")
-            .navigationBarTitleDisplayMode(.large)
+            .tabTitle("More")
         }
     }
 
