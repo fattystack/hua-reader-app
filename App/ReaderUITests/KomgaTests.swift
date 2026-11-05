@@ -34,7 +34,8 @@ final class KomgaTests: ReaderUITestCase {
         let one = page(1, of: 3)
         XCTAssertTrue(one.waitForExistence(timeout: 15))
         snap("32-komga-reader")
-        one.swipeLeft()
+        // Fixture Series is tagged Seinen, so it opens right to left: swiping right is the next page.
+        one.swipeRight()
         XCTAssertTrue(page(2, of: 3).waitForExistence(timeout: 5))
         revealReaderChrome()
         app.buttons["Close"].tap()
@@ -84,7 +85,8 @@ final class KomgaTests: ReaderUITestCase {
         func readerPage(_ number: Int) -> XCUIElement { app.otherElements["Page \(number) of 3"] }
         let one = readerPage(1)
         XCTAssertTrue(one.waitForExistence(timeout: 15))
-        one.swipeLeft()
+        // Tagged Seinen: right to left, so swiping right is the next page.
+        one.swipeRight()
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 5))
 
         // Chapter jumps live in the reader sheet. One step each way reaches the end of this two-chapter series.

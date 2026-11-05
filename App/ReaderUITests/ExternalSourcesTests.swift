@@ -257,9 +257,14 @@ final class ExternalSourcesTests: ReaderUITestCase {
         settings.tap()
         let webtoon = app.buttons["Webtoon"]
         XCTAssertTrue(webtoon.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Left to right"].isSelected)
+        // The fixture series is tagged Shounen, so the automatic mode is right to left, and the sheet says why.
+        XCTAssertTrue(app.buttons["Right to left"].isSelected)
+        let note = app.staticTexts["reader-auto-mode-note"]
+        XCTAssertTrue(note.exists)
+        XCTAssertEqual(note.label, "Picked automatically: the series is tagged Shounen.")
         webtoon.tap()
         XCTAssertTrue(webtoon.isSelected)
+        XCTAssertTrue(note.waitForNonExistence(timeout: 5), "a picked mode needs no explaining")
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 5))
         snap("103-external-reader-webtoon")
         XCTAssertTrue(app.sliders["Brightness"].waitForExistence(timeout: 5))
