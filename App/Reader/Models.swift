@@ -263,6 +263,7 @@ final class SavedSeries {
             context.insert(new)
             return new
         }()
+        if !entry.inLibrary { entry.addedAt = .now }
         entry.inLibrary = true
         try? context.save()
         return entry
