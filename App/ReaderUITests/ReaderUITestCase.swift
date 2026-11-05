@@ -84,21 +84,17 @@ class ReaderUITestCase: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
     }
 
-    /// Browse's ⋯ menu. Switches to the Browse tab when the menu isn't on screen.
-    func openBrowseActions() {
-        let menu = app.buttons["Browse actions"]
-        if !menu.waitForExistence(timeout: 2) { tab("Browse").tap() }
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        menu.tap()
+    /// One of Browse's switcher tabs ("sources", "extensions", "migrate"). Taps Browse in the tab bar until the switcher
+    /// shows: once to select Browse from another tab, and again to pop a page Browse still has pushed.
+    func openBrowseTab(_ name: String) {
+        let button = app.buttons["browse-tab-\(name)"]
+        for _ in 0..<3 where !button.waitForExistence(timeout: 2) { tab("Browse").tap() }
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
     }
 
-    /// Browse's Extensions row. Switches to the Browse tab when the row isn't on screen.
-    func openExtensions() {
-        let row = app.buttons["extensions-row"]
-        if !row.waitForExistence(timeout: 2) { tab("Browse").tap() }
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-    }
+    /// Browse's Extensions tab.
+    func openExtensions() { openBrowseTab("extensions") }
 
     /// Closes the reader settings sheet: Done on the quick sheet, or a drag down from the navigation bar of
     /// the All reader settings or Chapters page.

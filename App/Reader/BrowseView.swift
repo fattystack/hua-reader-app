@@ -2,9 +2,17 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// Migrate lives in Browse's ⋯ menu (UX 12). Extensions has its own row above the source lists.
-private enum BrowseTool: Hashable {
-    case extensions, migrate
+/// The switcher under Browse's title: the installed sources, the Extensions manager and Migrate, each shown in place.
+private enum BrowseTab: Hashable, CaseIterable {
+    case sources, extensions, migrate
+
+    var title: String {
+        switch self {
+        case .sources: "Sources"
+        case .extensions: "Extensions"
+        case .migrate: "Migrate"
+        }
+    }
 }
 
 /// v4 source row metrics: 14pt sides, a 32pt tile, 12pt to the text. The hairline between rows is inset to the text.
@@ -43,26 +51,27 @@ struct BrowseView: View {
     @State private var browser: BrowserRequest?
     @State private var memory = BrowseSourceMemory.load()
     @State private var hiddenLanguages = BrowseLanguages.load()
+    @State private var tab: BrowseTab = .sources
 
     private static let filesDetail = "On this device"
 
     var body: some View {
         NavigationStack(path: $path) {
-            content
+            tabContent
+            .safeAreaInset(edge: .top, spacing: 0) { tabPicker }
             .themedPage()
             .navigationTitle("Browse")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    languagesMenu
-                    if !downloadedOnly { actionsMenu }
+                if tab == .sources {
+                    ToolbarItemGroup(placement: .topBarTrailing) { languagesMenu }
                 }
             }
-            .navigationDestination(for: BrowseTool.self) { tool in
-                switch tool {
-                case .extensions: ExternalSourcesView()
-                case .migrate: MigrateView()
-                }
+            .onChange(of: downloadedOnly, initial: true) {
+                // Migrate's pages are registered inside MigrateView, so leaving the tab also leaves any page it pushed.
+                guard downloadedOnly, tab == .migrate else { return }
+                path = NavigationPath()
+                tab = .sources
             }
             .navigationDestination(for: SourceSettingsRoute.self) { SourceSettingsView(route: $0, memory: $memory) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
@@ -108,16 +117,64 @@ struct BrowseView: View {
         .accessibilityLabel("Source languages")
     }
 
-    private var actionsMenu: some View {
-        Menu {
-            Button("Migrate") { path.append(BrowseTool.migrate) }
-                .accessibilityIdentifier("migrate-menu")
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
+    // MARK: Tabs
+
+    /// Migrate needs a server to move series to, so Downloaded only leaves it out.
+    private var tabs: [BrowseTab] { downloadedOnly ? [.sources, .extensions] : BrowseTab.allCases }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch tab {
+        case .sources: content
+        case .extensions: ExternalSourcesView()
+        case .migrate: MigrateView()
         }
-        .accessibilityLabel("Browse actions")
+    }
+
+    /// Updates waiting across installed extensions and novel plugins, shown on the Extensions tab.
+    private var extensionUpdates: Int { installed.filter(\.hasUpdate).count + novelPlugins.filter(\.hasUpdate).count }
+
+    private var tabPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(tabs, id: \.self) { item in
+                let selected = tab == item
+                Button {
+                    tab = item
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(item.title)
+                        if item == .extensions, extensionUpdates > 0 {
+                            Text("\(extensionUpdates)")
+                                .font(Theme.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Theme.raised, in: Capsule())
+                        }
+                    }
+                    .font(Theme.row.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.label : Theme.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background(selected ? Theme.segmentSelected : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item == .extensions && extensionUpdates > 0
+                                    ? "\(item.title), \(ExternalSources.count(extensionUpdates, "update"))" : item.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("browse-tab-\(item.title.lowercased())")
+            }
+        }
+        .padding(4)
+        .background(Theme.surface, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("browse-tabs")
+        .padding(.horizontal, Theme.margin)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Theme.background)
+        .animation(.snappy(duration: 0.2), value: tab)
     }
 
     private struct SourceLanguage: Hashable {
@@ -198,10 +255,6 @@ struct BrowseView: View {
         let filtering = !searchTerm.isEmpty
         if filtering {
             searchAllRow
-        } else {
-            extensionsRow
-                .padding(.horizontal, Theme.margin)
-                .padding(.top, Theme.margin)
         }
         ForEach(sections(rows)) { section in
             sectionHeader(section.title)
@@ -252,41 +305,6 @@ struct BrowseView: View {
 
     private func sectionHeader(_ title: String) -> some View {
         BrowseSectionHeader(title: title)
-    }
-
-    /// One row that opens the Extensions manager, with the number of installed sources that have an update waiting.
-    private var extensionsRow: some View {
-        let updates = installed.filter(\.hasUpdate).count + novelPlugins.filter(\.hasUpdate).count
-        let shape = RoundedRectangle(cornerRadius: Theme.groupRadius, style: .continuous)
-        return Button {
-            path.append(BrowseTool.extensions)
-        } label: {
-            HStack(spacing: BrowseRow.gap) {
-                Image(systemName: "puzzlepiece.extension")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.label)
-                    .frame(width: BrowseRow.tile, height: BrowseRow.tile)
-                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Extensions")
-                        .font(Theme.row.weight(.semibold))
-                    if updates > 0 {
-                        Text("\(ExternalSources.count(updates, "update")) available")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                RowChevron()
-            }
-            .padding(BrowseRow.padding)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.browseRow)
-        .clipShape(shape)
-        .background(Theme.surface, in: shape)
-        .accessibilityIdentifier("extensions-row")
     }
 
     /// The row that runs the same search as submitting the field, shown while a query is being typed.

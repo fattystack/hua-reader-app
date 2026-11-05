@@ -4,7 +4,8 @@ import SwiftUI
 
 private struct MigrateSeries: Hashable { let name: String }
 
-/// Library series that came from a server (they carry a series name), ready to move to another source.
+/// Browse's Migrate tab: library series that came from a server (they carry a series name), ready to move to another
+/// source.
 struct MigrateView: View {
     @Query private var comics: [ComicRecord]
 
@@ -44,8 +45,6 @@ struct MigrateView: View {
             }
         }
         .themedList()
-        .navigationTitle("Migrate")
-        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: MigrateSeries.self) { MigrateTargetView(seriesName: $0.name) }
     }
 }

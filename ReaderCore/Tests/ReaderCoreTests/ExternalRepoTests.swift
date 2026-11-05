@@ -144,6 +144,7 @@ import Testing
         #expect(sections[0].sources.map(\.name) == ["All", "Both"])
         #expect(sections[1].sources.map(\.name) == ["Alpha", "Zeta"])
         #expect(ExtensionLanguage.sectionKey(["pt-BR"]) == "pt")
+        #expect(ExtensionLanguage.sectionKey(["", "fr"]) == "fr", "blank codes are skipped, as in of(_:)")
     }
 
     @Test func protobufApkURLIsRead() throws {

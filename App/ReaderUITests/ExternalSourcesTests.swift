@@ -148,7 +148,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
-        tab("Browse").tap()
+        openBrowseTab("sources")
         XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
         let row = app.buttons["external-source-fixture.a"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -229,7 +229,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
 
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         app.buttons["Fixture Popular One"].tap()
         XCTAssertTrue(app.staticTexts["Fixture Author"].waitForExistence(timeout: 10))
@@ -305,7 +305,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         openFixtureRepo(extra)
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         app.buttons["Fixture Popular One"].tap()
         let chapter = app.buttons["Chapter 1"]
@@ -320,7 +320,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         openFixtureRepo(["-UITestSlowPages"])
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         app.buttons["Fixture Popular One"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
@@ -348,7 +348,7 @@ final class ExternalSourcesTests: ReaderUITestCase {
         openFixtureRepo(["-UITestSlowPages"])
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         app.buttons["Fixture Popular One"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1,'")).firstMatch
