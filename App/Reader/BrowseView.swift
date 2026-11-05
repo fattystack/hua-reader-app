@@ -52,20 +52,17 @@ struct BrowseView: View {
     @State private var memory = BrowseSourceMemory.load()
     @State private var hiddenLanguages = BrowseLanguages.load()
     @State private var tab: BrowseTab = .sources
+    @FocusState private var searchFocused: Bool
 
     private static let filesDetail = "On this device"
 
     var body: some View {
         NavigationStack(path: $path) {
             tabContent
-            .safeAreaInset(edge: .top, spacing: 0) { tabPicker }
+            .topChrome { tabPicker }
             .themedPage()
             .tabTitle("Browse")
-            .toolbar {
-                if tab == .sources {
-                    ToolbarItemGroup(placement: .topBarTrailing) { languagesMenu }
-                }
-            }
+            .toolbar { toolbar }
             .onChange(of: downloadedOnly, initial: true) {
                 // Migrate's pages are registered inside MigrateView, so leaving the tab also leaves any page it pushed.
                 guard downloadedOnly, tab == .migrate else { return }
@@ -95,6 +92,19 @@ struct BrowseView: View {
 
     // MARK: Toolbar
 
+    /// The globe draws its own glass, the same circle as Library's closed ☰ pill; on iOS 26 the item's shared
+    /// background would add a second one around it.
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if tab == .sources {
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .topBarTrailing) { languagesMenu }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { languagesMenu }
+            }
+        }
+    }
+
     /// The globe: one check per language among the installed sources. An unchecked language leaves the list and the search.
     private var languagesMenu: some View {
         Menu {
@@ -110,8 +120,11 @@ struct BrowseView: View {
             }
         } label: {
             Image(systemName: "globe")
-                .font(.body.weight(.medium))
-                .frame(width: 44, height: 44)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.label)
+                .frame(width: LibraryHeaderMenu.closedWidth, height: LibraryHeaderMenu.closedWidth)
+                .contentShape(Circle())
+                .chromeGlass(in: Circle(), interactive: true)
         }
         .accessibilityLabel("Source languages")
     }
@@ -155,7 +168,8 @@ struct BrowseView: View {
                     .foregroundStyle(selected ? Theme.label : Theme.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 36)
-                    .background(selected ? Theme.segmentSelected : .clear, in: Capsule())
+                    // The chosen tab's pill is the tab bar's own, so the switcher reads as the same glass.
+                    .background(selected ? Theme.tabBarPill : .clear, in: Capsule())
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -166,13 +180,11 @@ struct BrowseView: View {
             }
         }
         .padding(4)
-        .background(Theme.surface, in: Capsule())
+        .chromeGlass(in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browse-tabs")
         .padding(.horizontal, Theme.margin)
         .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .background(Theme.background)
         .animation(.snappy(duration: 0.2), value: tab)
     }
 
@@ -208,7 +220,7 @@ struct BrowseView: View {
             // Lazy: global search can return hundreds of results across sources, and each row starts loading its
             // cover as soon as it is built.
             LazyVStack(alignment: .leading, spacing: 0) {
-                BrowseSearchField(text: $query) { Task { await search() } }
+                ThemedSearchField(text: $query, prompt: "Search all sources", focus: $searchFocused) { Task { await search() } }
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)
                 if let results {
@@ -702,44 +714,6 @@ private struct SourceListRow: Identifiable {
 }
 
 // MARK: - v4 pieces
-
-/// The in-content search field: magnifier, 17pt placeholder, and a clear button once there is text.
-private struct BrowseSearchField: View {
-    @Binding var text: String
-    let onSubmit: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.secondary)
-                .accessibilityHidden(true)
-            TextField("Search all sources", text: $text)
-                .font(.body)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .onSubmit(onSubmit)
-                .accessibilityLabel("Search all sources")
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.body)
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 32, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear text")
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, text.isEmpty ? 12 : 4)
-        .frame(height: 44)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
-    }
-}
 
 /// An inset grouped card: rows on the surface colour, r16 corners, 20pt side margins.
 private struct BrowseCard<Content: View>: View {
