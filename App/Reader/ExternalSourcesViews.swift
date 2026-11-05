@@ -543,36 +543,39 @@ struct ExternalRepoDetailView: View {
             if let loaded {
                 let shown = loaded.visible(includeNSFW: showAdult).filter {
                     query.isEmpty || $0.name.localizedStandardContains(query)
-                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                }
                 if shown.isEmpty && !query.isEmpty {
                     ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
                 }
-                Section {
-                    ForEach(shown) { item in
-                        HStack(spacing: 12) {
-                            SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
-                            VStack(alignment: .leading) {
-                                Text(item.name)
-                                ExternalSources.detailLine(adult: item.adultTag,
-                                                           Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
-                                                               .foregroundStyle(.secondary))
+                // One section per language: Multi, English, the other big languages, then the rest by name.
+                ForEach(ExtensionLanguage.sections(shown)) { section in
+                    Section(section.title) {
+                        ForEach(section.sources) { item in
+                            HStack(spacing: 12) {
+                                SourceIcon(url: item.iconLink(repoIndex: loaded.url), file: ExternalSources.root.appending(path: "\(item.packageName)/icon.png"), name: item.name)
+                                VStack(alignment: .leading) {
+                                    Text(item.name)
+                                    ExternalSources.detailLine(adult: item.adultTag,
+                                                               Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
+                                                                   .foregroundStyle(.secondary))
+                                }
+                                Spacer()
+                                trailing(for: item)
                             }
-                            Spacer()
-                            trailing(for: item)
-                        }
-                        .swipeActions {
-                            if let record = record(for: item), isOwn(record) {
-                                Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            .swipeActions {
+                                if let record = record(for: item), isOwn(record) {
+                                    Button("Uninstall", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                                }
                             }
-                        }
-                        .contextMenu {
-                            if let record = record(for: item), isOwn(record) {
-                                Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                            .contextMenu {
+                                if let record = record(for: item), isOwn(record) {
+                                    Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(record, in: context) }
+                                }
                             }
                         }
                     }
+                    .listRowBackground(Theme.groupedRow)
                 }
-                .listRowBackground(Theme.groupedRow)
             } else if let error {
                 ContentUnavailableView("Couldn’t load", systemImage: "wifi.exclamationmark", description: Text(error))
                     .listRowBackground(Theme.groupedRow)
