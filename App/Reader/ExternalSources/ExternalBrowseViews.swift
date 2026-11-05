@@ -591,6 +591,15 @@ private struct ExternalSeriesDetail: View {
             summary: parsed.summary, alternativeTitles: parsed.alternativeTitles, stats: parsed.stats)
     }
 
+    /// The series' genres and its package's language, for the reader's automatic mode. A package of several
+    /// languages says "all", which names no style.
+    private var readingHints: SeriesReadingHints {
+        SeriesReadingHints(
+            genres: SeriesReadingHints.genres(from: series.genre),
+            language: extensions.first { $0.pkg == route.pkg }?.lang
+        )
+    }
+
     /// The package's own screen for this series' source, searching for a genre held on the page. The search is the
     /// source's text search: the engine has no genre filters to set.
     private var genreSearch: ((String) -> AnyView)? {
@@ -841,6 +850,7 @@ private struct ExternalSeriesDetail: View {
                 errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)",
+                hints: readingHints,
                 // Finishing the chapter (the end card, or a pull past the last page) marks this one chapter read.
                 // Extension series have no tracking to sync.
                 chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: true, syncsTracking: false,

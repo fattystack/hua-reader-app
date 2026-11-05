@@ -348,6 +348,7 @@ struct KomgaBooksView: View {
                 },
                 visit: { [book] page in recordVisit(book, page: page) },
                 title: book.title, series: route.series.title, modeKey: "komga:\(server.source.id):\(route.series.id)",
+                hints: series.readingHints,
                 chapters: komgaChapterLinks, chapterID: book.id,
                 onOpenChapter: { id, motion in
                     guard let next = books.first(where: { $0.id == id }) else { return }
@@ -605,6 +606,8 @@ struct RemoteReaderView: View {
     let series: String?
     /// The reading mode picked here is kept under this key; nil starts from the default every time.
     let modeKey: String?
+    /// What the series says about how it is read (genres, language, a stated direction), for the automatic mode.
+    let hints: SeriesReadingHints
     /// Series chapters in any order. Empty means this opening is the only chapter.
     var chapters: [ReaderChapterLink] = []
     var chapterID: String = ""
@@ -650,6 +653,8 @@ struct RemoteReaderView: View {
     @State private var mode = ReadingMode.ltr
     /// The mode was guessed from fewer than three page shapes, and nobody has picked one since.
     @State private var guessingMode = false
+    /// Why the automatic mode is the one showing, for the Reading sheet. Nil once a mode is picked or saved.
+    @State private var autoExplanation: String?
     /// Hidden when the chapter opens. A center tap shows the bars. The loading cover keeps its own close button.
     @State private var chrome = false
     @State private var showDisplay = false
@@ -670,7 +675,7 @@ struct RemoteReaderView: View {
         cache: String?, count: Int, start: Int, parallel: Int = 1,
         fetch: @escaping (Int) async throws -> Data, save: @escaping (Int) async throws -> Void,
         finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in }, errorTitle: String = "Couldn't load from server",
-        title: String? = nil, series: String? = nil, modeKey: String? = nil,
+        title: String? = nil, series: String? = nil, modeKey: String? = nil, hints: SeriesReadingHints = .none,
         chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true, syncsTracking: Bool = true,
         onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
         arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
@@ -687,6 +692,7 @@ struct RemoteReaderView: View {
         self.title = title
         self.series = series
         self.modeKey = modeKey
+        self.hints = hints
         self.chapters = chapters
         self.chapterID = chapterID.isEmpty ? (cache ?? title ?? "") : chapterID
         self.recordsRead = recordsRead
@@ -702,7 +708,7 @@ struct RemoteReaderView: View {
     init(
         cache: String?, count: Int, start: Int, source: ServerSource, pageURL: @escaping (Int) -> URL?,
         save: @escaping (Int) async throws -> Void, finished: @escaping () -> Void = {}, visit: @escaping (Int) -> Void = { _ in },
-        title: String? = nil, series: String? = nil, modeKey: String? = nil,
+        title: String? = nil, series: String? = nil, modeKey: String? = nil, hints: SeriesReadingHints = .none,
         chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true,
         onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
         arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
@@ -711,7 +717,7 @@ struct RemoteReaderView: View {
             guard let url = pageURL(index) else { throw ServerError.network("Invalid page link.") }
             // The reader keeps each page in its own folder, so pages stay out of the saved answers.
             return try await ServerClient.data(url, source: source, cache: .none)
-        }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey,
+        }, save: save, finished: finished, visit: visit, title: title, series: series, modeKey: modeKey, hints: hints,
            chapters: chapters, chapterID: chapterID, recordsRead: recordsRead, onOpenChapter: onOpenChapter,
            arriving: arriving, arrivalMotion: arrivalMotion)
     }
@@ -806,6 +812,7 @@ struct RemoteReaderView: View {
                 mode: Binding(get: { mode }, set: { pick in
                     mode = pick
                     guessingMode = false
+                    autoExplanation = nil
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
@@ -819,6 +826,7 @@ struct RemoteReaderView: View {
                 cropBorders: readerOverrideBinding($settings, scope: modeKey, keyPath: \.cropBorders, fallback: cropDefault),
                 appScheme: colorScheme,
                 scopeTitle: modeKey == nil ? nil : seriesName ?? title ?? "this book",
+                autoExplanation: autoExplanation,
                 bookmarks: chapterID.isEmpty ? [] : RemoteBookmarks.pages(chapterID),
                 jump: { goTo($0); showDisplay = false },
                 chapters: sequence.ordered,
@@ -1073,7 +1081,7 @@ struct RemoteReaderView: View {
         Task { try? await save(last) }
     }
 
-    /// The saved mode for the series, else the user's fixed default. Nil leaves it to `guessedMode`.
+    /// The saved mode for the series, else the user's fixed default. Nil leaves it to `detectedMode`.
     private func chosenMode() -> ReadingMode? {
         if let modeKey, let saved = UserDefaults.standard.string(forKey: Self.modeDefaultsKey(modeKey)).flatMap(ReadingMode.init(rawValue:)) {
             return saved
@@ -1081,10 +1089,16 @@ struct RemoteReaderView: View {
         return UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey).flatMap(ReadingMode.init(rawValue:))
     }
 
-    /// A guess from the page shapes known so far.
-    /// Streamed books always read left to right before modes existed, so only the webtoon guess changes that.
-    private func guessedMode() -> ReadingMode {
-        ReadingMode.suggested(for: Array(sizes.values)) == .vertical ? .vertical : .ltr
+    /// A guess from what the series says about itself and the page shapes known so far. Streamed books always read
+    /// left to right before modes existed, so that stays the fallback when nothing names another mode.
+    private func detectedMode() -> DetectedReadingMode {
+        ReadingMode.detected(hints: hints, pages: Array(sizes.values), fallback: .ltr)
+    }
+
+    private func applyDetectedMode() {
+        let detected = detectedMode()
+        mode = detected.mode
+        autoExplanation = detected.explanation
     }
 
     /// Shows the book once the page it opens on is in. Once: a Retry runs `open` again and must not send the reader
@@ -1094,8 +1108,9 @@ struct RemoteReaderView: View {
         if let chosen = chosenMode() {
             mode = chosen
         } else {
-            mode = guessedMode()
-            guessingMode = sizes.count < min(3, count)
+            applyDetectedMode()
+            // A vertical mode the series states needs no second look at the pages; a paged one gives way to strips.
+            guessingMode = hints.declared?.isVertical != true && sizes.count < min(3, count)
         }
         page = first
         sent = first
@@ -1150,7 +1165,7 @@ struct RemoteReaderView: View {
                 // three pages are in, as long as the reader is still on the page it opened on.
                 if guessingMode, sizes.count >= min(3, count) {
                     guessingMode = false
-                    if page == first { mode = guessedMode() }
+                    if page == first { applyDetectedMode() }
                 }
             }
             // Pages already downloaded are shown even when a later page fails.

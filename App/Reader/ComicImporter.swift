@@ -271,6 +271,8 @@ enum ComicImporter {
                 destinations.append(destination)
             }
             try ComicArchive.extract(pages: entries, from: file.url, to: destinations)
+            // A tagged CBZ says whether it is manga, a webtoon or a comic; the reading mode starts from that.
+            let hints = ComicInfo.hints(inArchiveAt: file.url)
             var stored: [StoredPage] = []
             stored.reserveCapacity(entries.count)
             for (index, name) in names.enumerated() {
@@ -279,7 +281,8 @@ enum ComicImporter {
                 progress(index + 1, entries.count)
             }
             return try finish(
-                id: id, title: title, source: "cbz", pages: stored, directory: directory, libraryRoot: libraryRoot
+                id: id, title: title, source: "cbz", pages: stored, directory: directory, libraryRoot: libraryRoot,
+                hints: hints
             )
         } catch {
             try? FileManager.default.removeItem(at: directory)
@@ -379,7 +382,8 @@ enum ComicImporter {
         source: String,
         pages: [StoredPage],
         directory: URL,
-        libraryRoot: URL
+        libraryRoot: URL,
+        hints: SeriesReadingHints = .none
     ) throws -> BuiltComic {
         guard let first = pages.first, let firstURL = pageDestination(directory: directory, name: first.file) else {
             throw ComicArchiveError.noImages
@@ -394,7 +398,8 @@ enum ComicImporter {
         try FileManager.default.moveItem(at: directory, to: LibraryFiles.directory(id: id, root: libraryRoot))
         let mode = ReadingMode.forNewImport(
             preference: UserDefaults.standard.string(forKey: ReadingMode.defaultPreferenceKey),
-            pages: pages.map(\.pixelSize)
+            pages: pages.map(\.pixelSize),
+            hints: hints
         )
         return BuiltComic(
             id: id,
