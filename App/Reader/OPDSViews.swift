@@ -416,7 +416,9 @@ private struct KavitaSeriesScreen: View {
         .task(id: entries.count) {
             // The page shows the chapters, so none of them is new on the Library card any more.
             guard let saved, entries.count > 0 else { return }
-            let counted = saved.chapterCount != entries.count
+            // Only a whole feed is a count: with pages still to load (`onLoadMore`), the Library refresh, which counts
+            // every page, would take the rest for new chapters.
+            let counted = onLoadMore == nil && saved.chapterCount != entries.count
             if counted { saved.chapterCount = entries.count }
             if saved.markChaptersSeen() || counted { try? modelContext.save() }
         }
