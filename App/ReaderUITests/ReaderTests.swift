@@ -111,17 +111,11 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.isSelected)
         snap("23-reader-overlay-controls")
 
-        app.buttons["More settings"].tap()
-        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        pick("White", in: "Background")
-        snap("25-reader-display-sheet")
-        pick("Black", in: "Background")
-
         let night = app.switches["Night light"]
         XCTAssertTrue(night.waitForExistence(timeout: 5))
         XCTAssertEqual(night.value as? String, "0")
-        night.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() // the switch, not the label
-        XCTAssertTrue(app.sliders["Warmth"].waitForExistence(timeout: 5))
+        night.tap()
+        XCTAssertEqual(night.value as? String, "1")
 
         dismissReaderSheet()
         XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
@@ -136,19 +130,8 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(ltr.waitForExistence(timeout: 5))
         snap("24-reader-mode-reopened")
         XCTAssertTrue(ltr.isSelected)
-        app.buttons["More settings"].tap()
         XCTAssertTrue(app.switches["Night light"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
-        app.switches["Night light"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-    }
-
-    /// Chooses `option` from a settings row's menu.
-    private func pick(_ option: String, in row: String) {
-        app.buttons[row].tap()
-        let item = app.buttons[option]
-        XCTAssertTrue(item.waitForExistence(timeout: 5), option)
-        item.tap()
-        XCTAssertTrue(app.buttons[row].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons[row].value as? String, option)
+        app.switches["Night light"].tap()
     }
 }

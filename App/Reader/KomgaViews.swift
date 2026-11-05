@@ -835,8 +835,6 @@ struct RemoteReaderView: View {
                 jump: { goTo($0); showDisplay = false },
                 chapters: sequence.ordered,
                 currentChapterID: chapterID,
-                previousChapter: previousChapter,
-                nextChapter: nextChapter,
                 openChapter: { link, motion in openNeighbor(link.id, motion: motion) }
             )
         }
@@ -875,8 +873,8 @@ struct RemoteReaderView: View {
         .fullScreenReader()
     }
 
-    /// Scale, background and crop borders are the series' choices over the More > Reader defaults, which
-    /// "More settings" edits too. Brightness is the app-wide value.
+    /// Scale, background and crop borders are the series' choices over the More > Reader defaults.
+    /// Brightness and night light are app-wide.
     private var display: ReaderDisplaySettings {
         settings.sheetChoices.display(
             background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,

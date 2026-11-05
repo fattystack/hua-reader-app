@@ -65,8 +65,8 @@ final class BookmarkTests: ReaderUITestCase {
         openSampleChrome()
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
         app.buttons["Reader settings"].tap()
-        XCTAssertTrue(app.buttons["More settings"].waitForExistence(timeout: 5))
-        app.buttons["More settings"].tap()
+        XCTAssertTrue(app.buttons["Bookmarks"].waitForExistence(timeout: 5))
+        app.buttons["Bookmarks"].tap()
         XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: 5))
         snap("41-reader-bookmarks-list")
     }

@@ -53,7 +53,7 @@ final class ReaderChromeTests: ReaderUITestCase {
 
         app.buttons["Reader settings"].tap()
         for label in ["Left to right", "Right to left", "Vertical", "Webtoon", "Fit screen", "Fit width", "Original",
-                      "Black background", "Gray background", "White background", "All chapters", "More settings", "Done"] {
+                      "Black background", "Gray background", "White background", "All chapters", "Done"] {
             XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
         }
         XCTAssertTrue(app.staticTexts["Reading"].exists)
@@ -63,19 +63,21 @@ final class ReaderChromeTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Black background"].isSelected)
         XCTAssertTrue(app.sliders["Brightness"].exists)
         XCTAssertEqual(app.switches["Crop borders"].value as? String, "0")
-        XCTAssertFalse(app.switches["Night light"].exists)
+        XCTAssertEqual(app.switches["Night light"].value as? String, "0")
         XCTAssertFalse(app.sliders["Page"].exists) // the page bar hides while the sheet is open
-        // A one-chapter series: both jumps are present but off.
-        XCTAssertFalse(app.buttons["previous-chapter"].isEnabled)
-        XCTAssertFalse(app.buttons["next-chapter"].isEnabled)
+        // Chapter jumps are the bottom bar's arrows, and the other defaults live in More > Reader.
+        XCTAssertFalse(app.buttons["Previous chapter"].exists)
+        XCTAssertFalse(app.buttons["Next chapter"].exists)
+        XCTAssertFalse(app.buttons["More settings"].exists)
+        XCTAssertFalse(app.buttons["Bookmarks"].exists) // nothing bookmarked yet
         // Top to bottom: mode tiles, brightness, the card, chapters, the footer.
         XCTAssertLessThan(app.buttons["Webtoon"].frame.maxY, app.sliders["Brightness"].frame.minY)
         XCTAssertLessThan(app.sliders["Brightness"].frame.maxY, app.buttons["Fit screen"].frame.minY)
         XCTAssertLessThan(app.buttons["Fit screen"].frame.maxY, app.buttons["Black background"].frame.minY)
         XCTAssertLessThan(app.buttons["Black background"].frame.maxY, app.switches["Crop borders"].frame.minY)
-        XCTAssertLessThan(app.switches["Crop borders"].frame.maxY, app.buttons["All chapters"].frame.minY)
-        XCTAssertLessThan(app.buttons["All chapters"].frame.maxY, app.buttons["More settings"].frame.minY)
-        XCTAssertTrue(app.staticTexts["Saved for Sample Manga only"].exists)
+        XCTAssertLessThan(app.switches["Crop borders"].frame.maxY, app.switches["Night light"].frame.minY)
+        XCTAssertLessThan(app.switches["Night light"].frame.maxY, app.buttons["All chapters"].frame.minY)
+        XCTAssertLessThan(app.buttons["All chapters"].frame.maxY, app.staticTexts["Saved for Sample Manga only"].frame.minY)
         snap("26-reader-quick-sheet")
 
         // Each control changes the page behind the sheet and is remembered for the series.
@@ -97,18 +99,17 @@ final class ReaderChromeTests: ReaderUITestCase {
         app.buttons["Fit screen"].tap()
         app.switches["Crop borders"].tap()
 
-        app.buttons["More settings"].tap()
-        XCTAssertTrue(app.switches["Keep screen on"].waitForExistence(timeout: 5))
-        for (row, value) in [("Mode", "Automatic"), ("Direction", "Right to left"), ("Scale", "Fit screen"),
-                             ("Tap zones", "Left and right"), ("Side padding", "0%"), ("Background", "Black")] {
-            XCTAssertEqual(app.buttons[row].value as? String, value, row)
-        }
-        XCTAssertEqual(app.switches["Crop borders"].value as? String, "0")
-        XCTAssertEqual(app.switches["Keep screen on"].value as? String, "1")
-        XCTAssertFalse(app.sliders["Brightness"].exists)
-        XCTAssertTrue(app.switches["Night light"].exists)
-        XCTAssertFalse(app.sliders["Warmth"].exists)
-        snap("27-reader-all-settings")
+        // Night light is the app-wide switch: on here, it is on in More > Reader too.
+        app.switches["Night light"].tap()
+        XCTAssertEqual(app.switches["Night light"].value as? String, "1")
+        dismissReaderSheet()
+        XCTAssertTrue(app.sliders["Page"].waitForExistence(timeout: 5))
+        app.buttons["Reader settings"].tap()
+        XCTAssertTrue(app.switches["Night light"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["Night light"].value as? String, "1")
+        app.switches["Night light"].tap()
+        XCTAssertEqual(app.switches["Night light"].value as? String, "0")
+        dismissReaderSheet()
     }
 
     func testAllChaptersListsTheSeries() {
