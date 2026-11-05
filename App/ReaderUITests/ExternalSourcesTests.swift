@@ -75,6 +75,55 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(text("Sample Source A").waitForExistence(timeout: 10))
     }
 
+    /// The second fixture repository: language chips limited to the big languages plus Multi, and the red 18+ tags.
+    private func openLanguageRepo(showAdult: Bool) {
+        let adult = showAdult ? ["-externalSourcesShowAdult", "YES"] : []
+        app.launchArguments = ["-UITestReset", "-UITestExternalRepoFixture"] + adult + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        openExtensions()
+        app.buttons["Add repository"].tap()
+        app.alerts.firstMatch.buttons["I understand"].tap()
+        let field = app.textFields["repoLinkField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("https://external.test/repo2/repo.json\n")
+        XCTAssertTrue(text("Name, Language Fixture").waitForExistence(timeout: 10))
+        app.buttons["confirmRepo"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Language Fixture")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(text("Sample English").waitForExistence(timeout: 10))
+    }
+
+    func testLanguageChipsAndAdultTags() {
+        openLanguageRepo(showAdult: false)
+        for chip in ["All", "EN", "JP", "KR", "Multi"] {
+            XCTAssertTrue(app.buttons[chip].exists, "\(chip) chip")
+        }
+        for code in ["CHN", "SP", "AR", "JA"] {
+            XCTAssertFalse(app.buttons[code].exists, "no \(code) chip")
+        }
+        XCTAssertTrue(text("Some 18+").exists, "mixed source tagged")
+        XCTAssertTrue(text("Sample Arabic").exists, "other languages list under All")
+        XCTAssertFalse(text("Sample Adult").exists, "adult source hidden while 18+ is off")
+        snap("93b-external-languages")
+
+        app.buttons["JP"].tap()
+        XCTAssertTrue(text("Sample Japanese").waitForExistence(timeout: 5))
+        XCTAssertFalse(text("Sample English").exists)
+        snap("93c-external-language-jp")
+        app.buttons["Multi"].tap()
+        XCTAssertTrue(text("Sample Multi").waitForExistence(timeout: 5))
+        XCTAssertFalse(text("Sample Japanese").exists)
+        snap("93d-external-language-multi")
+
+        app.terminate()
+        openLanguageRepo(showAdult: true)
+        XCTAssertTrue(text("Sample Adult").waitForExistence(timeout: 5))
+        XCTAssertTrue(text("18+ · EN").exists, "adult source tagged")
+        snap("93e-external-adult-shown")
+    }
+
     func testInstallAndUninstall() {
         openFixtureRepo()
         app.buttons["install-fixture.a"].tap()

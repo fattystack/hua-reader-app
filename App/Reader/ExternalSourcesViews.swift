@@ -142,7 +142,7 @@ struct ExternalSourcesView: View {
                                 SourceIcon(url: ExternalPackage(item).icon, file: ExternalPackage(item).iconFile, name: item.name)
                                 VStack(alignment: .leading) {
                                     Text(item.name)
-                                    ExternalSources.detailLine(adult: item.nsfw ? "18+" : nil,
+                                    ExternalSources.detailLine(adult: ExternalSource.adultTag(nsfw: item.nsfw, mixed: item.mixedContent),
                                                                Text(item.hasUpdate ? "Update available · \(item.updateVersionName)" : "Installed · \(item.versionName)")
                                                                    .foregroundStyle(item.hasUpdate ? Theme.accent : .secondary))
                                 }
@@ -557,7 +557,7 @@ struct ExternalRepoDetailView: View {
                         .listRowBackground(Color.clear)
                     }
                 }
-                let shown = loaded.visible(includeNSFW: showAdult).filter {
+                let shown = listed.filter {
                     (language == nil || ExtensionLanguage.of($0.languages) == language) && (query.isEmpty || $0.name.localizedStandardContains(query))
                 }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 if shown.isEmpty && !query.isEmpty {

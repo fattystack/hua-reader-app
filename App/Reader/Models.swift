@@ -357,6 +357,8 @@ final class InstalledExtensionRecord {
     var fingerprint: String = ""
     var lang: String = ""
     var nsfw: Bool = false
+    /// The index rated the package mixed (some adult titles); tagged "Some 18+".
+    var mixedContent: Bool = false
     var sourceCount: Int = 0
     /// Icon link from the repository at install; "" for installs before this was recorded.
     var iconURL: String = ""
@@ -389,6 +391,7 @@ final class InstalledExtensionRecord {
         self.fingerprint = Self.normalised(fingerprint)
         lang = source.languageLabel
         nsfw = source.nsfw
+        mixedContent = source.mixedContent
         sourceCount = source.sourceCount
         iconURL = URL(string: repoURL).map { source.iconLink(repoIndex: $0).absoluteString } ?? ""
         installedAt = .now

@@ -49,7 +49,9 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var shortLanguage: String { ExtensionLanguage.shortLabel(languages) }
 
     /// "18+" for adult packages, "Some 18+" for mixed ones, nil otherwise.
-    public var adultTag: String? { nsfw ? "18+" : mixedContent ? "Some 18+" : nil }
+    public var adultTag: String? { Self.adultTag(nsfw: nsfw, mixed: mixedContent) }
+
+    public static func adultTag(nsfw: Bool, mixed: Bool) -> String? { nsfw ? "18+" : mixed ? "Some 18+" : nil }
 }
 
 /// The few languages a repository list filters by. Packages in any other single language show under All only.
