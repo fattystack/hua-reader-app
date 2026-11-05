@@ -97,7 +97,7 @@ class ReaderUITestCase: XCTestCase {
     func openExtensions() { openBrowseTab("extensions") }
 
     /// Closes the reader settings sheet: Done on the quick sheet, or a drag down from the navigation bar of
-    /// the All reader settings or Chapters page.
+    /// the Bookmarks or Chapters page.
     func dismissReaderSheet() {
         var fromPage = false
         for title in ["Bookmarks", "Chapters"] {

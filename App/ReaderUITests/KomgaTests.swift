@@ -97,11 +97,12 @@ final class KomgaTests: ReaderUITestCase {
             XCTAssertTrue(button.isEnabled)
             button.tap()
             let deadline = Date().addingTimeInterval(20)
+            // The arrow greys out once the reader reaches that end. The bar can hide after a chapter change, so each
+            // round brings it back before waiting on the arrow again.
             while Date() < deadline {
                 if !app.buttons[label].exists { revealReaderChrome() }
-                let again = app.buttons[label]
-                if again.waitForExistence(timeout: 2), !again.isEnabled { return }
-                Thread.sleep(forTimeInterval: 0.3)
+                let greyed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == false"), object: app.buttons[label])
+                if XCTWaiter().wait(for: [greyed], timeout: 2) == .completed { return }
             }
             XCTFail("\(label) never reached the other end of the series")
         }

@@ -99,7 +99,7 @@ final class ReaderChromeTests: ReaderUITestCase {
         app.buttons["Fit screen"].tap()
         app.switches["Crop borders"].tap()
 
-        // Night light is the app-wide switch: on here, it is on in More > Reader too.
+        // Night light is the app-wide switch, so it stays on when the sheet is reopened.
         app.switches["Night light"].tap()
         XCTAssertEqual(app.switches["Night light"].value as? String, "1")
         dismissReaderSheet()
