@@ -282,8 +282,9 @@ extension BackupArchive {
     public static let folderName = "Backups"
 
     /// "Reader 2026-11-05.mrbackup" for the day of `date`, then "Reader 2026-11-05 2.mrbackup" and on while `isTaken`
-    /// says a name is used, so a second backup on the same day never replaces the first.
-    public static func fileName(for date: Date, calendar: Calendar = .current, isTaken: (String) -> Bool) -> String {
+    /// says a name is used, so a second backup on the same day never replaces the first. Gregorian whatever the device
+    /// calendar, so a Japanese or Buddhist calendar doesn't put an era year in the name; the day is still the local one.
+    public static func fileName(for date: Date, calendar: Calendar = Calendar(identifier: .gregorian), isTaken: (String) -> Bool) -> String {
         let day = calendar.dateComponents([.year, .month, .day], from: date)
         func padded(_ value: Int?, _ width: Int) -> String {
             let digits = String(value ?? 0)

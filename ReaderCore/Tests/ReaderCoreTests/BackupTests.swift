@@ -109,5 +109,7 @@ import Testing
         #expect(BackupArchive.fileName(for: date, calendar: calendar) { _ in false } == "Reader 2026-11-05.mrbackup")
         let taken: Set = ["Reader 2026-11-05.mrbackup", "Reader 2026-11-05 2.mrbackup"]
         #expect(BackupArchive.fileName(for: date, calendar: calendar) { taken.contains($0) } == "Reader 2026-11-05 3.mrbackup")
+        // The default is Gregorian in the local time zone, so the year is 2026 on either side of midnight UTC.
+        #expect(BackupArchive.fileName(for: date) { _ in false }.hasPrefix("Reader 2026-11-0"))
     }
 }
