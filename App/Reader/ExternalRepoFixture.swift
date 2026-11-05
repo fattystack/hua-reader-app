@@ -16,7 +16,7 @@ final class ExternalRepoFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static let index = "H4sIAAAAAAAA/+PiccusKCktSlUISi3IVxLnEs0oKSkottLXT60oSS3KS8zRK0ktLpFyMDA0MjYxNTO3sExMSk5JTSOVv4rtJCOXIxd/cGJuQU6qQnB+aVFyqoKjEGcaxH69RA0eIzZDPRM9QyMLRidxDkYhdLVSTKl5mEY4IYxIImSEkxRTWhGmEc4II5KRjGDGZoQzyBUAAjG9fTYBAAA="
 
     /// A second repository at /repo2/ for the language and 18+ tags: English, Japanese (rated mixed), English and
-    /// Spanish (Multi), Korean, Arabic (no chip of its own) and an adult English source.
+    /// Spanish (Multi), Korean, Arabic (tagged with its own code, AR) and an adult English source.
     private static let languageRepoJSON = #"{"index_v2":"index.pb","meta":{"name":"Language Fixture","website":"https://external.test","signingKeyFingerprint":"\#((try? APKSignature.fingerprint(of: APKTestFixtures.a)) ?? "")"}}"#
 
     private static let languageIndex = "H4sIAAAAAAAC/3WPzU4CMRSFQ0mIuSLgJAbtqnHlaggTF8Ydo7DwZ+WWzUWvw/zQmbSdhGfyDXw7CzSkJXF5e75+OQdGbyizFjMSi3xrWkW3Y7haG9Pox8mEtoaUxCo2pM1P77cLzzD4wE1TkZjLrMr1Ojr/PvxLYpJ3/aQ3je/jafLQSW/OOtFlCAuSnJGEBQxd8IINStLkaQr0NCzlVhOd0KJAzgqEJfRd8t5WJo8GR8lmdwd1xtYz9GlXxgbsNNA20JDChXt+rRWh9DqWdeC+tu5RwIqy5qysPcdM4Sr/9Byo/nUcWIGKM1TwdFw5+7L9vJW4uz1LN1i5p93KPxACMOboAQAA"

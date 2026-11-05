@@ -85,7 +85,7 @@ public enum ExtensionLanguage: String, CaseIterable, Sendable {
     /// such as "ar"; "" when the index gives none.
     public static func sectionKey(_ languages: [String]) -> String {
         if let known = of(languages) { return known.code }
-        let code = languages.first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        let code = languages.lazy.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.first { !$0.isEmpty } ?? ""
         return code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? code
     }
 
