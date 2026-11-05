@@ -1122,8 +1122,9 @@ struct RemoteReaderView: View {
     }
 
     /// Downloads the chapter's pages into the caches folder, showing the book as soon as the page it opens on is in.
-    /// Each free download slot takes the missing page nearest the reader (`PageFetchOrder`), so after a jump ahead
-    /// that page comes next; `parallel` pages download at once.
+    /// Each free download slot takes the next missing page from the reader on (`PageFetchOrder`), so after a jump
+    /// that page comes next; `parallel` pages download at once. A page that finishes before one in front of it waits
+    /// for it, so pages appear in reading order.
     // shortcut: pages are never evicted, and the folder is left to the system to purge.
     private func open() async {
         guard count > 0 else { return dismiss() }
@@ -1155,6 +1156,8 @@ struct RemoteReaderView: View {
             showIfReady(at: first, files: files)
             // Each change to `have` or `sizes` redraws the reader, so downloaded pages are shown in small batches.
             var arrived: [(index: Int, size: PixelSize?)] = []
+            // Downloaded, but held back until the pages between the reader and them are in (`PageFetchOrder.mayShow`).
+            var held: [(index: Int, size: PixelSize?)] = []
             var published = ContinuousClock.now
             func publish() {
                 for page in arrived {
@@ -1171,29 +1174,40 @@ struct RemoteReaderView: View {
                 }
             }
             // Pages already downloaded are shown even when a later page fails.
-            defer { publish() }
+            defer {
+                arrived += held
+                held.removeAll()
+                publish()
+            }
             let downloader = PageDownloader(fetch: fetch)
             try await withThrowingTaskGroup(of: (index: Int, size: PixelSize?).self) { group in
                 // Pages being downloaded or already downloaded by this run.
                 var claimed = Set<Int>()
-                var running = 0
+                // Pages being downloaded.
+                var inFlight = Set<Int>()
                 var downloaded = 0
                 while true {
                     // Picked when a slot frees up, so a page turn meanwhile moves what comes next.
-                    while running < parallel, let index = PageFetchOrder.next(
+                    while inFlight.count < parallel, let index = PageFetchOrder.next(
                         reader: urls.isEmpty ? first : page, count: count, isDone: { have.contains($0) || claimed.contains($0) }
                     ) {
                         claimed.insert(index)
-                        running += 1
+                        inFlight.insert(index)
                         let file = files[index]
                         group.addTask { try await downloader.download(index, to: file) }
                     }
                     guard let done = try await group.next() else { break }
-                    running -= 1
+                    inFlight.remove(done.index)
                     downloaded += 1
-                    arrived.append(done)
+                    held.append(done)
+                    let reader = urls.isEmpty ? first : page
+                    let ready = held.filter { PageFetchOrder.mayShow($0.index, reader: reader, inFlight: inFlight) }
+                    guard !ready.isEmpty else { continue }
+                    held.removeAll { PageFetchOrder.mayShow($0.index, reader: reader, inFlight: inFlight) }
+                    arrived += ready
                     // The opening page, the first few, and any page near where the reader is show at once.
-                    if urls.isEmpty || downloaded <= 3 || abs(done.index - page) <= 2 || ContinuousClock.now - published > .milliseconds(400) {
+                    if urls.isEmpty || downloaded <= 3 || ready.contains(where: { abs($0.index - page) <= 2 })
+                        || ContinuousClock.now - published > .milliseconds(400) {
                         publish()
                     }
                     showIfReady(at: first, files: files)
