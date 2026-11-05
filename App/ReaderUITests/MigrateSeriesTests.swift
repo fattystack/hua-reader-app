@@ -7,14 +7,7 @@ final class MigrateSeriesTests: ReaderUITestCase {
             + ["-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        tab("Browse").tap()
-        app.buttons["Browse actions"].tap()
-        let migrate = app.buttons["migrate-menu"]
-        if migrate.waitForExistence(timeout: 2) {
-            migrate.tap()
-        } else {
-            app.buttons["Migrate"].tap()
-        }
+        openBrowseTab("migrate")
     }
 
     func testEmptyState() {

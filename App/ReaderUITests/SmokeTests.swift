@@ -94,8 +94,9 @@ final class SmokeTests: ReaderUITestCase {
 
         tab("Browse").tap()
         XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["extensions-row"].exists)
-        XCTAssertTrue(app.buttons["Browse actions"].exists)
+        XCTAssertTrue(app.buttons["browse-tab-extensions"].exists)
+        XCTAssertTrue(app.buttons["browse-tab-migrate"].exists)
+        XCTAssertFalse(app.buttons["Browse actions"].exists, "Migrate is a tab now, not in a ⋯ menu")
         snap("11-browse")
 
         tab("More").tap()

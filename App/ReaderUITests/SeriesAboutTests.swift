@@ -39,7 +39,7 @@ final class SeriesAboutTests: ReaderUITestCase {
         app.buttons["install-fixture.a"].tap()
         XCTAssertTrue(app.staticTexts["Installed · 1.4.12"].waitForExistence(timeout: 10))
 
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         app.buttons[name].tap()
         XCTAssertTrue(app.descendants(matching: .any)[ready].waitForExistence(timeout: 10))

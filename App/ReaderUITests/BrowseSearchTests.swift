@@ -13,7 +13,7 @@ final class BrowseSearchTests: ReaderUITestCase {
         launchFixtures()
         snap("50-browse-sources")
         XCTAssertTrue(app.staticTexts["Manga sources"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["extensions-row"].exists)
+        XCTAssertTrue(app.buttons["browse-tab-extensions"].exists)
         XCTAssertTrue(app.buttons["Fixture Komga, komga.test"].exists)
         XCTAssertTrue(app.buttons["Fixture Library, opds.test"].exists)
         let field = app.textFields["Search all sources"]

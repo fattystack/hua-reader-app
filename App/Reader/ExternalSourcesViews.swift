@@ -48,6 +48,7 @@ enum ExternalSources {
     }
 }
 
+/// Browse's Extensions tab: repositories and installed extensions, under Browse's own title.
 struct ExternalSourcesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \ExternalRepoRecord.addedAt) private var repos: [ExternalRepoRecord]
@@ -223,7 +224,6 @@ struct ExternalSourcesView: View {
             }
         }
         .themedList()
-        .navigationTitle("Extensions")
         .task {
             ExternalSources.pruneMissing(installed, in: context)
             NovelPlugins.pruneMissing(installedNovels, in: context)

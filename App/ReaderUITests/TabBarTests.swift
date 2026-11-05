@@ -47,9 +47,9 @@ final class TabBarTests: ReaderUITestCase {
         XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 16, accuracy: 0.5)
 
         tab("Browse").tap()
-        let browseRow = app.buttons["extensions-row"]
-        XCTAssertTrue(browseRow.waitForExistence(timeout: 5))
-        XCTAssertEqual(browseRow.frame.minX, 20, accuracy: 0.5)
+        let browseTabs = app.otherElements["browse-tabs"]
+        XCTAssertTrue(browseTabs.waitForExistence(timeout: 5))
+        XCTAssertEqual(browseTabs.frame.minX, 20, accuracy: 0.5)
         snap("71-tab-bar-browse")
 
         tab("More").tap()
