@@ -29,8 +29,7 @@ struct LibraryView: View {
     @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
-    /// The search field under the bar is showing: Search in the header pill opens it, Cancel closes it.
-    @State private var searching = false
+    /// The search field under the bar has the keyboard. Search in the header pill gives it focus; Cancel takes it away.
     @FocusState private var searchFocused: Bool
     @State private var showOptions = false
     /// The header pill is expanded. Closes on navigation and when the tab goes away (UX 16).
@@ -80,9 +79,10 @@ struct LibraryView: View {
                     content(data, state: state)
                 }
             }
-            // The app's own field rather than `.searchable`: the system one moves between the bar's drawer and the
-            // bottom toolbar across iOS versions and draws iOS's grey field, where Browse uses the themed one.
-            .topChrome { if searching || !query.isEmpty { searchBar } }
+            // The app's own field rather than `.searchable`: on iOS 26 the system one hides the title while it has focus,
+            // so the field jumps up into the bar and back on Cancel, and it draws iOS's field where Browse uses the
+            // themed one. This one stays put under the title, as Browse's does under its switcher.
+            .topChrome { if feed != nil, !data.all.isEmpty { searchBar } }
             .themedPage()
             // With novels on, the title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
             .tabTitle(novelsOn ? "" : "Library")
@@ -564,33 +564,32 @@ struct LibraryView: View {
         )
     }
 
-    /// Browse's search field, pinned under the bar so it shows wherever the grid is scrolled to, with Cancel beside it.
+    /// Browse's search field, pinned under the title so it shows wherever the grid is scrolled to. Cancel slides in
+    /// beside it while it is in use; the title and the field themselves never move.
     private var searchBar: some View {
-        HStack(spacing: 12) {
+        let active = searchFocused || !query.isEmpty
+        return HStack(spacing: 12) {
             ThemedSearchField(text: $query, prompt: "Search your library", focus: $searchFocused) { searchFocused = false }
-            Button("Cancel", action: endSearch)
-                .font(Theme.row)
-                .frame(minHeight: 44)
+            if active {
+                Button("Cancel", action: endSearch)
+                    .font(Theme.row)
+                    .frame(minHeight: 44)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .padding(.horizontal, Theme.margin)
         .padding(.vertical, 8)
-        .transition(.opacity)
-        .task { searchFocused = true }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: active)
     }
 
     private func openSearch() {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { searching = true }
-        // Already showing: the task above has run, so focus it here.
         searchFocused = true
     }
 
-    /// Clears the search and puts the field away.
+    /// Clears the search and gives up the keyboard.
     private func endSearch() {
         searchFocused = false
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-            query = ""
-            searching = false
-        }
+        query = ""
     }
 
     /// Collapses the pill with the same spring it opened with.
@@ -654,7 +653,7 @@ struct LibraryView: View {
         next.filters = .empty
         stateRaw = next.json()
         query = ""
-        searching = false
+        searchFocused = false
     }
 
     private func persistMigratedStateIfNeeded() {

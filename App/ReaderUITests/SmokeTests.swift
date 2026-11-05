@@ -26,10 +26,14 @@ final class SmokeTests: ReaderUITestCase {
         search.typeText("zzzz")
         XCTAssertTrue(app.staticTexts["No Results for “zzzz”"].waitForExistence(timeout: 5))
 
-        // Cancel clears the search and puts the field away.
+        // Cancel clears the search and drops the keyboard; the field stays where it was, under the title.
+        let frame = search.frame
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
+        XCTAssertTrue(search.exists)
+        XCTAssertEqual(search.frame.minY, frame.minY, accuracy: 0.5)
+        XCTAssertTrue(app.navigationBars.staticTexts["Library"].exists)
     }
 
     func testReaderPagingAndModes() {
