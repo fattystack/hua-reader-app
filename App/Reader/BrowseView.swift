@@ -67,7 +67,12 @@ struct BrowseView: View {
                     ToolbarItemGroup(placement: .topBarTrailing) { languagesMenu }
                 }
             }
-            .onChange(of: downloadedOnly, initial: true) { if downloadedOnly, tab == .migrate { tab = .sources } }
+            .onChange(of: downloadedOnly, initial: true) {
+                // Migrate's pages are registered inside MigrateView, so leaving the tab also leaves any page it pushed.
+                guard downloadedOnly, tab == .migrate else { return }
+                path = NavigationPath()
+                tab = .sources
+            }
             .navigationDestination(for: SourceSettingsRoute.self) { SourceSettingsView(route: $0, memory: $memory) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }

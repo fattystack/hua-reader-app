@@ -23,8 +23,9 @@ final class ExternalLibraryTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts["Installed · 1.4.12"].waitForExistence(timeout: 10))
     }
 
+    /// Browse's Sources tab, then the fixture source. Browse keeps its switcher tab, which is Extensions after an install.
     private func openFixtureGrid() {
-        tab("Browse").tap()
+        openBrowseTab("sources")
         app.buttons["external-source-fixture.a"].tap()
         XCTAssertTrue(app.buttons["Fixture Popular One"].waitForExistence(timeout: 10))
     }
@@ -119,8 +120,7 @@ final class ExternalLibraryTests: ReaderUITestCase {
     func testWithCategoriesAHoldAndTheSeriesPageAskForOne() {
         installFixtureSource()
         makeCategory("Reading")
-        tab("Browse").tap() // back on the extension's page; openFixtureGrid's second tap pops to Browse
-        openFixtureGrid()
+        openFixtureGrid() // Browse opens on the extension's page; the helper pops to the switcher
         let dialog = app.descendants(matching: .any)["library-category-dialog"]
 
         // A hold opens the category dialog instead of adding at once.
