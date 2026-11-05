@@ -249,6 +249,25 @@ final class SavedSeries {
         return all.first { $0.serverID == server }
     }
 
+    /// Puts a Komga or Kavita series in the Library, or brings back the entry reading left outside it; nothing is
+    /// downloaded. The series page's bookmark and its downloads both add through here.
+    @discardableResult
+    static func addServerSeries(
+        _ context: ModelContext, server: UUID, series: String, title: String, thumbnail: String?,
+        chapterCount: Int, alternativeTitles: [String] = []
+    ) -> SavedSeries {
+        let entry = find(context, server: server, series: series) ?? {
+            let new = SavedSeries(serverID: server, seriesID: series, title: title, thumbnailURL: thumbnail)
+            new.chapterCount = chapterCount
+            new.alternativeTitles = alternativeTitles
+            context.insert(new)
+            return new
+        }()
+        entry.inLibrary = true
+        try? context.save()
+        return entry
+    }
+
     /// Notes a chapter being read; skipped in incognito like every other reading record.
     static func recordRead(
         _ context: ModelContext, server: UUID, series: String, title: String, thumbnail: String?,

@@ -191,6 +191,25 @@ final class ExternalLibraryController {
         }, context: context)
     }
 
+    /// Downloading a chapter of a series not in the Library saves it there at once, uncategorised: no dialog stands
+    /// between the tap and the download. The toast still says it was added.
+    func addForDownload(_ series: ExternalSeries, pkg: String, source: Int, chapterCount: Int = 0, context: ModelContext) {
+        confirm(Pending(id: SavedSeries.externalKey(pkg: pkg, source: source, url: series.url), title: series.title) { context, _ in
+            SavedSeries.addExternal(context, pkg: pkg, source: source, series: series, chapterCount: chapterCount)
+        }, category: nil, context: context)
+    }
+
+    /// The same for a plugin novel. `saved` runs once it is in the Library.
+    func addNovelForDownload(
+        _ novel: NovelPluginNovel, pluginID: String, chapterCount: Int = 0, context: ModelContext,
+        saved: @escaping @MainActor () -> Void = {}
+    ) {
+        confirm(Pending(id: "novel|\(pluginID)|\(novel.path)", title: novel.name) { context, _ in
+            SavedSeries.addNovelPlugin(context, pluginID: pluginID, novel: novel, chapterCount: chapterCount)
+            saved()
+        }, category: nil, context: context)
+    }
+
     /// Asks for a category when the Library has any, and adds straight away when it has none.
     func add(_ pending: Pending, context: ModelContext) {
         let categories = (try? context.fetch(FetchDescriptor<CategoryRecord>())) ?? []

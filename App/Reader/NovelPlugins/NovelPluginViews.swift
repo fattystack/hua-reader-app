@@ -659,8 +659,14 @@ struct NovelPluginNovelView: View {
     }
 
     /// Queues `picked`, keeping the chapter list beside them so the novel opens offline.
+    /// A novel not in the Library is saved there first: downloading a chapter keeps its novel.
     private func download(_ picked: [NovelPluginChapter], key: String) {
         guard !picked.isEmpty else { return }
+        if entry?.inLibrary != true {
+            library.addNovelForDownload(novel, pluginID: route.pluginID, chapterCount: chapters.count, context: modelContext) {
+                Task.detached(priority: .utility) { NovelChapterStore.keepForLibrary(novelKey: key) }
+            }
+        }
         downloads.add(picked, pluginID: route.pluginID, novelKey: key)
         // While later pages of the list are still coming, `finishLoading` saves it whole instead.
         if !loadingPages, var saved = detail {

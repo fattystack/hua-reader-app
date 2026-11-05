@@ -1012,7 +1012,12 @@ private struct ExternalSeriesDetail: View {
         }
     }
 
+    /// Downloading a chapter keeps its series: one not in the Library is saved there first.
     private func download(_ chapters: [ExternalChapter]) {
+        guard !chapters.isEmpty else { return }
+        if saved == nil {
+            library.addForDownload(series, pkg: route.pkg, source: route.source, chapterCount: self.chapters.count, context: modelContext)
+        }
         downloads.add(chapters, series: series.title, pkg: route.pkg, source: route.source, importer: importer, context: modelContext)
     }
 

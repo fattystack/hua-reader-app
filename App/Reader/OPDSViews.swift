@@ -380,7 +380,9 @@ private struct KavitaSeriesScreen: View {
             refresh: onRefresh
         )
         .inAppBrowser($browser) {}
-        .navigationDestination(item: $opened) { OPDSBookView(book: $0) }
+        .navigationDestination(item: $opened) { book in
+            OPDSBookView(book: book, keepSeries: { if saved?.inLibrary != true { addToLibrary() } })
+        }
         .modifier(ReaderCover(comicID: $openComic))
         .fullScreenCover(item: $reading, onDismiss: { shownReading = nil; chapterShift = nil; readingEntry = nil }) { original in
             let item = shownReading ?? original
@@ -466,7 +468,10 @@ private struct KavitaSeriesScreen: View {
         }
     }
 
+    /// Downloading a chapter keeps its series: one not in the Library is saved there first.
     private func download(_ entries: [OPDSEntry]) {
+        guard !entries.isEmpty else { return }
+        if saved?.inLibrary != true { addToLibrary() }
         downloads.add(entries, series: location.title, source: location.source, importer: importer, context: modelContext)
     }
 
@@ -530,23 +535,22 @@ private struct KavitaSeriesScreen: View {
         if let local = localCopy(of: entry) {
             openComic = local.id
         } else {
-            downloads.add([entry], series: location.title, source: location.source, importer: importer, context: modelContext)
+            download([entry])
         }
     }
 
     private func toggleSaved() {
-        guard let server else { return }
-        let seriesID = server.stored(location.url)
-        if let saved {
-            if saved.inLibrary && saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary.toggle() }
-        } else {
-            let thumb = entries.first?.thumbnail.map(server.stored)
-            let new = SavedSeries(serverID: server.id, seriesID: seriesID, title: location.title, thumbnailURL: thumb)
-            new.inLibrary = true
-            new.chapterCount = entries.count
-            modelContext.insert(new)
-        }
+        guard let saved, saved.inLibrary else { return addToLibrary() }
+        if saved.lastReadAt == nil { modelContext.delete(saved) } else { saved.inLibrary = false }
         try? modelContext.save()
+    }
+
+    private func addToLibrary() {
+        guard let server else { return }
+        SavedSeries.addServerSeries(
+            modelContext, server: server.id, series: server.stored(location.url), title: location.title,
+            thumbnail: entries.first?.thumbnail.map(server.stored), chapterCount: entries.count
+        )
     }
 
     private var kavitaChapterLinks: [ReaderChapterLink] {
@@ -661,6 +665,8 @@ private struct KavitaReading: Identifiable {
 
 struct OPDSBookView: View {
     let book: OPDSBook
+    /// Saves the series the chapter belongs to in the Library, when the page was opened from one; run before a download.
+    var keepSeries: (() -> Void)?
     @Environment(ImportController.self) private var importer
     @Environment(Trackers.self) private var trackingController
     @Environment(DownloadQueue.self) private var downloads
@@ -694,6 +700,12 @@ struct OPDSBookView: View {
             return comics.contains { $0.title == DownloadItem.stem(of: book.entry.title) }
         }
         return item.state == .done
+    }
+
+    /// `keepSeries` first: opened from a Kavita series page, downloading the chapter saves that series to the Library.
+    private func download() {
+        keepSeries?()
+        downloads.add([book.entry], series: book.series, source: book.source, importer: importer, context: modelContext)
     }
 
     private var unsupportedReason: String {
@@ -775,7 +787,7 @@ struct OPDSBookView: View {
                 }
                 if acquisition != nil {
                     Button {
-                        downloads.add([book.entry], series: book.series, source: book.source, importer: importer, context: modelContext)
+                        download()
                     } label: {
                         HStack {
                             if queued?.state == .downloading { ProgressView() } else if !added { Image(systemName: "arrow.down.circle.fill") }
