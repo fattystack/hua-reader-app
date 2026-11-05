@@ -100,7 +100,7 @@ class ReaderUITestCase: XCTestCase {
     /// the All reader settings or Chapters page.
     func dismissReaderSheet() {
         var fromPage = false
-        for title in ["Reader", "Chapters"] {
+        for title in ["Bookmarks", "Chapters"] {
             let page = app.navigationBars[title]
             guard page.waitForExistence(timeout: 1) else { continue }
             fromPage = true

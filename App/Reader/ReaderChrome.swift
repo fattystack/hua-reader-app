@@ -411,10 +411,10 @@ struct NightLightOverlay: View {
 }
 
 
-/// The mid-chapter sheet (v4): reading mode, brightness, scale, background, crop borders and chapter jumps.
-/// Everything else is one step deeper, on the same page as More > Reader. Each control writes straight to the
-/// reader, so the pages update behind the sheet. Mode, scale, background and crop are kept for the series;
-/// brightness is the app-wide value.
+/// The mid-chapter sheet (v4): reading mode, brightness, scale, background, crop borders, night light, and the
+/// chapter list (plus the chapter's bookmarks when it has any). The remaining defaults live in More > Reader. Each
+/// control writes straight to the reader, so the pages update behind the sheet. Mode, scale, background and crop are
+/// kept for the series; brightness and night light are app-wide. Previous and next chapter are the bottom bar's arrows.
 struct ReaderSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var mode: ReadingMode
@@ -434,14 +434,12 @@ struct ReaderSettingsSheet: View {
     /// The series in reading order, for the All chapters list.
     var chapters: [ReaderChapterLink] = []
     var currentChapterID = ""
-    var previousChapter: ReaderChapterLink? = nil
-    var nextChapter: ReaderChapterLink? = nil
     var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
-    @State private var showAll = false
+    @State private var showBookmarks = false
     @State private var showChapters = false
     @State private var height: CGFloat = 560
 
-    private var expanded: Bool { showAll || showChapters }
+    private var expanded: Bool { showBookmarks || showChapters }
 
     var body: some View {
         NavigationStack {
@@ -453,21 +451,16 @@ struct ReaderSettingsSheet: View {
                 cropBorders: $cropBorders,
                 scopeTitle: scopeTitle,
                 autoExplanation: autoExplanation,
-                previousChapter: previousChapter,
-                nextChapter: nextChapter,
-                openChapter: { link, motion in
-                    dismiss()
-                    openChapter(link, motion)
-                },
+                hasBookmarks: !bookmarks.isEmpty,
                 showChapters: { showChapters = true },
-                showAll: { showAll = true },
+                showBookmarks: { showBookmarks = true },
                 done: { dismiss() }
             )
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showAll) { allSettings }
+            .navigationDestination(isPresented: $showBookmarks) { bookmarkList }
             .navigationDestination(isPresented: $showChapters) { chapterList }
         }
         .presentationDetents(expanded ? [.large] : [.height(height)])
@@ -485,21 +478,19 @@ struct ReaderSettingsSheet: View {
         .preferredColorScheme(expanded ? appScheme : .dark)
     }
 
-    private var allSettings: some View {
-        ReaderSettingsPage {
-            if !bookmarks.isEmpty {
-                Section {
-                    ForEach(bookmarks, id: \.self) { index in
-                        Button("Page \(index + 1)") {
-                            dismiss()
-                            jump(index)
-                        }
-                    }
-                } header: {
-                    ListHeader("Bookmarks")
-                }
+    /// The chapter's bookmarked pages. Tapping one closes the sheet on that page.
+    private var bookmarkList: some View {
+        List(bookmarks, id: \.self) { index in
+            Button("Page \(index + 1)") {
+                dismiss()
+                jump(index)
             }
+            .foregroundStyle(Color.primary)
+            .listRowBackground(Theme.groupedRow)
         }
+        .themedList()
+        .navigationTitle("Bookmarks")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var chapterList: some View {
@@ -513,7 +504,7 @@ struct ReaderSettingsSheet: View {
 }
 
 /// The sheet's content (under the system grabber): "Reading" with Done, four mode tiles, brightness, the Scale / Background /
-/// Crop card, the chapter buttons, and the footer with "More settings".
+/// Crop / Night light card, All chapters (and Bookmarks when the chapter has any), and the footer.
 struct ReaderQuickSettings: View {
     @Binding var mode: ReadingMode
     @Binding var brightness: Double
@@ -521,13 +512,13 @@ struct ReaderQuickSettings: View {
     @Binding var background: ReaderBackground
     @Binding var cropBorders: Bool
     @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
+    /// App-wide, the same switch as More > Reader. Warmth is set there.
+    @AppStorage(NightLight.enabledKey) private var nightLight = false
     var scopeTitle: String? = nil
     var autoExplanation: String? = nil
-    var previousChapter: ReaderChapterLink? = nil
-    var nextChapter: ReaderChapterLink? = nil
-    var openChapter: (ReaderChapterLink, ChapterMotion) -> Void = { _, _ in }
+    var hasBookmarks = false
     var showChapters: () -> Void = {}
-    let showAll: () -> Void
+    var showBookmarks: () -> Void = {}
     let done: () -> Void
 
     private var corner: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
@@ -558,7 +549,7 @@ struct ReaderQuickSettings: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
-        // Without `.contain` the identifier lands on every child and replaces their own, next-chapter included.
+        // Without `.contain` the identifier lands on every child and replaces their own.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader-quick-sheet")
     }
@@ -638,6 +629,12 @@ struct ReaderQuickSettings: View {
             hairline
             cardRow("Crop borders") {
                 Toggle(isOn: $cropBorders) { Text("Crop borders") }
+                    .labelsHidden()
+                    .tint(Theme.accent)
+            }
+            hairline
+            cardRow("Night light") {
+                Toggle(isOn: $nightLight) { Text("Night light") }
                     .labelsHidden()
                     .tint(Theme.accent)
             }
@@ -728,47 +725,20 @@ struct ReaderQuickSettings: View {
         }
     }
 
-    /// "‹ Ch. 111" · "All chapters" · "Ch. 113 ›", the middle one 1.3× as wide. An end with no neighbor is dimmed.
+    /// "All chapters" across the sheet, or beside "Bookmarks" when the chapter has bookmarks.
     private var chapterRow: some View {
-        GeometryReader { geo in
-            let side = max(0, (geo.size.width - 16) / 3.3)
-            HStack(spacing: 8) {
-                chapterButton(previousChapter, placeholder: "Previous", leading: true, identifier: "previous-chapter", motion: .backward)
-                    .frame(width: side)
-                Button(action: showChapters) {
-                    chapterLabel { Text("All chapters") }
+        HStack(spacing: 8) {
+            Button(action: showChapters) {
+                chapterLabel { Text("All chapters") }
+            }
+            .buttonStyle(.plain)
+            if hasBookmarks {
+                Button(action: showBookmarks) {
+                    chapterLabel { Text("Bookmarks") }
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-                chapterButton(nextChapter, placeholder: "Next", leading: false, identifier: "next-chapter", motion: .forward)
-                    .frame(width: side)
             }
         }
-        .frame(height: 48)
-    }
-
-    private func chapterButton(
-        _ link: ReaderChapterLink?, placeholder: String, leading: Bool, identifier: String, motion: ChapterMotion
-    ) -> some View {
-        Button {
-            if let link { openChapter(link, motion) }
-        } label: {
-            chapterLabel {
-                HStack(spacing: 4) {
-                    if leading { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)) }
-                    Text(link.map { ChapterNavigation.barLabel($0.title) } ?? placeholder)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if !leading { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)) }
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(link == nil)
-        .opacity(link == nil ? 0.4 : 1)
-        .accessibilityLabel(leading ? "Previous chapter" : "Next chapter")
-        .accessibilityValue(link.map { ChapterNavigation.displayTitle($0.title) } ?? "None")
-        .accessibilityIdentifier(identifier)
     }
 
     private func chapterLabel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -782,21 +752,11 @@ struct ReaderQuickSettings: View {
     }
 
     private var footer: some View {
-        HStack {
-            Text(scopeTitle.map { "Saved for \($0) only" } ?? "Not saved for this book")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.readerFootnote)
-                .lineLimit(1)
-            Spacer(minLength: 12)
-            Button(action: showAll) {
-                Text("More settings")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.accent)
-                    .frame(height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
+        Text(scopeTitle.map { "Saved for \($0) only" } ?? "Not saved for this book")
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.readerFootnote)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
     }
 }
 
@@ -958,9 +918,9 @@ struct ReaderMenuRow<Value: Hashable>: View {
     }
 }
 
-/// Every reader default, on one page: "All reader settings" in the reader and More > Reader.
+/// Every reader default, on one page: More > Reader.
 /// Changes apply to the reader at once. Mode and direction are what new series open in.
-/// `more` adds the sections only one of the two places shows.
+/// `more` adds sections after the defaults.
 struct ReaderSettingsPage<More: View>: View {
     @ViewBuilder var more: More
     @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = "auto"

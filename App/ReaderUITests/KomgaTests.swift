@@ -89,31 +89,24 @@ final class KomgaTests: ReaderUITestCase {
         one.swipeRight()
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 5))
 
-        // Chapter jumps live in the reader sheet. One step each way reaches the end of this two-chapter series.
-        func jump(_ identifier: String) {
-            if !app.buttons["Reader settings"].exists { revealReaderChrome() }
-            app.buttons["Reader settings"].tap()
-            let button = app.buttons[identifier]
+        // Chapter jumps are the bottom bar's arrows. One step each way reaches the end of this two-chapter series.
+        func jump(_ label: String) {
+            if !app.buttons[label].exists { revealReaderChrome() }
+            let button = app.buttons[label]
             XCTAssertTrue(button.waitForExistence(timeout: 5))
             XCTAssertTrue(button.isEnabled)
             button.tap()
             let deadline = Date().addingTimeInterval(20)
             while Date() < deadline {
-                if !app.buttons["Reader settings"].exists { revealReaderChrome() }
-                guard app.buttons["Reader settings"].waitForExistence(timeout: 2) else { continue }
-                app.buttons["Reader settings"].tap()
-                let again = app.buttons[identifier]
-                if again.waitForExistence(timeout: 3), !again.isEnabled {
-                    dismissReaderSheet()
-                    return
-                }
-                dismissReaderSheet()
+                if !app.buttons[label].exists { revealReaderChrome() }
+                let again = app.buttons[label]
+                if again.waitForExistence(timeout: 2), !again.isEnabled { return }
                 Thread.sleep(forTimeInterval: 0.3)
             }
-            XCTFail("\(identifier) never reached the other end of the series")
+            XCTFail("\(label) never reached the other end of the series")
         }
-        jump("next-chapter")
-        jump("previous-chapter")
+        jump("Next chapter")
+        jump("Previous chapter")
         // Before the fix this reopened on page 1, and the next swipe PATCHed that page over the server's.
         XCTAssertTrue(readerPage(2).waitForExistence(timeout: 10))
 
