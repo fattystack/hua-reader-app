@@ -231,24 +231,9 @@ private struct LibraryRefreshPill: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 36)
-        .modifier(PillGlass())
+        .chromeGlass(in: Capsule(), shadow: true)
         .contentShape(Capsule())
         // 44pt tap target around the 36pt capsule.
         .frame(minHeight: 44)
-    }
-}
-
-/// Liquid Glass gets the system glass; Classic the header pill's fill over a blur, with its hairline border.
-private struct PillGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *), Theme.usesGlass {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background(Theme.headerMenuFill, in: Capsule())
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Theme.tabBarBorder) }
-                .shadow(color: Theme.tabBarShadow, radius: 12, y: 4)
-        }
     }
 }

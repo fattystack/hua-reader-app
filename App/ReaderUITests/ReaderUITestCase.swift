@@ -130,10 +130,10 @@ class ReaderUITestCase: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
 
-    /// The library search field. Search in the header menu presents it.
+    /// The library search field. Search in the header menu presents it under the bar.
     func revealLibrarySearch() -> XCUIElement {
         openLibraryMenu()
         app.buttons["Search"].firstMatch.tap()
-        return app.searchFields.firstMatch
+        return app.textFields["Search your library"]
     }
 }

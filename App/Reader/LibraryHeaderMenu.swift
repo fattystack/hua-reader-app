@@ -47,7 +47,7 @@ struct LibraryHeaderMenu: View {
         .padding(.horizontal, isOpen ? 1 : 0)
         .frame(width: isOpen ? Self.openWidth : Self.closedWidth, height: Self.closedWidth, alignment: .trailing)
         .clipShape(Capsule())
-        .modifier(HeaderGlass())
+        .chromeGlass(in: Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library-header-menu")
     }
@@ -141,21 +141,5 @@ struct BadgeDot: View {
             .frame(width: 8, height: 8)
             .overlay { Circle().strokeBorder(ring, lineWidth: 2).frame(width: 12, height: 12) }
             .accessibilityHidden(true)
-    }
-}
-
-/// Liquid Glass gets the system glass; Classic draws rgba(44,44,46,0.88) over a blur with a 1pt white 8% border.
-private struct HeaderGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *), Theme.usesGlass {
-            GlassEffectContainer {
-                content.glassEffect(.regular.interactive(), in: Capsule())
-            }
-        } else {
-            content
-                .background(Theme.headerMenuFill, in: Capsule())
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Theme.tabBarBorder) }
-        }
     }
 }

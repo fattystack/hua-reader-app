@@ -25,6 +25,11 @@ final class SmokeTests: ReaderUITestCase {
         search.clearText()
         search.typeText("zzzz")
         XCTAssertTrue(app.staticTexts["No Results for “zzzz”"].waitForExistence(timeout: 5))
+
+        // Cancel clears the search and puts the field away.
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
     }
 
     func testReaderPagingAndModes() {

@@ -29,7 +29,9 @@ struct LibraryView: View {
     @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
+    /// The search field under the bar is showing: Search in the header pill opens it, Cancel closes it.
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
     @State private var showOptions = false
     /// The header pill is expanded. Closes on navigation and when the tab goes away (UX 16).
     @State private var menuOpen = false
@@ -78,10 +80,12 @@ struct LibraryView: View {
                     content(data, state: state)
                 }
             }
+            // The app's own field rather than `.searchable`: the system one moves between the bar's drawer and the
+            // bottom toolbar across iOS versions and draws iOS's grey field, where Browse uses the themed one.
+            .topChrome { if searching || !query.isEmpty { searchBar } }
             .themedPage()
             // With novels on, the title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
             .tabTitle(novelsOn ? "" : "Library")
-            .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
                 UpdatesView(segment: page == .history ? .history : .newChapters) { open($0) }
@@ -551,13 +555,42 @@ struct LibraryView: View {
             updates: { openPage(.updates) },
             search: {
                 closeMenu()
-                searching = true
+                openSearch()
             },
             filter: {
                 closeMenu()
                 presentOptions()
             }
         )
+    }
+
+    /// Browse's search field, pinned under the bar so it shows wherever the grid is scrolled to, with Cancel beside it.
+    private var searchBar: some View {
+        HStack(spacing: 12) {
+            ThemedSearchField(text: $query, prompt: "Search your library", focus: $searchFocused) { searchFocused = false }
+            Button("Cancel", action: endSearch)
+                .font(Theme.row)
+                .frame(minHeight: 44)
+        }
+        .padding(.horizontal, Theme.margin)
+        .padding(.vertical, 8)
+        .transition(.opacity)
+        .task { searchFocused = true }
+    }
+
+    private func openSearch() {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { searching = true }
+        // Already showing: the task above has run, so focus it here.
+        searchFocused = true
+    }
+
+    /// Clears the search and puts the field away.
+    private func endSearch() {
+        searchFocused = false
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+            query = ""
+            searching = false
+        }
     }
 
     /// Collapses the pill with the same spring it opened with.
