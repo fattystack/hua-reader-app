@@ -4,7 +4,7 @@ The plan for syncing Reader across a person's devices with iCloud: what syncs no
 
 ## Status
 
-The plumbing is in place and is off in every build unless you switch it on (see "Turning it on" below). The SwiftData models are CloudKit-compatible: every attribute has a default, the one relationship is optional with an inverse, and nothing uses `@Attribute(.unique)`. With the switch on and the toggle in More > Backup & restore set, the main store mirrors to the private CloudKit database `iCloud.com.fattystack.mangoreader`.
+The plumbing is in place and is off in every build unless you switch it on (see "Turning it on" below). The SwiftData models are CloudKit-compatible: every attribute has a default, the one relationship is optional with an inverse, and nothing uses `@Attribute(.unique)`. With the build switch on and **More > Labs > iCloud sync** set, the main store mirrors to the private CloudKit database `iCloud.com.fattystack.mangoreader`.
 
 It is **not ready to ship**. The gaps below would show up as broken rows and duplicates on a second device.
 
@@ -20,12 +20,16 @@ This needs a paid Apple Developer team. A free Personal Team cannot sign the iCl
    READER_ICLOUD = YES
    ```
 
-   This line attaches `App/Reader/Reader.entitlements` (CloudKit plus push, for silent change notifications) and defines `ICLOUD_SYNC`, which turns `CloudSync.isAvailable` on. `App/Signing.xcconfig` holds the wiring.
+   This line attaches `App/Reader/Reader.entitlements` (CloudKit, iCloud Documents for the backup folder, and push for silent change notifications) and defines `ICLOUD_SYNC`, which turns `CloudSync.isAvailable` on. `App/Signing.xcconfig` holds the wiring.
 4. Run `scripts/update.sh` (or `xcodegen generate --spec App/project.yml`), then build to a device signed into iCloud.
-5. Turn on **More > Backup & restore > iCloud sync** and relaunch. The toggle takes effect on the next launch.
+5. Turn on **More > Labs > iCloud sync** and relaunch. The toggle takes effect on the next launch.
 6. Before the first App Store build, open the [CloudKit Console](https://icloud.developer.apple.com/) and deploy the Development schema to Production. After that the schema can only grow. See "Schema rules".
 
 If the CloudKit store fails to open (a missing entitlement, a container the team does not own, a schema CloudKit rejects), the app opens the same store file without CloudKit and the iCloud footer says why (`CloudSync.startFailure`). Before this change it fell back to an empty in-memory library.
+
+Without the build switch the Labs row still shows, off and greyed out, with a footer that says the build isn't signed for iCloud. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
+
+The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the Labs switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
 
 Background modes include `remote-notification` in every build, so CloudKit's silent pushes can wake the app to import changes. Without the `aps-environment` entitlement nothing is delivered, and the mode does nothing.
 

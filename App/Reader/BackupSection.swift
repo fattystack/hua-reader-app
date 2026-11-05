@@ -7,26 +7,13 @@ extension UTType {
     static let readerBackup = UTType(exportedAs: "com.fattystack.mangoreader.backup")
 }
 
-/// shortcut: the whole backup is held in memory for the exporter; fine for metadata plus covers, revisit if backups reach hundreds of MB.
-private struct BackupDocument: FileDocument {
-    static let readableContentTypes = [UTType.readerBackup]
-    var data: Data
-
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
 struct BackupSection: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.openURL) private var openURL
     @State private var working: String?
     @State private var progress: (done: Int, total: Int)?
-    @State private var exportDocument: BackupDocument?
-    @State private var exporting = false
+    /// The folder the last backup was saved to, for Show in Files on the alert that says so.
+    @State private var savedFolder: URL?
     @State private var importing = false
     /// The file picker is open for a Mihon or Tachiyomi backup rather than one of Reader's own. One picker serves both:
     /// two `fileImporter`s on one view don't both work.
@@ -67,13 +54,7 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.")
-        }
-        .fileExporter(
-            isPresented: $exporting, document: exportDocument, contentType: .readerBackup,
-            defaultFilename: "Reader \(Date.now.formatted(.iso8601.year().month().day()))"
-        ) { result in
-            if case .failure(let error) = result { message = error.localizedDescription }
+            Text("\(Self.whereBackupsGo) A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: importsMihon ? [.mihonBackup, .gzip] : [.readerBackup]) { result in
             switch result {
@@ -85,7 +66,10 @@ struct BackupSection: View {
             case .failure(let error): message = error.localizedDescription
             }
         }
-        .alert("Backups", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .alert("Backups", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil; savedFolder = nil } })) {
+            if let folder = savedFolder, let url = BackupFolder.filesAppURL(folder) {
+                Button("Show in Files") { openURL(url) }
+            }
             Button("OK", role: .cancel) {}
         } message: {
             Text(message ?? "")
@@ -171,18 +155,36 @@ struct BackupSection: View {
                     .flatMap { FileManager.default.fileExists(atPath: $0.path) ? (comic.id.uuidString, $0) : nil }
             })
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mrbackup")
+            // Gone already once it is saved; this cleans up after a failure.
             defer { try? FileManager.default.removeItem(at: file) }
-            let data = try await Task.detached {
+            let saved = try await Task.detached {
                 try BackupArchive.write(backup, covers: covers, to: file) { done, total in
                     Task { @MainActor in progress = (done, total) }
                 }
-                return try Data(contentsOf: file)
+                return try BackupFolder.save(file, date: .now)
             }.value
-            exportDocument = BackupDocument(data: data)
-            exporting = true
+            var text = "Saved “\(saved.file.lastPathComponent)” to \(Self.place(inICloud: saved.inICloud))."
+            if let error = saved.iCloudError { text += " iCloud Drive couldn’t take it, so it is on this device. \(error)" }
+            savedFolder = saved.folder
+            message = text
         } catch {
             message = "Couldn’t create the backup. \(error.localizedDescription)"
         }
+    }
+
+    /// The folder as the Files app names it.
+    private static func place(inICloud: Bool) -> String {
+        inICloud ? "iCloud Drive › Reader › Backups" : "\(onMyDevice) › Reader › Backups"
+    }
+
+    private static var onMyDevice: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "On My iPad" : "On My iPhone"
+    }
+
+    private static var whereBackupsGo: String {
+        CloudSync.isAvailable
+            ? "Create backup saves to iCloud Drive › Reader › Backups, or to \(onMyDevice) › Reader › Backups when iCloud Drive is off."
+            : "Create backup saves to \(onMyDevice) › Reader › Backups in the Files app."
     }
 
     private func restore(from source: URL) async {

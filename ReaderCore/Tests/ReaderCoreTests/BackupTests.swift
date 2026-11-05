@@ -101,4 +101,13 @@ import Testing
         #expect(Backup.action(for: comic, existingLastReadAt: .some(older), hasPageFiles: true) == .updateProgress)
         #expect(Backup.action(for: comic, existingLastReadAt: .some(newer), hasPageFiles: true) == .keep)
     }
+
+    @Test func fileNameIsTheDayThenANumber() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let date = Date(timeIntervalSince1970: 1_793_880_000) // 2026-11-05 12:00 UTC
+        #expect(BackupArchive.fileName(for: date, calendar: calendar) { _ in false } == "Reader 2026-11-05.mrbackup")
+        let taken: Set = ["Reader 2026-11-05.mrbackup", "Reader 2026-11-05 2.mrbackup"]
+        #expect(BackupArchive.fileName(for: date, calendar: calendar) { taken.contains($0) } == "Reader 2026-11-05 3.mrbackup")
+    }
 }
