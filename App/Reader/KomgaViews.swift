@@ -651,6 +651,8 @@ struct RemoteReaderView: View {
     @State private var urls: [URL] = []
     /// Pages that are in the cache, and the sizes of those whose header was readable.
     @State private var have: Set<Int> = []
+    /// Downloaded pages held back for one in front of them, kept here so a page turn can let them through.
+    @State private var arrivals = PageArrivals()
     @State private var sizes: [Int: PixelSize] = [:]
     @State private var mode = ReadingMode.ltr
     /// The mode was guessed from fewer than three page shapes, and nobody has picked one since.
@@ -841,6 +843,11 @@ struct RemoteReaderView: View {
         .sensoryFeedback(.selection, trigger: mode) { _, _ in hapticsEnabled }
         .modifier(PageHaptic(enabled: hapticsEnabled && !urls.isEmpty, page: page))
         .onChange(of: page) { _, new in
+            // A held page shows once the reader turns past the page that held it, without waiting for another download.
+            for arrived in arrivals.release(reader: new) {
+                if let size = arrived.size { sizes[arrived.index] = size }
+                have.insert(arrived.index)
+            }
             guard edge == nil else { return }
             // Hands the page to `visit` and the server once the pages settle.
             scheduleSync()
@@ -1122,8 +1129,9 @@ struct RemoteReaderView: View {
     }
 
     /// Downloads the chapter's pages into the caches folder, showing the book as soon as the page it opens on is in.
-    /// Each free download slot takes the missing page nearest the reader (`PageFetchOrder`), so after a jump ahead
-    /// that page comes next; `parallel` pages download at once.
+    /// Each free download slot takes the next missing page from the reader on (`PageFetchOrder`), so after a jump
+    /// that page comes next; `parallel` pages download at once. A page that finishes before one in front of it waits
+    /// for it, so pages appear in reading order.
     // shortcut: pages are never evicted, and the folder is left to the system to purge.
     private func open() async {
         guard count > 0 else { return dismiss() }
@@ -1155,6 +1163,8 @@ struct RemoteReaderView: View {
             showIfReady(at: first, files: files)
             // Each change to `have` or `sizes` redraws the reader, so downloaded pages are shown in small batches.
             var arrived: [(index: Int, size: PixelSize?)] = []
+            // A Retry starts over: the run before it ended, and its `defer` showed every page it held.
+            arrivals.reset()
             var published = ContinuousClock.now
             func publish() {
                 for page in arrived {
@@ -1171,29 +1181,35 @@ struct RemoteReaderView: View {
                 }
             }
             // Pages already downloaded are shown even when a later page fails.
-            defer { publish() }
+            defer {
+                arrived += arrivals.release(reader: nil)
+                publish()
+            }
             let downloader = PageDownloader(fetch: fetch)
             try await withThrowingTaskGroup(of: (index: Int, size: PixelSize?).self) { group in
                 // Pages being downloaded or already downloaded by this run.
                 var claimed = Set<Int>()
-                var running = 0
                 var downloaded = 0
                 while true {
                     // Picked when a slot frees up, so a page turn meanwhile moves what comes next.
-                    while running < parallel, let index = PageFetchOrder.next(
+                    while arrivals.inFlight.count < parallel, let index = PageFetchOrder.next(
                         reader: urls.isEmpty ? first : page, count: count, isDone: { have.contains($0) || claimed.contains($0) }
                     ) {
                         claimed.insert(index)
-                        running += 1
+                        arrivals.inFlight.insert(index)
                         let file = files[index]
                         group.addTask { try await downloader.download(index, to: file) }
                     }
                     guard let done = try await group.next() else { break }
-                    running -= 1
+                    arrivals.inFlight.remove(done.index)
                     downloaded += 1
-                    arrived.append(done)
+                    arrivals.held.append(done)
+                    let ready = arrivals.release(reader: urls.isEmpty ? first : page)
+                    guard !ready.isEmpty else { continue }
+                    arrived += ready
                     // The opening page, the first few, and any page near where the reader is show at once.
-                    if urls.isEmpty || downloaded <= 3 || abs(done.index - page) <= 2 || ContinuousClock.now - published > .milliseconds(400) {
+                    if urls.isEmpty || downloaded <= 3 || ready.contains(where: { abs($0.index - page) <= 2 })
+                        || ContinuousClock.now - published > .milliseconds(400) {
                         publish()
                     }
                     showIfReady(at: first, files: files)
@@ -1242,6 +1258,34 @@ struct RemoteReaderView: View {
             await push()
             dismiss()
         }
+    }
+}
+
+/// The pages of a `RemoteReaderView` download run that are downloading, and those downloaded but not yet shown because
+/// a page in front of them is still on its way. A class, so filling it doesn't redraw the reader.
+@MainActor
+private final class PageArrivals {
+    var inFlight = Set<Int>()
+    var held: [(index: Int, size: PixelSize?)] = []
+
+    func reset() {
+        inFlight.removeAll()
+        held.removeAll()
+    }
+
+    /// Takes the held pages that may show with the reader on `reader` (`PageFetchOrder.mayShow`); every one when nil.
+    func release(reader: Int?) -> [(index: Int, size: PixelSize?)] {
+        var ready: [(index: Int, size: PixelSize?)] = []
+        var kept: [(index: Int, size: PixelSize?)] = []
+        for page in held {
+            if let reader, !PageFetchOrder.mayShow(page.index, reader: reader, inFlight: inFlight) {
+                kept.append(page)
+            } else {
+                ready.append(page)
+            }
+        }
+        held = kept
+        return ready
     }
 }
 
