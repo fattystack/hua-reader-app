@@ -30,6 +30,10 @@ struct VerticalReader: View {
     /// Where the current page sat before pages above it changed height; cleared once the scroll view is put back.
     @State private var hold: Hold?
     @State private var holdToken = 0
+    /// False until the strip has scrolled to the page it opened on. The first layout puts the top of the strip on screen,
+    /// and reporting that would turn `page` back to the first page before the scroll to the saved one runs: the scroll
+    /// then went to the first page too, and the reader saved it over the page that was left off at.
+    @State private var landed = false
     /// Accessibility next and previous. The tap catcher scrolls when the token changes.
     @State private var nudgeToken = 0
     @State private var nudgeForward = true
@@ -111,11 +115,21 @@ struct VerticalReader: View {
                     guard hold == nil else { return }
                     let marker = geo.size.height / 3
                     let current = tops.filter { $0.value <= marker }.map(\.key).max() ?? 0
+                    guard landed else {
+                        // Still on the way to the opening page; arriving there is what lets later scrolls report.
+                        if current == page { landed = true }
+                        return
+                    }
                     if current != page { page = current }
                 }
                 .onChange(of: pages, initial: true) { _, new in adopt(new, viewport: geo.size.height) }
                 .task(id: seekToken) {
                     proxy.scrollTo(page, anchor: .top)
+                    // A page the strip can't bring to the top (the last ones, when they are shorter than the screen) never
+                    // reports as the opening page, so reporting starts anyway once the scroll has had time to land.
+                    guard !landed else { return }
+                    try? await Task.sleep(for: .milliseconds(500))
+                    landed = true
                 }
                 .task(id: holdToken) {
                     guard let hold else { return }

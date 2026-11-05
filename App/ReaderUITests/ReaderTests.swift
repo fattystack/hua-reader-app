@@ -57,6 +57,34 @@ final class ReaderTests: ReaderUITestCase {
         snap("22-reader-webtoon-top")
     }
 
+    /// Before the fix the strip's first layout reported page 1 ahead of the scroll to the saved page, so a webtoon
+    /// always reopened at the top and saved page 1 over the page it was left on.
+    func testWebtoonReopensOnThePageLeftOff() {
+        _ = open("Sample Webtoon", pages: 5)
+        app.swipeUp()
+        app.swipeUp()
+        sleep(1) // let the strip coast to a stop
+        let marker = app.frame.height / 3
+        let left = (1...5).first { number in
+            let frame = page(number, of: 5).frame
+            return page(number, of: 5).exists && frame.minY <= marker && frame.maxY > marker
+        }
+        guard let left, left > 1 else { return XCTFail("the swipes moved past the first page") }
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
+        app.buttons["Back to library"].tap()
+        XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
+        tapRead()
+
+        let reopened = page(left, of: 5)
+        XCTAssertTrue(reopened.waitForExistence(timeout: 10))
+        sleep(1) // past the strip's landing window
+        XCTAssertLessThanOrEqual(reopened.frame.minY, marker, "page \(left) is where the strip reopened")
+        XCTAssertGreaterThan(reopened.frame.maxY, marker, "page \(left) is where the strip reopened")
+        snap("22-reader-webtoon-reopened")
+    }
+
     func testOverlayControlsAndPersistedMode() {
         let first = open("Sample Webtoon", pages: 5)
         first.tap()
