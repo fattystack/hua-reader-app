@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Used only when App/Local.xcconfig sets READER_ICLOUD = YES (see App/Signing.xcconfig and docs/icloud-sync.md).
-     The container must match CloudSync.containerID. Xcode switches aps-environment to production when it exports
-     an App Store build. -->
+     The container must match CloudSync.containerID. CloudDocuments gives Create backup its iCloud Drive folder
+     (BackupFolder.swift); NSUbiquitousContainers in Info.plist shows that folder in Files as "Reader".
+     Xcode switches aps-environment to production when it exports an App Store build. -->
 <plist version="1.0">
 <dict>
 	<key>aps-environment</key>
@@ -14,6 +15,11 @@
 	<key>com.apple.developer.icloud-services</key>
 	<array>
 		<string>CloudKit</string>
+		<string>CloudDocuments</string>
+	</array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.com.fattystack.mangoreader</string>
 	</array>
 </dict>
 </plist>

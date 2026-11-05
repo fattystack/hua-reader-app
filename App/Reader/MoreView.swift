@@ -69,11 +69,10 @@ struct MoreView: View {
         switch destination {
         case .downloads: count(queued)
         case .categories: count(categories.count)
-        case .backup: CloudSync.isAvailable && iCloudSync ? "iCloud" : ""
         case .appearance: AppearancePreference(rawValue: appearanceRaw)?.title ?? AppearancePreference.system.title
         case .tracking: count(trackers.all.filter(\.isSignedIn).count)
-        case .labs: novels ? "Novels" : ""
-        case .statistics, .reader, .privacy, .advanced: ""
+        case .labs: [novels ? "Novels" : nil, CloudSync.isAvailable && iCloudSync ? "iCloud" : nil].compactMap { $0 }.joined(separator: ", ")
+        case .statistics, .reader, .privacy, .advanced, .backup: ""
         }
     }
 

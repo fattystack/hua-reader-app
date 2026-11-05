@@ -113,35 +113,14 @@ struct AppearanceSettingsView: View {
     }
 }
 
-/// More > Backup & restore, plus iCloud when the build has it.
+/// More > Backup & restore. The iCloud sync switch is in Labs.
 struct BackupRestoreView: View {
-    @Environment(ProStore.self) private var pro
-    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
-    @State private var showPaywall = false
-
     var body: some View {
         ThemedList {
             BackupSection()
-            if CloudSync.isAvailable {
-                Section {
-                    Toggle("iCloud sync (Pro)", isOn: Binding(
-                        get: { iCloudSync },
-                        set: { on in
-                            if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
-                        }
-                    ))
-                } footer: {
-                    if iCloudSync, let failure = CloudSync.startFailure {
-                        Text("iCloud couldn’t start, so your library is on this device only for now. \(failure)")
-                    } else {
-                        Text("Syncs your library, categories and reading progress across your devices. Comic files stay on each device. Takes effect the next time you open Reader.")
-                    }
-                }
-            }
         }
         .navigationTitle("Backup & restore")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 

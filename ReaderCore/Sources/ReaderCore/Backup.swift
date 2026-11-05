@@ -276,3 +276,25 @@ public enum BackupArchive {
         return seen
     }
 }
+
+extension BackupArchive {
+    /// The folder Create backup saves into, inside Reader's own folder in Files (iCloud Drive or On My iPhone).
+    public static let folderName = "Backups"
+
+    /// "Reader 2026-11-05.mrbackup" for the day of `date`, then "Reader 2026-11-05 2.mrbackup" and on while `isTaken`
+    /// says a name is used, so a second backup on the same day never replaces the first.
+    public static func fileName(for date: Date, calendar: Calendar = .current, isTaken: (String) -> Bool) -> String {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        func padded(_ value: Int?, _ width: Int) -> String {
+            let digits = String(value ?? 0)
+            return String(repeating: "0", count: max(0, width - digits.count)) + digits
+        }
+        let stamp = "\(padded(day.year, 4))-\(padded(day.month, 2))-\(padded(day.day, 2))"
+        var number = 1
+        while true {
+            let name = number == 1 ? "Reader \(stamp).mrbackup" : "Reader \(stamp) \(number).mrbackup"
+            if !isTaken(name) { return name }
+            number += 1
+        }
+    }
+}
