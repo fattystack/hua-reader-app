@@ -551,6 +551,7 @@ struct LibraryView: View {
             isOpen: $menuOpen,
             hasNewChapters: feed?.hasUnreadUpdates ?? false,
             filterCount: state.filters.activeCount,
+            canSearch: !(feed?.all.isEmpty ?? true),
             history: { openPage(.history) },
             updates: { openPage(.updates) },
             search: {

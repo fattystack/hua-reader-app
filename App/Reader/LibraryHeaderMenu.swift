@@ -8,6 +8,8 @@ struct LibraryHeaderMenu: View {
     /// Shows the badge dot on ☰ (and on the bell once open).
     var hasNewChapters: Bool
     var filterCount: Int
+    /// False while the Library is empty: there is no search field to focus, so Search is dimmed and does nothing.
+    var canSearch = true
     var history: () -> Void
     var updates: () -> Void
     var search: () -> Void
@@ -33,7 +35,7 @@ struct LibraryHeaderMenu: View {
                 Group {
                     icon("clock", label: "History", action: history)
                     icon("bell", label: "Updates", dot: hasNewChapters, value: hasNewChapters ? "New chapters" : "", action: updates)
-                    icon("magnifyingglass", label: "Search", action: search)
+                    icon("magnifyingglass", label: "Search", enabled: canSearch, action: search)
                     icon(
                         "line.3.horizontal.decrease", label: "Filter", dot: filterCount > 0,
                         value: filterCount > 0 ? "\(filterCount) filters" : "No filters", action: filter
@@ -101,7 +103,10 @@ struct LibraryHeaderMenu: View {
         }
     }
 
-    private func icon(_ symbol: String, label: String, dot: Bool = false, value: String = "", action: @escaping () -> Void) -> some View {
+    private func icon(
+        _ symbol: String, label: String, dot: Bool = false, value: String = "", enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
@@ -115,6 +120,9 @@ struct LibraryHeaderMenu: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityValue(value)
+        // Dimmed rather than left out, so the pill keeps its 206pt and the other icons stay put.
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
     }
 }
 

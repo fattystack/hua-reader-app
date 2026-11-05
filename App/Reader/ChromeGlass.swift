@@ -18,7 +18,7 @@ struct ChromeGlass<S: InsettableShape>: ViewModifier {
                 .background(Theme.headerMenuFill, in: shape)
                 .background(.ultraThinMaterial, in: shape)
                 .overlay { shape.strokeBorder(Theme.tabBarBorder) }
-                .shadow(color: shadow ? Theme.tabBarShadow : .clear, radius: 12, y: 4)
+                .shadow(color: shadow ? Theme.tabBarShadow : .clear, radius: shadow ? 12 : 0, y: shadow ? 4 : 0)
         }
     }
 }
