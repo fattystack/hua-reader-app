@@ -64,7 +64,7 @@ enum NovelPluginRefresh {
             guard !fresh.chapters.isEmpty,
                   let entry = SavedSeries.findNovelPlugin(context, pluginID: target.pluginID, path: target.path),
                   entry.chapterCount != fresh.chapters.count else { return }
-            entry.chapterCount = fresh.chapters.count
+            entry.setRefreshedChapterCount(fresh.chapters.count)
             try? context.save()
         }
     }

@@ -395,7 +395,8 @@ struct LibraryView: View {
         }
     }
 
-    /// v4 card: the cover with a quiet unread pill, then the title under it. The cover and title are the card.
+    /// v4 card: the cover with its unread pill, then the title under it. The cover and title are the card. The pill is
+    /// gold with the new chapters a refresh found since the series was last opened, else quiet with every unread one.
     @ViewBuilder
     private func gridCard(_ entry: LibraryEntry, display: LibraryDisplay) -> some View {
         let series = entry.series
@@ -405,12 +406,13 @@ struct LibraryView: View {
                 .overlay { cover(entry, maxPixel: 720) }
                 .overlay(alignment: .topLeading) {
                     if display.showUnreadBadge, series.unread > 0 {
-                        Text("\(series.unread)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
+                        let isNew = series.newChapters > 0
+                        Text("\(isNew ? series.newChapters : series.unread)")
+                            .font(.system(size: 12, weight: isNew ? .bold : .semibold))
+                            .foregroundStyle(isNew ? Theme.onAccentFixed : .white)
                             .padding(.horizontal, 8)
                             .frame(minHeight: 22)
-                            .background(Theme.coverBadgeFill, in: Capsule())
+                            .background(isNew ? Theme.accentFixed : Theme.coverBadgeFill, in: Capsule())
                             .padding(6)
                             .accessibilityHidden(true)
                     }
@@ -492,10 +494,19 @@ struct LibraryView: View {
         .accessibilityHint(hint(entry))
     }
 
-    /// Unread count in a raised pill; a faint check once everything is read; nothing when the chapter count is unknown.
+    /// New chapters in a gold pill, as on the grid cover; else the unread count in a raised pill; a faint check once
+    /// everything is read; nothing when the chapter count is unknown.
     @ViewBuilder
     private func listBadge(_ series: LibrarySeries) -> some View {
-        if series.unread > 0 {
+        if series.newChapters > 0 {
+            Text("\(series.newChapters)")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.onAccentFixed)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 24, minHeight: 22)
+                .background(Theme.accentFixed, in: Capsule())
+                .accessibilityHidden(true)
+        } else if series.unread > 0 {
             Text("\(series.unread)")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 8)
@@ -728,11 +739,17 @@ struct LibraryView: View {
             // No unread chapters left: say so, since the cover then carries no badge.
             progress = "Finished, \(series.total) \(series.total == 1 ? "chapter" : "chapters")"
         }
-        return joined(series.title, progress, series.onHold ? "On hold" : nil, blocked)
+        return joined(series.title, newLabel(series), progress, series.onHold ? "On hold" : nil, blocked)
     }
 
     private func listLabel(_ series: LibrarySeries, blocked: String?) -> String {
-        joined(series.title, series.listStatus, series.onHold ? "On hold" : nil, series.sourceDetail, blocked)
+        joined(series.title, newLabel(series), series.listStatus, series.onHold ? "On hold" : nil, series.sourceDetail, blocked)
+    }
+
+    /// "2 new chapters", read first, as the gold pill is what the card leads with.
+    private func newLabel(_ series: LibrarySeries) -> String? {
+        guard series.newChapters > 0 else { return nil }
+        return "\(series.newChapters) new \(series.newChapters == 1 ? "chapter" : "chapters")"
     }
 
     private func joined(_ parts: String?...) -> String {
@@ -899,7 +916,8 @@ private struct LibraryFeedBuilder {
                 contentType: series.contentType,
                 // An extension series keeps each chapter's state, so only the chapters read count, not every one before
                 // the chapter read last.
-                readChapters: series.isExternal && series.contentType == .manga ? series.readChapterIDs.count : nil
+                readChapters: series.isExternal && series.contentType == .manga ? series.readChapterIDs.count : nil,
+                newChaptersBaseline: series.newChaptersBaseline
             )
         }
         let all = LibraryCatalog.series(chapters: chapters, saved: savedInputs)

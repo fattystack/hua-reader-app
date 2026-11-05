@@ -30,6 +30,27 @@ final class SavedSeriesTests: ReaderUITestCase {
         snap("81-saved-series-reopened")
     }
 
+    func testNewChaptersBadgeClearsOnceTheSeriesIsOpened() {
+        app.launchArguments = [
+            "-UITestReset", "-UITestOPDSFixture", "-UITestNewChapters", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Series'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.label.contains("1 new chapter"), card.label)
+        snap("83-library-new-chapters")
+
+        card.tap()
+        XCTAssertTrue(app.buttons["Fixture Volume 1, Unread"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let seen = NSPredicate(format: "NOT (label CONTAINS 'new chapter')")
+        expectation(for: seen, evaluatedWith: card)
+        waitForExpectations(timeout: 5)
+    }
+
     func testStreamedChapterShowsInHistory() {
         openFixtureSeries()
         let first = app.buttons["Fixture Volume 1, Unread"]

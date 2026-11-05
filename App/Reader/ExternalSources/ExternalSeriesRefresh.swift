@@ -87,7 +87,7 @@ enum ExternalSeriesRefresh {
         await MainActor.run {
             let context = container.mainContext
             guard let entry = SavedSeries.findExternal(context, pkg: target.pkg, source: target.source, url: url) else { return }
-            entry.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count)
+            entry.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count, refreshed: true)
             try? context.save()
         }
     }

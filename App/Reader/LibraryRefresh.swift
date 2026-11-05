@@ -278,7 +278,7 @@ enum LibraryRefresh {
             case .none:
                 continue
             case .chapterCount(let count):
-                entry.chapterCount = count
+                entry.setRefreshedChapterCount(count)
             case .remove:
                 // Reading history stays: a series that was read only leaves the Library.
                 entry.removeFromLibrary(context)

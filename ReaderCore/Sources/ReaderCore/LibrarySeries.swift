@@ -277,6 +277,8 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
     /// Chapter number shown as "Ch. X of Y". 0 when the series has not been opened.
     public var read: Int
     public var finishedChapters: Int
+    /// Chapters a refresh found since the series was last opened, still unread: the gold badge (`NewChapters`).
+    public var newChapters: Int
     public var onHold: Bool
     public var chapterIDs: [String]
     public var coverChapterID: String?
@@ -297,6 +299,7 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
         downloaded: Int = 0,
         read: Int = 0,
         finishedChapters: Int = 0,
+        newChapters: Int = 0,
         onHold: Bool = false,
         chapterIDs: [String] = [],
         coverChapterID: String? = nil,
@@ -315,6 +318,7 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
         self.downloaded = downloaded
         self.read = read
         self.finishedChapters = finishedChapters
+        self.newChapters = newChapters
         self.onHold = onHold
         self.chapterIDs = chapterIDs
         self.coverChapterID = coverChapterID
@@ -399,14 +403,17 @@ public struct LibrarySavedInput: Equatable, Sendable, Identifiable {
     /// Unread and finished count from it, while "Ch. X of Y" still shows `lastChapter`. Nil counts every chapter up to
     /// `lastChapter` as read.
     public var readChapters: Int?
+    /// The chapter count from before a refresh added chapters; nil when caught up (`NewChapters`).
+    public var newChaptersBaseline: Int?
 
     public init(
         id: String, title: String, alternativeTitles: [String] = [], addedAt: Date, lastReadAt: Date?,
         categoryID: String?, source: LibrarySourceKind, lastChapter: Int, chapterCount: Int, onHold: Bool,
-        contentType: ContentType = .manga, readChapters: Int? = nil
+        contentType: ContentType = .manga, readChapters: Int? = nil, newChaptersBaseline: Int? = nil
     ) {
         self.contentType = contentType
         self.readChapters = readChapters
+        self.newChaptersBaseline = newChaptersBaseline
         self.id = id
         self.title = title
         self.alternativeTitles = alternativeTitles
@@ -700,6 +707,7 @@ public enum LibraryCatalog {
             downloaded: ordered.count,
             read: read,
             finishedChapters: finished,
+            newChapters: NewChapters.count(chapterCount: total, baseline: item.newChaptersBaseline, unread: unread),
             onHold: item.onHold || ordered.contains(where: \.onHold),
             chapterIDs: ordered.map(\.id),
             coverChapterID: coverID(ordered),
