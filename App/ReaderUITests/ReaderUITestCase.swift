@@ -84,10 +84,11 @@ class ReaderUITestCase: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
     }
 
-    /// One of Browse's switcher tabs ("sources", "extensions", "migrate"). Switches to the Browse tab when it isn't on screen.
+    /// One of Browse's switcher tabs ("sources", "extensions", "migrate"). Taps Browse in the tab bar until the switcher
+    /// shows: once to select Browse from another tab, and again to pop a page Browse still has pushed.
     func openBrowseTab(_ name: String) {
         let button = app.buttons["browse-tab-\(name)"]
-        if !button.waitForExistence(timeout: 2) { tab("Browse").tap() }
+        for _ in 0..<3 where !button.waitForExistence(timeout: 2) { tab("Browse").tap() }
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
     }

@@ -48,6 +48,14 @@ enum ExternalSources {
     }
 }
 
+/// Extension and novel-plugin updates in flight, by `updateKey`, and the last failure to report.
+@MainActor @Observable
+final class ExtensionUpdateTracker {
+    static let shared = ExtensionUpdateTracker()
+    var running: Set<String> = []
+    var failure: String?
+}
+
 /// Browse's Extensions tab: repositories and installed extensions, under Browse's own title.
 struct ExternalSourcesView: View {
     @Environment(\.modelContext) private var context
@@ -62,9 +70,9 @@ struct ExternalSourcesView: View {
     @State private var adding = false
     @State private var errorMessage: String?
     @State private var kind: ExternalSources.Kind = .all
-    /// Installed rows updating now, by `updateKey`.
-    @State private var updating: Set<String> = []
-    @State private var updateFailure: String?
+    /// Updates in flight and their failure. Kept outside the view, which Browse rebuilds each time its Extensions tab is
+    /// picked, so a row keeps its spinner (and no Uninstall) through a tab switch mid-update.
+    private var updates: ExtensionUpdateTracker { .shared }
 
     var body: some View {
         List {
@@ -156,12 +164,12 @@ struct ExternalSourcesView: View {
                             }
                             // Not while it updates: the install would write the record back as the uninstall removes it.
                             .swipeActions {
-                                if !updating.contains(Self.updateKey(item)) {
+                                if !updates.running.contains(Self.updateKey(item)) {
                                     Button("Uninstall", role: .destructive) { ExternalSources.uninstall(item, in: context) }
                                 }
                             }
                             .contextMenu {
-                                if !updating.contains(Self.updateKey(item)) {
+                                if !updates.running.contains(Self.updateKey(item)) {
                                     Button("Uninstall", systemImage: "trash", role: .destructive) { ExternalSources.uninstall(item, in: context) }
                                 }
                             }
@@ -194,12 +202,12 @@ struct ExternalSourcesView: View {
                                 }
                             }
                             .swipeActions {
-                                if !updating.contains(Self.updateKey(item)) {
+                                if !updates.running.contains(Self.updateKey(item)) {
                                     Button("Uninstall", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
                                 }
                             }
                             .contextMenu {
-                                if !updating.contains(Self.updateKey(item)) {
+                                if !updates.running.contains(Self.updateKey(item)) {
                                     Button("Uninstall", systemImage: "trash", role: .destructive) { NovelPlugins.uninstall(item, in: context) }
                                 }
                             }
@@ -250,10 +258,10 @@ struct ExternalSourcesView: View {
         } message: {
             Text(errorMessage ?? "")
         }
-        .alert("Couldn’t update", isPresented: Binding(get: { updateFailure != nil }, set: { if !$0 { updateFailure = nil } })) {
+        .alert("Couldn’t update", isPresented: Binding(get: { updates.failure != nil }, set: { if !$0 { updates.failure = nil } })) {
             Button("OK") {}
         } message: {
-            Text(updateFailure ?? "")
+            Text(updates.failure ?? "")
         }
         .confirmationDialog("Remove repository", isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }), titleVisibility: .visible) {
             Button("Remove and uninstall its sources", role: .destructive) { remove(removing, uninstall: true) }
@@ -330,7 +338,7 @@ struct ExternalSourcesView: View {
         if let failure { errorMessage = failure.localizedDescription }
     }
 
-    /// An installed row's update: its key in `updating`, the name a failure is reported under, and the work.
+    /// An installed row's update: its key in `updates.running`, the name a failure is reported under, and the work.
     private struct PendingUpdate {
         let key: String
         let name: String
@@ -343,7 +351,7 @@ struct ExternalSourcesView: View {
     /// The Update button on a row whose repository lists a newer version, or a spinner while it installs.
     @ViewBuilder
     private func updateButton(key: String, name: String, run: @escaping @MainActor () async throws -> Void) -> some View {
-        if updating.contains(key) {
+        if updates.running.contains(key) {
             ProgressView().accessibilityLabel("Updating \(name)")
         } else {
             Button("Update") { startUpdates([PendingUpdate(key: key, name: name, run: run)]) }
@@ -354,16 +362,17 @@ struct ExternalSourcesView: View {
         }
     }
 
-    private func updateAllRow(_ updates: [PendingUpdate]) -> some View {
-        Button("Update all (\(updates.count))") { startUpdates(updates) }
-            .disabled(updates.allSatisfy { updating.contains($0.key) })
+    private func updateAllRow(_ pending: [PendingUpdate]) -> some View {
+        Button("Update all (\(pending.count))") { startUpdates(pending) }
+            .disabled(pending.allSatisfy { updates.running.contains($0.key) })
     }
 
     /// One at a time: installs write the same store, and a failure is reported under its source's name.
-    private func startUpdates(_ updates: [PendingUpdate]) {
-        let queued = updates.filter { !updating.contains($0.key) }
+    private func startUpdates(_ pending: [PendingUpdate]) {
+        let tracker = updates
+        let queued = pending.filter { !tracker.running.contains($0.key) }
         guard !queued.isEmpty else { return }
-        queued.forEach { updating.insert($0.key) }
+        queued.forEach { tracker.running.insert($0.key) }
         Task {
             var failures: [String] = []
             for update in queued {
@@ -372,9 +381,9 @@ struct ExternalSourcesView: View {
                 } catch {
                     failures.append(queued.count > 1 ? "\(update.name): \(error.localizedDescription)" : error.localizedDescription)
                 }
-                updating.remove(update.key)
+                tracker.running.remove(update.key)
             }
-            if !failures.isEmpty { updateFailure = failures.joined(separator: "\n") }
+            if !failures.isEmpty { tracker.failure = failures.joined(separator: "\n") }
         }
     }
 
