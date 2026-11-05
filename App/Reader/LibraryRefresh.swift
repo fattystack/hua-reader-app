@@ -56,8 +56,9 @@ enum LibraryRefresh {
     /// `folder` checks the watched folder first. The automatic refresh leaves it out: opening the app checks it already.
     /// Extension series and plugin novels are part of it, so a large Library from one site keeps it running for minutes;
     /// nothing waits on it but the pill, which counts the series as they answer.
-    /// Returns how many new chapters the Updates check found, for the pull's pill; nil when it didn't run (Downloaded
-    /// only, or the refresh was cancelled).
+    /// Returns how many new chapters the Updates check found on Komga, Kavita and OPDS servers, for the pull's pill;
+    /// extension series and plugin novels update their Library entries but aren't in that count. Nil when it didn't
+    /// run (Downloaded only, or the refresh was cancelled).
     @MainActor
     @discardableResult
     static func run(container: ModelContainer, folder: (@MainActor () async -> Void)? = nil) async -> Int? {
