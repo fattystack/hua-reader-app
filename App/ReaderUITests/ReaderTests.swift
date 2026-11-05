@@ -63,13 +63,7 @@ final class ReaderTests: ReaderUITestCase {
         _ = open("Sample Webtoon", pages: 5)
         app.swipeUp()
         app.swipeUp()
-        sleep(1) // let the strip coast to a stop
-        let marker = app.frame.height / 3
-        let left = (1...5).first { number in
-            let frame = page(number, of: 5).frame
-            return page(number, of: 5).exists && frame.minY <= marker && frame.maxY > marker
-        }
-        guard let left, left > 1 else { return XCTFail("the swipes moved past the first page") }
+        guard let left = settledStripPage(), left > 1 else { return XCTFail("the swipes didn't move past the first page") }
 
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Back to library"].waitForExistence(timeout: 5))
@@ -77,12 +71,33 @@ final class ReaderTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Back to library"].waitForNonExistence(timeout: 5))
         tapRead()
 
-        let reopened = page(left, of: 5)
-        XCTAssertTrue(reopened.waitForExistence(timeout: 10))
-        sleep(1) // past the strip's landing window
-        XCTAssertLessThanOrEqual(reopened.frame.minY, marker, "page \(left) is where the strip reopened")
-        XCTAssertGreaterThan(reopened.frame.maxY, marker, "page \(left) is where the strip reopened")
+        XCTAssertTrue(page(left, of: 5).waitForExistence(timeout: 10))
+        XCTAssertEqual(settledStripPage(), left, "the strip reopened on the page it was left on")
         snap("22-reader-webtoon-reopened")
+    }
+
+    /// The page under the strip's reading line (a third of the way down) once the strip has stopped moving: the same
+    /// page at the same place on two looks in a row. Nil when it doesn't stop within the timeout.
+    private func settledStripPage(timeout: TimeInterval = 10) -> Int? {
+        let marker = app.frame.height / 3
+        var last: (number: Int, minY: CGFloat)?
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            var under: (number: Int, minY: CGFloat)?
+            for number in 1...5 {
+                let element = page(number, of: 5)
+                guard element.exists else { continue }
+                let frame = element.frame
+                if frame.minY <= marker, frame.maxY > marker {
+                    under = (number, frame.minY)
+                    break
+                }
+            }
+            if let under, let last, under.number == last.number, under.minY == last.minY { return under.number }
+            last = under
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return nil
     }
 
     func testOverlayControlsAndPersistedMode() {

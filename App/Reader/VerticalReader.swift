@@ -127,8 +127,8 @@ struct VerticalReader: View {
                     proxy.scrollTo(page, anchor: .top)
                     // A page the strip can't bring to the top (the last ones, when they are shorter than the screen) never
                     // reports as the opening page, so reporting starts anyway once the scroll has had time to land.
-                    guard !landed else { return }
-                    try? await Task.sleep(for: .milliseconds(500))
+                    // A seek that replaces this one (or the strip going away) cancels the wait, and leaves reporting off.
+                    guard !landed, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
                     landed = true
                 }
                 .task(id: holdToken) {
