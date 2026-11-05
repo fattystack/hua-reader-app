@@ -438,6 +438,9 @@ struct ReaderView: View {
                     if let nextChapter { openChapter(nextChapter.id, motion: .forward) }
                 }
             )
+            // A new strip for each chapter, so it opens on the chapter's saved page instead of reporting where the last
+            // chapter's strip was scrolled to.
+            .id(current.id)
         } else {
             PagedReader(
                 urls: urls,
