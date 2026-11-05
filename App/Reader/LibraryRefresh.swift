@@ -1,12 +1,38 @@
 import Foundation
+import Observation
 import ReaderCore
 import SwiftData
+
+/// How far the Library refresh running now is through its series, for the pill under the Library's bar: every Komga,
+/// Kavita and OPDS series, extension series and plugin novel it will ask is counted when it starts, and each one ticks
+/// the count as it answers (or is skipped).
+@MainActor
+@Observable
+final class LibraryRefreshProgress {
+    static let shared = LibraryRefreshProgress()
+
+    private(set) var isRunning = false
+    private(set) var count = LibraryRefreshCount()
+
+    func begin(total: Int) {
+        count = LibraryRefreshCount(total: total)
+        isRunning = true
+    }
+
+    func advance(by series: Int = 1) {
+        count.advance(by: series)
+    }
+
+    func end() {
+        isRunning = false
+    }
+}
 
 /// The Library's pull to refresh, and the same refresh run by itself while the app is open (`keepFresh`).
 /// First what is in the Library: new files in the watched folder are imported, and a server series its server no
 /// longer has leaves the Library (`LibraryRefreshPolicy`). Then every Library series is asked for its chapters: each
 /// Komga, Kavita and OPDS series' chapter count, the Updates check (new chapters for the Updates page), then extension
-/// series and plugin novels.
+/// series and plugin novels. `LibraryRefreshProgress` follows it, series by series.
 enum LibraryRefresh {
     /// More > Advanced > Refresh automatically. On unless switched off.
     static let autoKey = "libraryAutoRefresh"
@@ -28,8 +54,8 @@ enum LibraryRefresh {
     }
 
     /// `folder` checks the watched folder first. The automatic refresh leaves it out: opening the app checks it already.
-    /// Extension series and plugin novels carry on after this returns, as from Updates: a large Library from one site
-    /// takes minutes.
+    /// Extension series and plugin novels are part of it, so a large Library from one site keeps it running for minutes;
+    /// nothing waits on it but the pill, which counts the series as they answer.
     /// Returns how many new chapters the Updates check found, for the pull's pill; nil when it didn't run (Downloaded
     /// only, or the refresh was cancelled).
     @MainActor
@@ -51,15 +77,20 @@ enum LibraryRefresh {
     @MainActor
     private static func refreshAll(container: ModelContainer) async -> Int? {
         guard !Privacy.offlineOnly else { return nil } // downloaded only: no network
-        await refreshServerSeries(container: container)
+        let context = container.mainContext
+        let servers = serverTargets(in: context)
+        let external = ExternalSeriesRefresh.libraryTargets(in: context)
+        let novels = NovelPluginRefresh.libraryTargets(in: context)
+        let progress = LibraryRefreshProgress.shared
+        progress.begin(total: servers.reduce(0) { $0 + $1.series.count } + external.count + novels.count)
+        defer { progress.end() }
+        await refreshServerSeries(servers, container: container, progress: progress)
         guard !Task.isCancelled else { return nil }
         let found = await ChapterAlerts.refresh(container: container, notify: false)
         guard !Task.isCancelled else { return nil }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: refreshedAtKey)
-        Task {
-            await ExternalSeriesRefresh.refreshLibrary(container: container)
-            await NovelPluginRefresh.refreshLibrary(container: container)
-        }
+        await ExternalSeriesRefresh.refreshLibrary(container: container, targets: external, progress: progress)
+        await NovelPluginRefresh.refreshLibrary(container: container, targets: novels, progress: progress)
         return found.new.count
     }
 
@@ -109,17 +140,15 @@ enum LibraryRefresh {
         func add(_ item: Found) { found.append(item) }
     }
 
-    /// Every Komga, Kavita and OPDS series in the Library, asked of its server: servers side by side, three series at a
-    /// time on each.
+    /// Every Komga, Kavita and OPDS series in the Library, by server.
     @MainActor
-    private static func refreshServerSeries(container: ModelContainer) async {
-        let context = container.mainContext
+    private static func serverTargets(in context: ModelContext) -> [ServerTarget] {
         let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(
             predicate: #Predicate { $0.inLibrary && $0.externalPkg == nil && $0.serverID != nil }
         ))) ?? []
-        guard !saved.isEmpty else { return }
+        guard !saved.isEmpty else { return [] }
         let servers = (try? context.fetch(FetchDescriptor<ServerRecord>())) ?? []
-        let targets = servers.compactMap { server -> ServerTarget? in
+        return servers.compactMap { server -> ServerTarget? in
             let mine = saved.filter { $0.serverID == server.id }
             guard !mine.isEmpty, let base = URL(string: server.urlString) else { return nil }
             let series = mine.map { entry in
@@ -130,11 +159,18 @@ enum LibraryRefresh {
                 series: series
             )
         }
+    }
+
+    /// Each series asked of its server: servers side by side, three series at a time on each.
+    @MainActor
+    private static func refreshServerSeries(
+        _ targets: [ServerTarget], container: ModelContainer, progress: LibraryRefreshProgress
+    ) async {
         guard !targets.isEmpty else { return }
         let collected = Collected()
         await withTaskGroup(of: Void.self) { group in
             for target in targets {
-                group.addTask { await check(target, into: collected) }
+                group.addTask { await check(target, into: collected, progress: progress) }
             }
         }
         guard !Task.isCancelled else { return }
@@ -150,7 +186,7 @@ enum LibraryRefresh {
         }
     }
 
-    private static func check(_ server: ServerTarget, into collected: Collected) async {
+    private static func check(_ server: ServerTarget, into collected: Collected, progress: LibraryRefreshProgress) async {
         var answered = false
         if let root = server.root {
             answered = (try? await ServerClient.data(root, source: server.source, cache: .none)) != nil
@@ -161,6 +197,7 @@ enum LibraryRefresh {
             guard !Task.isCancelled else { return }
             let answer = await ask(series, on: server)
             await collected.add(Found(server: server.id, series: series.id, answer: answer, serverAnswered: serverAnswered))
+            await progress.advance()
         }
     }
 

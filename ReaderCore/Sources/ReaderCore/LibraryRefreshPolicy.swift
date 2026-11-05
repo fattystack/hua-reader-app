@@ -70,4 +70,33 @@ public enum LibraryRefreshPolicy {
         default: return "\(count) new chapters"
         }
     }
+
+    /// The pill while series are being asked: the one in hand out of every series the refresh will ask, so the first
+    /// reads "1 of 12" and the last "12 of 12".
+    public static func progressLine(_ count: LibraryRefreshCount) -> String {
+        "Updating \(count.current) of \(count.total) series"
+    }
 }
+
+/// How far a Library refresh is through its series: Komga, Kavita and OPDS series, extension series and plugin novels.
+public struct LibraryRefreshCount: Equatable, Sendable {
+    public private(set) var total: Int
+    public private(set) var done: Int
+
+    public init(total: Int = 0, done: Int = 0) {
+        self.total = max(0, total)
+        self.done = min(max(0, done), self.total)
+    }
+
+    /// One more series answered (or `count`, for a part skipped all at once). Never past `total`.
+    public mutating func advance(by count: Int = 1) {
+        done = min(total, done + max(0, count))
+    }
+
+    /// The series being asked now, counted from 1: one past those done, and `total` once they all are.
+    public var current: Int { min(total, done + 1) }
+
+    /// How full the pill's ring is.
+    public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+}
+

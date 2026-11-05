@@ -1,9 +1,12 @@
 import ReaderCore
 import SwiftUI
 
-/// What the pill under the bar says about a pull's refresh.
+/// What the pill under the bar says about the Library refresh.
 enum LibraryRefreshStatus: Equatable {
+    /// A pull let go, before the refresh has counted its series (the watched folder is checked first).
     case checking
+    /// Series being asked, by a pull or the automatic refresh.
+    case updating(LibraryRefreshCount)
     /// `opensUpdates`: the check found new chapters, so the pill is a button to Updates.
     case done(String, opensUpdates: Bool)
 }
@@ -11,8 +14,9 @@ enum LibraryRefreshStatus: Equatable {
 /// The Library's pull to refresh, drawn by the app rather than the system spinner. The system one held the grid
 /// pushed down under a spinner for as long as every server took to answer, and the grid shifted under it as chapter
 /// counts and imports landed. Here a ring fills with the pull and arms at `LibraryRefreshPolicy.pullThreshold`, with a
-/// tick; letting go starts the refresh and the grid springs straight back. A pill under the bar says it is checking,
-/// then what it found, and goes. New chapters make the pill a button to Updates.
+/// tick; letting go starts the refresh and the grid springs straight back. A pill under the bar counts the series as
+/// they are asked ("Updating 4 of 12 series"), for the automatic refresh too, then says what a pull found and goes.
+/// New chapters make the pill a button to Updates.
 struct LibraryPullRefresh: ViewModifier {
     /// The refresh; returns the new chapters found, as `LibraryRefresh.run` does.
     var refresh: @MainActor () async -> Int?
@@ -27,7 +31,10 @@ struct LibraryPullRefresh: ViewModifier {
     /// A finger is on the list. Only a drag arms the pull; a fling bouncing off the top doesn't.
     @State private var dragging = false
     @State private var armed = false
-    @State private var status: LibraryRefreshStatus?
+    /// A pull's refresh is running.
+    @State private var waiting = false
+    /// What the last pull found, shown for a moment after it.
+    @State private var result: LibraryRefreshStatus?
     /// Bumped by each refresh, so an earlier one's timer doesn't take down a later one's pill.
     @State private var runs = 0
     /// Bumped when a refresh finishes, for the haptic.
@@ -41,7 +48,7 @@ struct LibraryPullRefresh: ViewModifier {
                 max(0, -(geo.contentOffset.y + geo.contentInsets.top)).rounded()
             } action: { _, distance in
                 pull = distance
-                guard dragging, status != .checking else { return }
+                guard dragging, !waiting else { return }
                 let reached = LibraryRefreshPolicy.pullProgress(Double(distance)) >= 1
                 if reached != armed { armed = reached }
             }
@@ -67,23 +74,32 @@ struct LibraryPullRefresh: ViewModifier {
         reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.2)
     }
 
+    /// The series count while any Library refresh runs; otherwise a pull's own state.
+    private var shown: LibraryRefreshStatus? {
+        let progress = LibraryRefreshProgress.shared
+        if progress.isRunning, progress.count.total > 0 { return .updating(progress.count) }
+        if waiting { return .checking }
+        return result
+    }
+
     private func start() {
-        guard status != .checking else { return }
+        guard !waiting else { return }
         runs += 1
         let run = runs
-        withAnimation(pillAnimation) { status = .checking }
+        waiting = true
+        result = nil
         Task { @MainActor in
             let found = await refresh()
             let line = LibraryRefreshPolicy.doneLine(newChapters: found, offline: Privacy.offlineOnly)
             let hasNew = (found ?? 0) > 0
-            guard runs == run else { return }
-            withAnimation(pillAnimation) { status = .done(line, opensUpdates: hasNew) }
+            waiting = false
+            result = .done(line, opensUpdates: hasNew)
             finished += 1
             AccessibilityNotification.Announcement(line).post()
             // Long enough to tap through to Updates when there is something there.
             try? await Task.sleep(for: .seconds(hasNew ? 5 : 2))
             guard runs == run else { return }
-            withAnimation(pillAnimation) { status = nil }
+            result = nil
         }
     }
 
@@ -94,7 +110,7 @@ struct LibraryPullRefresh: ViewModifier {
     private var ring: some View {
         let progress = LibraryRefreshPolicy.pullProgress(Double(pull))
         let tint = armed ? Theme.accent : Theme.secondary
-        let visible = dragging && status != .checking && pull > 0
+        let visible = dragging && !waiting && pull > 0
         return VStack(spacing: 6) {
             ZStack {
                 Circle().stroke(Theme.raised, lineWidth: 3)
@@ -128,21 +144,24 @@ struct LibraryPullRefresh: ViewModifier {
 
     // MARK: Pill
 
-    @ViewBuilder
     private var pill: some View {
-        if let status {
-            LibraryRefreshPill(status: status, open: {
-                withAnimation(pillAnimation) { self.status = nil }
-                showUpdates()
-            })
-            .padding(.top, 8)
-            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+        let status = shown
+        return ZStack {
+            if let status {
+                LibraryRefreshPill(status: status, open: {
+                    result = nil
+                    showUpdates()
+                })
+                .padding(.top, 8)
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
         }
+        .animation(pillAnimation, value: status)
     }
 }
 
-/// A small capsule under the bar, on the same glass as the header pill: a spinner while checking, then a check (or
-/// the bell, as on Updates, when there are new chapters).
+/// A small capsule under the bar, on the same glass as the header pill: a spinner while checking, a ring that fills
+/// with the series count while updating, then a check (or the bell, as on Updates, when there are new chapters).
 private struct LibraryRefreshPill: View {
     var status: LibraryRefreshStatus
     var open: () -> Void
@@ -150,15 +169,30 @@ private struct LibraryRefreshPill: View {
     var body: some View {
         switch status {
         case .checking:
-            label(Text("Checking for new chapters")) {
+            label("Checking for new chapters") {
                 ProgressView().controlSize(.small).tint(Theme.secondary)
             }
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
+        case .updating(let count):
+            let line = LibraryRefreshPolicy.progressLine(count)
+            label(line) {
+                ZStack {
+                    Circle().stroke(Theme.raised, lineWidth: 2.5)
+                    Circle()
+                        .trim(from: 0, to: count.fraction)
+                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .padding(1)
+            }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line)
         case .done(let line, let opensUpdates):
             if opensUpdates {
                 Button(action: open) {
-                    label(Text(line), chevron: true) {
+                    label(line, chevron: true) {
                         Image(systemName: "bell.badge").foregroundStyle(Theme.accent)
                     }
                 }
@@ -166,7 +200,7 @@ private struct LibraryRefreshPill: View {
                 .accessibilityLabel(line)
                 .accessibilityHint("Opens Updates")
             } else {
-                label(Text(line)) {
+                label(line) {
                     Image(systemName: "checkmark").foregroundStyle(Theme.secondary)
                 }
                 .allowsHitTesting(false)
@@ -175,15 +209,17 @@ private struct LibraryRefreshPill: View {
         }
     }
 
-    private func label<Icon: View>(_ text: Text, chevron: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
+    private func label<Icon: View>(_ text: String, chevron: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
         HStack(spacing: 8) {
             icon()
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 16, height: 16)
-            text
-                .font(.subheadline.weight(.semibold))
+            Text(text)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Theme.label)
                 .lineLimit(1)
+                // The count rolls rather than the whole line swapping as each series answers.
+                .contentTransition(.numericText())
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))

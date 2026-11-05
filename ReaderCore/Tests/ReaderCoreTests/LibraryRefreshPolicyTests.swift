@@ -68,5 +68,27 @@ import Testing
         #expect(LibraryRefreshPolicy.doneLine(newChapters: 12, offline: false) == "12 new chapters")
         #expect(LibraryRefreshPolicy.doneLine(newChapters: nil, offline: true) == "Downloaded only is on")
     }
+
+    @Test func theCountGoesFromTheFirstSeriesToTheLast() {
+        var count = LibraryRefreshCount(total: 3)
+        #expect(LibraryRefreshPolicy.progressLine(count) == "Updating 1 of 3 series")
+        #expect(count.fraction == 0)
+        count.advance()
+        #expect(LibraryRefreshPolicy.progressLine(count) == "Updating 2 of 3 series")
+        count.advance(by: 2)
+        #expect(LibraryRefreshPolicy.progressLine(count) == "Updating 3 of 3 series")
+        #expect(count.fraction == 1)
+    }
+
+    @Test func theCountNeverRunsPastItsTotal() {
+        var count = LibraryRefreshCount(total: 2)
+        count.advance(by: 5)
+        #expect(count.done == 2)
+        count.advance(by: -3)
+        #expect(count.done == 2)
+        #expect(LibraryRefreshCount(total: 2, done: 9).done == 2)
+        #expect(LibraryRefreshCount(total: -1).total == 0)
+        #expect(LibraryRefreshCount().fraction == 0)
+    }
 }
 
