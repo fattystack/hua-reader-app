@@ -539,10 +539,12 @@ struct KomgaBooksView: View {
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
             }
-            // The Library card counts chapters from the entry, so new chapters show there too.
-            if let saved, !all.isEmpty, saved.chapterCount != all.count {
-                saved.chapterCount = all.count
-                try? modelContext.save()
+            // The Library card counts chapters from the entry, so new chapters show there too. The page shows them,
+            // so none of them is new on the card any more.
+            if let saved, !all.isEmpty {
+                let counted = saved.chapterCount != all.count
+                if counted { saved.chapterCount = all.count }
+                if saved.markChaptersSeen() || counted { try? modelContext.save() }
             }
             let kept = KomgaSeriesSnapshot(series: fetched, books: all)
             Task.detached(priority: .utility) { kept.save(server: server, series: seriesID) }

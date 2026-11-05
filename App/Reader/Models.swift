@@ -206,6 +206,9 @@ final class SavedSeries {
     /// An extension series' chapters opened and not finished, with the page and page count each was left on
     /// (`ChapterReadLog.storedPages`). Kept apart from `readChapterIDs` so a page turn does not rewrite the read list.
     var chapterPagesData: Data?
+    /// The chapter count from before a refresh added chapters, for the gold badge on the Library cover; nil once the
+    /// series page or its reader has shown them (`NewChapters`). Optional so stores migrate with every series caught up.
+    var newChaptersBaseline: Int?
 
     init(serverID: UUID, seriesID: String, title: String, thumbnailURL: String?) {
         self.serverID = serverID
@@ -216,6 +219,25 @@ final class SavedSeries {
     }
 
     var progressText: String? { ChapterProgress.text(read: lastChapter, of: chapterCount) }
+
+    /// A chapter count found with nobody looking (the Library refresh, the Updates check). Chapters it adds to a
+    /// caught-up series are new until the series page or its reader shows them. Pages and readers set `chapterCount`
+    /// themselves and call `markChaptersSeen`.
+    func setRefreshedChapterCount(_ count: Int) {
+        guard count > 0, count != chapterCount else { return }
+        let baseline = NewChapters.baseline(newChaptersBaseline, refreshedFrom: chapterCount, to: count)
+        if baseline != newChaptersBaseline { newChaptersBaseline = baseline }
+        chapterCount = count
+    }
+
+    /// The series page or its reader is showing the chapters: none of them is new any more. Returns whether it changed,
+    /// so a caller that saves by hand only saves for it.
+    @discardableResult
+    func markChaptersSeen() -> Bool {
+        guard newChaptersBaseline != nil else { return false }
+        newChaptersBaseline = nil
+        return true
+    }
 
     var contentType: ContentType {
         get { ContentType(stored: contentTypeRaw) }
@@ -240,6 +262,7 @@ final class SavedSeries {
         }()
         if number > 0 { entry.lastChapter = number }
         if count > 0 { entry.chapterCount = count }
+        entry.markChaptersSeen()
         entry.lastChapterTitle = chapter
         entry.lastPage = page
         entry.lastReadAt = .now

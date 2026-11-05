@@ -1061,6 +1061,9 @@ private struct ExternalSeriesDetail: View {
             chapters = stored.update.chapters
         }
         cacheChecked = true
+        // The page shows the chapters, the ones the Library refresh found included (it saves them to this copy), so
+        // none of them is new on the Library cover any more. Before the freshness check: a recent copy asks nothing.
+        if !chapters.isEmpty { saved?.markChaptersSeen() }
         defer { answered = true }
         // A recent saved list is the list, unless it has no chapters. A stale one stays on screen while the source is
         // asked: no spinner, and the chapters change only if the answer differs.

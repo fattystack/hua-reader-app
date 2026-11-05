@@ -261,7 +261,16 @@ enum OPDSFixture {
         let context = container.mainContext
         try? context.delete(model: ServerRecord.self)
         context.insert(ServerRecord(name: "Fixture Library", urlString: "https://opds.test/", username: ""))
-        context.insert(ServerRecord(name: "Fixture Komga", urlString: "https://komga.test/", username: "", kind: .komga))
+        let komga = ServerRecord(name: "Fixture Komga", urlString: "https://komga.test/", username: "", kind: .komga)
+        context.insert(komga)
+        // `-UITestNewChapters`: Fixture Series in the Library as a refresh would leave it, one chapter past its baseline.
+        if ProcessInfo.processInfo.arguments.contains("-UITestNewChapters") {
+            let series = SavedSeries(serverID: komga.id, seriesID: "s1", title: "Fixture Series", thumbnailURL: nil)
+            series.inLibrary = true
+            series.chapterCount = 2
+            series.newChaptersBaseline = 1
+            context.insert(series)
+        }
         try? context.save()
     }
 }

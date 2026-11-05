@@ -75,6 +75,7 @@ extension SavedSeries {
         let chapterChanged = entry.lastChapter != location.chapter + 1
         if chapterChanged { entry.lastChapter = location.chapter + 1 }
         if entry.chapterCount != chapters.count { entry.chapterCount = chapters.count }
+        entry.markChaptersSeen()
         let title = chapters[location.chapter].name
         if entry.lastChapterTitle != title { entry.lastChapterTitle = title }
         if entry.lastProgression != location.progression { entry.lastProgression = location.progression }
@@ -812,9 +813,11 @@ struct NovelPluginNovelView: View {
                 NovelChapterStore.saveFetchedDetail(saved, novelKey: key, inLibrary: inLibrary, withDownloads: keepWithDownloads)
             }
         }
-        if let entry, entry.inLibrary, !chapters.isEmpty, entry.chapterCount != chapters.count {
-            entry.chapterCount = chapters.count
-            try? modelContext.save()
+        if let entry, entry.inLibrary, !chapters.isEmpty {
+            let counted = entry.chapterCount != chapters.count
+            if counted { entry.chapterCount = chapters.count }
+            // The page shows the chapters, so none of them is new on the Library card any more.
+            if entry.markChaptersSeen() || counted { try? modelContext.save() }
         }
     }
 }

@@ -33,6 +33,8 @@ enum Theme {
     static let onAccent = adaptive(dark: darkPageHex, light: 0x000000)
     /// The dark-appearance accent as a fixed colour, for chrome that always sits on black: the chapter-end ring and the tap-zone hint.
     static let accentFixed = fixed(0xFFB547)
+    /// Text on `accentFixed`: the new-chapters pill on a Library cover, gold whatever the appearance.
+    static let onAccentFixed = fixed(0x000000)
 
     static let tabBarFill = adaptive(dark: 0x353A43, light: 0xFFFFFF, alpha: 0.82)
     /// The Library header's glass pill: the raised charcoal at 88% over a blur (UX 16).

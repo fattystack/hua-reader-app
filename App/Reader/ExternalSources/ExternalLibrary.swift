@@ -50,7 +50,8 @@ extension SavedSeries {
     }
 
     /// Keeps the stored copy current: the source wants the latest memo back, and the Library shows the latest title and cover.
-    func refreshExternal(_ series: ExternalSeries, chapterCount: Int = 0) {
+    /// `refreshed`: the Library refresh found it, with nobody looking, so chapters it adds are new (`setRefreshedChapterCount`).
+    func refreshExternal(_ series: ExternalSeries, chapterCount: Int = 0, refreshed: Bool = false) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys // a memo is a dictionary; a stable order keeps an unchanged copy unchanged
         guard let data = try? encoder.encode(series) else { return }
@@ -58,7 +59,11 @@ extension SavedSeries {
         externalSeries = data
         title = series.title
         thumbnailURL = series.thumbnail_url
-        if chapterCount > 0 { self.chapterCount = chapterCount }
+        if refreshed {
+            setRefreshedChapterCount(chapterCount)
+        } else if chapterCount > 0 {
+            self.chapterCount = chapterCount
+        }
         alternativeTitles = SeriesDescription.parse(series.description, title: series.title).alternativeTitles
     }
 
@@ -90,6 +95,8 @@ extension SavedSeries {
         }()
         if entry.externalSeries == nil { entry.refreshExternal(series, chapterCount: chapterCount) }
         if chapterCount > 0 { entry.chapterCount = chapterCount }
+        // Reading or marking chapters: they are on screen.
+        entry.markChaptersSeen()
         return entry
     }
 

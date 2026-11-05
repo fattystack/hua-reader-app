@@ -414,9 +414,11 @@ private struct KavitaSeriesScreen: View {
             Text(errorMessage ?? "")
         }
         .task(id: entries.count) {
-            guard let saved, entries.count > 0, saved.chapterCount != entries.count else { return }
-            saved.chapterCount = entries.count
-            try? modelContext.save()
+            // The page shows the chapters, so none of them is new on the Library card any more.
+            guard let saved, entries.count > 0 else { return }
+            let counted = saved.chapterCount != entries.count
+            if counted { saved.chapterCount = entries.count }
+            if saved.markChaptersSeen() || counted { try? modelContext.save() }
         }
     }
 
