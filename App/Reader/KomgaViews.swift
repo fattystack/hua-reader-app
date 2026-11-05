@@ -1109,8 +1109,8 @@ struct RemoteReaderView: View {
             mode = chosen
         } else {
             applyDetectedMode()
-            // A direction the series states needs no second look at the pages.
-            guessingMode = hints.declared == nil && sizes.count < min(3, count)
+            // A vertical mode the series states needs no second look at the pages; a paged one gives way to strips.
+            guessingMode = hints.declared?.isVertical != true && sizes.count < min(3, count)
         }
         page = first
         sent = first

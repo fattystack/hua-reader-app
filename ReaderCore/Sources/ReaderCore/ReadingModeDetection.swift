@@ -76,12 +76,10 @@ public enum SeriesStyle: String, Equatable, Sendable {
     /// The style a language suggests: Korean sites are strips, Japanese ones manga. Chinese sites carry translated manga
     /// as often as manhua, and other languages carry everything, so they say nothing.
     public static func from(language: String?) -> SeriesStyle? {
-        guard let language else { return nil }
-        let code = language.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
-        switch code {
-        case "ko", "kr": return .webtoon
-        case "ja", "jp": return .manga
-        default: return nil
+        switch ExtensionLanguage.of([language ?? ""]) {
+        case .korean: .webtoon
+        case .japanese: .manga
+        default: nil
         }
     }
 
@@ -138,20 +136,27 @@ public struct DetectedReadingMode: Equatable, Sendable {
 }
 
 extension ReadingMode {
-    /// The mode a series opens in when nobody picked one: what the series states, else a webtoon when most pages are
-    /// tall strips, else the style its genres or language name, else `fallback`.
+    /// The mode a series opens in when nobody picked one: a vertical mode the series states, else a webtoon when most
+    /// pages are tall strips, else a paged direction the series states, else the style its genres or language name,
+    /// else `fallback`.
     ///
-    /// Tall pages come before genres because a strip reads best as one whatever it is tagged; genres come before the
-    /// remaining page shapes because many webtoon sources cut their strips into page-sized pieces.
+    /// Tall pages come before a stated paged direction because Komga turns ComicInfo's `<Manga>No</Manga>` into
+    /// left to right, which says nothing about a strip; they come before genres because a strip reads best as one
+    /// whatever it is tagged. Genres come before the remaining page shapes because many webtoon sources cut their
+    /// strips into page-sized pieces. Language is weakest: Korean sites carry translated manga too, so it names a
+    /// webtoon only until three pages are in and none of them is a strip.
     public static func detected(
         hints: SeriesReadingHints, pages: [PixelSize], fallback: ReadingMode
     ) -> DetectedReadingMode {
+        if let declared = hints.declared, declared.isVertical { return DetectedReadingMode(mode: declared, reason: .declared) }
+        let tall = !pages.isEmpty && suggested(for: pages) == .vertical
+        if tall { return DetectedReadingMode(mode: .vertical, reason: .tallPages) }
         if let declared = hints.declared { return DetectedReadingMode(mode: declared, reason: .declared) }
-        if !pages.isEmpty, suggested(for: pages) == .vertical { return DetectedReadingMode(mode: .vertical, reason: .tallPages) }
         if let named = SeriesStyle.from(genres: hints.genres) {
             return DetectedReadingMode(mode: named.style.mode, reason: .genre(named.genre))
         }
-        if let style = SeriesStyle.from(language: hints.language), let language = hints.language {
+        if let style = SeriesStyle.from(language: hints.language), let language = hints.language,
+           style != .webtoon || pages.count < 3 {
             return DetectedReadingMode(mode: style.mode, reason: .language(language))
         }
         return DetectedReadingMode(mode: fallback, reason: .fallback)

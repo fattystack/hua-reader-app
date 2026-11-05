@@ -14,9 +14,18 @@ import ZIPFoundation
         )
     }
 
-    @Test func aStatedDirectionWinsOverEverything() {
-        let detected = detect(genres: ["Manhwa"], language: "ko", declared: .rtl, pages: strips)
-        #expect(detected == DetectedReadingMode(mode: .rtl, reason: .declared))
+    @Test func aStatedVerticalModeWinsOverEverything() {
+        #expect(detect(genres: ["Shounen"], declared: .verticalPaged, pages: strips)
+            == DetectedReadingMode(mode: .verticalPaged, reason: .declared))
+        #expect(detect(declared: .vertical, pages: square) == DetectedReadingMode(mode: .vertical, reason: .declared))
+    }
+
+    @Test func aStatedPagedDirectionGivesWayOnlyToStrips() {
+        // Komga turns ComicInfo's <Manga>No</Manga> into left to right, webtoons included.
+        #expect(detect(declared: .ltr, pages: strips) == DetectedReadingMode(mode: .vertical, reason: .tallPages))
+        #expect(detect(genres: ["Manhwa"], language: "ko", declared: .rtl, pages: square)
+            == DetectedReadingMode(mode: .rtl, reason: .declared))
+        #expect(detect(genres: ["Manhwa"], declared: .rtl) == DetectedReadingMode(mode: .rtl, reason: .declared))
     }
 
     @Test func tallStripsWinOverGenres() {
@@ -54,7 +63,11 @@ import ZIPFoundation
 
     @Test func languageIsTheLastHint() {
         #expect(detect(language: "ko") == DetectedReadingMode(mode: .vertical, reason: .language("ko")))
+        #expect(detect(language: "ko", pages: [square[0]]).mode == .vertical)
+        // Korean sites carry translated manga too: three paged pages in, the language no longer names a strip.
+        #expect(detect(language: "ko", pages: square, fallback: .ltr) == DetectedReadingMode(mode: .ltr, reason: .fallback))
         #expect(detect(language: "ja-JP").mode == .rtl)
+        #expect(detect(language: "ja", pages: square).mode == .rtl)
         // Chinese sites carry translated manga as often as manhua, and "all" is a package of every language.
         for code in ["zh", "zh-Hans", "en", "all", ""] {
             #expect(detect(language: code, fallback: .ltr) == DetectedReadingMode(mode: .ltr, reason: .fallback))
@@ -132,7 +145,8 @@ import ZIPFoundation
 
     @Test func comicInfoIgnoresOtherAndBrokenDocuments() {
         #expect(ComicInfo.hints(from: Data("<feed><Genre>Manhwa</Genre></feed>".utf8)).isEmpty)
-        #expect(ComicInfo.hints(from: Data("<ComicInfo><Genre>Manhwa".utf8)).genres.allSatisfy { $0 == "Manhwa" })
+        // Truncated: whatever the parser kept, it must not crash or state a direction it never closed.
+        #expect(ComicInfo.hints(from: Data("<ComicInfo><Genre>Manhwa".utf8)).declared == nil)
         #expect(ComicInfo.hints(from: Data("not xml at all".utf8)).isEmpty)
         #expect(ComicInfo.hints(from: Data()).isEmpty)
     }

@@ -44,18 +44,19 @@ public enum ComicInfo {
         guard let entry = candidates.min(by: { depth($0.path) < depth($1.path) }),
               UInt64(entry.uncompressedSize) <= maxBytes else { return .none }
         var data = Data()
-        var exceeded = false
         do {
+            // Throwing stops the inflate: a crafted header can claim a small entry that inflates to gigabytes.
             _ = try archive.extract(entry) { chunk in
-                guard !exceeded else { return }
-                if UInt64(data.count + chunk.count) > maxBytes { exceeded = true; return }
+                if UInt64(data.count + chunk.count) > maxBytes { throw TooLarge() }
                 data.append(chunk)
             }
         } catch {
             return .none
         }
-        return exceeded ? .none : hints(from: data)
+        return hints(from: data)
     }
+
+    private struct TooLarge: Error {}
 
     private static func depth(_ path: String) -> Int { path.split(separator: "/").count }
 }
