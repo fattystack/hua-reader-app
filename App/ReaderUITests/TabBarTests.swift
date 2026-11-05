@@ -44,18 +44,29 @@ final class TabBarTests: ReaderUITestCase {
         XCTAssertTrue(cover.waitForExistence(timeout: 10))
         XCTAssertEqual(cover.frame.minX, 20, accuracy: 0.5)
         // `.inlineLarge` draws the title inside the bar, at the bar's own 16pt inset, which `layoutMargins` doesn't reach.
-        XCTAssertEqual(app.navigationBars.staticTexts["Library"].frame.minX, 16, accuracy: 0.5)
+        let libraryTitle = app.navigationBars.staticTexts["Library"].frame
+        XCTAssertEqual(libraryTitle.minX, 16, accuracy: 0.5)
 
         tab("Browse").tap()
         let browseTabs = app.otherElements["browse-tabs"]
         XCTAssertTrue(browseTabs.waitForExistence(timeout: 5))
         XCTAssertEqual(browseTabs.frame.minX, 20, accuracy: 0.5)
+        assertTabTitle("Browse", matches: libraryTitle)
         snap("71-tab-bar-browse")
 
         tab("More").tap()
         let moreRow = app.buttons["Download queue"]
         XCTAssertTrue(moreRow.waitForExistence(timeout: 5))
         XCTAssertEqual(moreRow.frame.minX, 20, accuracy: 0.5)
+        assertTabTitle("More", matches: libraryTitle)
         snap("72-tab-bar-more")
+    }
+
+    /// Every tab's title sits in the bar where Library's does: `tabTitle` on each root page.
+    private func assertTabTitle(_ name: String, matches library: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let title = app.navigationBars.staticTexts[name]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "\(name) title in the bar", file: file, line: line)
+        XCTAssertEqual(title.frame.minX, library.minX, accuracy: 0.5, "\(name) title x", file: file, line: line)
+        XCTAssertEqual(title.frame.midY, library.midY, accuracy: 1, "\(name) title y", file: file, line: line)
     }
 }

@@ -80,9 +80,7 @@ struct LibraryView: View {
             }
             .themedPage()
             // With novels on, the title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
-            .navigationTitle(novelsOn ? "" : "Library")
-            // Large type on the same row as the ☰ pill; `.large` would put the title on its own row under the bar.
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .tabTitle(novelsOn ? "" : "Library")
             .searchable(text: $query, isPresented: $searching, prompt: "Search your library")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
