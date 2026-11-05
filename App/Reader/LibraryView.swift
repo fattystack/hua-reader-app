@@ -230,14 +230,14 @@ struct LibraryView: View {
                 }
             }
         }
-        .refreshable { await refresh() }
+        .modifier(LibraryPullRefresh(refresh: { await refresh() }, showUpdates: { openPage(.updates) }))
     }
 
     /// Pull to refresh: the watched folder is checked for new files and every server series for whether it is still
-    /// there, then every Library series is asked for new chapters (`LibraryRefresh`).
-    private func refresh() async {
+    /// there, then every Library series is asked for new chapters (`LibraryRefresh`). Returns the new chapters found.
+    private func refresh() async -> Int? {
         let (watched, importer, context) = (watched, importer, modelContext)
-        await LibraryRefresh.run(container: modelContext.container) {
+        return await LibraryRefresh.run(container: modelContext.container) {
             await watched.check(importer: importer, context: context)
         }
     }
