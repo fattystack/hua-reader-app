@@ -32,7 +32,7 @@ struct LaunchSplash: View {
                 .opacity(logoShown ? 1 : 0)
         }
         .opacity(leaving ? 0 : 1)
-        // The Appearance setting, from the first frame: Dark shows the charcoal page even when the system is Light.
+        // The Appearance setting, from the first frame: Dark shows the grey page even when the system is Light.
         .environment(\.colorScheme, AppearancePreference(rawValue: appearanceRaw)?.colorScheme ?? systemScheme)
         .accessibilityElement()
         .accessibilityLabel("Reader")

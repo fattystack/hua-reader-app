@@ -1,30 +1,30 @@
 import SwiftUI
 
-/// v4 tokens. Light mode follows iOS's own colours. Dark mode is a charcoal ramp on #222831 instead of iOS's pure black:
-/// every step shares the page's hue, and each text colour reads at 4.5:1 or better on the page and on cards.
+/// v4 tokens. Light mode follows iOS's own colours. Dark mode is a neutral grey ramp on #1C1C1E instead of iOS's pure black,
+/// the same greys as the reader's sheets, and each text colour reads at 4.5:1 or better on the page and on cards.
 enum Theme {
-    /// The charcoal page in Dark. Cover accents are measured against it.
-    static let darkPageHex: UInt32 = 0x222831
+    /// The grey page in Dark. Cover accents are measured against it.
+    static let darkPageHex: UInt32 = 0x1C1C1E
     /// The page behind every screen. iOS draws pure black behind lists and pages in Dark, so each page sets this itself
     /// (`themedPage()`, `themedList()`).
     static let background = charcoal(darkPageHex, light: .background)
     /// Inset grouped cards, search field, segmented track.
-    static let surface = charcoal(0x2E343D, light: .secondaryBackground)
+    static let surface = charcoal(0x2C2C2E, light: .secondaryBackground)
     /// Icon tiles, selected pills, sheet cards.
-    static let raised = charcoal(0x3B4149, light: .gray5)
-    static let separator = charcoal(0x454A51, light: .opaqueSeparator)
-    /// The page behind a grouped list or form. Light keeps iOS's grey page under white rows; Dark is the charcoal page.
+    static let raised = charcoal(0x3A3A3C, light: .gray5)
+    static let separator = charcoal(0x444446, light: .opaqueSeparator)
+    /// The page behind a grouped list or form. Light keeps iOS's grey page under white rows; Dark is the grey page.
     static let groupedBackground = charcoal(darkPageHex, light: .groupedBackground)
     /// A row in a grouped list or form: white in Light, the card colour in Dark.
-    static let groupedRow = charcoal(0x2E343D, light: .secondaryGroupedBackground)
+    static let groupedRow = charcoal(0x2C2C2E, light: .secondaryGroupedBackground)
     static let label = Color(.label)
-    /// Captions, read items, unselected pills. iOS's grey reads below 4.5:1 on a charcoal card, so Dark uses a lighter one.
-    static let secondary = charcoal(0x999DA3, light: .gray)
+    /// Captions, read items, unselected pills. iOS's grey reads below 4.5:1 on a dark card, so Dark uses a lighter one.
+    static let secondary = charcoal(0x9A9A9F, light: .gray)
     /// Authors and sub-titles in bars.
-    static let tertiary = adaptive(dark: 0xB6B9BE, light: 0x636366)
+    static let tertiary = adaptive(dark: 0xB7B7BB, light: 0x636366)
     /// Long body copy such as a synopsis: lighter than a label, brighter than a caption.
-    static let bodyText = adaptive(dark: 0xD1D3D7, light: 0x3A3A3C)
-    static let chevron = adaptive(dark: 0x666A70, light: 0xC7C7CC)
+    static let bodyText = adaptive(dark: 0xD2D2D6, light: 0x3A3A3C)
+    static let chevron = adaptive(dark: 0x68686C, light: 0xC7C7CC)
     /// One primary action per screen, progress, unread dots. Keep it in step with the AccentColor asset.
     /// Amber; the light value keeps 4.5:1 against a white page and against black `onAccent` text.
     /// A series page swaps in its cover's colour through `seriesAccent`.
@@ -36,17 +36,17 @@ enum Theme {
     /// Text on `accentFixed`: the new-chapters pill on a Library cover, gold whatever the appearance.
     static let onAccentFixed = fixed(0x000000)
 
-    static let tabBarFill = adaptive(dark: 0x353A43, light: 0xFFFFFF, alpha: 0.82)
-    /// The Library header's glass pill: the raised charcoal at 88% over a blur (UX 16).
-    static let headerMenuFill = adaptive(dark: 0x3B4149, light: 0xFFFFFF, alpha: 0.88)
+    static let tabBarFill = adaptive(dark: 0x343436, light: 0xFFFFFF, alpha: 0.82)
+    /// The Library header's glass pill: the raised grey at 88% over a blur (UX 16).
+    static let headerMenuFill = adaptive(dark: 0x3A3A3C, light: 0xFFFFFF, alpha: 0.88)
     /// The ring that lifts the badge dot off the header pill.
-    static let headerBadgeRing = adaptive(dark: 0x3B4149, light: 0xFFFFFF)
+    static let headerBadgeRing = adaptive(dark: 0x3A3A3C, light: 0xFFFFFF)
     /// The chosen segment of an in-content segmented control (Updates): one step above raised on dark, white on light.
-    static let segmentSelected = adaptive(dark: 0x484E56, light: 0xFFFFFF)
+    static let segmentSelected = adaptive(dark: 0x48484A, light: 0xFFFFFF)
     /// The unread pill on a Library cover: rgba(0,0,0,0.72), always over artwork.
     static let coverBadgeFill = Color.black.opacity(0.72)
     static let tabBarBorder = label.opacity(0.08)
-    static let tabBarItem = adaptive(dark: 0xE4E5E7, light: 0x2C2C2E)
+    static let tabBarItem = adaptive(dark: 0xE5E5E7, light: 0x2C2C2E)
     static let tabBarPill = label.opacity(0.10)
     /// The fill is translucent, so the design's 50% would show through it on a light page.
     static let tabBarShadow = Color(UIColor { .black.withAlphaComponent($0.userInterfaceStyle == .dark ? 0.5 : 0.14) })
@@ -121,7 +121,7 @@ enum Theme {
         })
     }
 
-    /// iOS colours that Light keeps, so Light looks as it did before the charcoal ramp.
+    /// iOS colours that Light keeps, so Light looks as it did before the dark ramp.
     enum SystemColor: Sendable {
         case background, secondaryBackground, groupedBackground, secondaryGroupedBackground, gray5, opaqueSeparator, gray
 
@@ -138,7 +138,7 @@ enum Theme {
         }
     }
 
-    /// A charcoal value in Dark and iOS's own colour in Light.
+    /// A dark-ramp value in Dark and iOS's own colour in Light.
     private static func charcoal(_ dark: UInt32, light: SystemColor) -> Color {
         Color(UIColor { traits in
             traits.userInterfaceStyle == .dark ? rgb(dark) : light.color.resolvedColor(with: traits)
