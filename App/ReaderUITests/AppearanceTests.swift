@@ -1,13 +1,13 @@
 import XCTest
 
 /// Flips the Settings appearance picker through Light, Dark and System and checks the whole app follows, live.
-/// In Dark every page must be the charcoal page from `Theme`, not iOS's pure black or its grey.
+/// In Dark every page must be the grey page from `Theme`, not iOS's pure black.
 @MainActor
 final class AppearanceTests: ReaderUITestCase {
     private let fixtures = ["-UITestOPDSFixture", "-UITestSeedUpdates", "-UITestFree"]
     /// `Theme.background` and `Theme.groupedRow` in Dark.
-    private let darkPage: UInt32 = 0x222831
-    private let darkRow: UInt32 = 0x2E343D
+    private let darkPage: UInt32 = 0x1C1C1E
+    private let darkRow: UInt32 = 0x2C2C2E
     /// The Fixture Series cover is a flat UIColor(hue: 0, saturation: 0.5, brightness: 0.9); its accent in Dark keeps it.
     private let fixtureCoverAccent: UInt32 = 0xE67373
 
@@ -161,7 +161,7 @@ final class AppearanceTests: ReaderUITestCase {
         return (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
     }
 
-    /// Each channel within `tolerance` of `hex`. Pure black (0, 0, 0) and iOS's grey (28, 28, 30) both miss #222831.
+    /// Each channel within `tolerance` of `hex`. Pure black (0, 0, 0) misses the #1C1C1E page.
     private func expectColor(
         _ color: (red: Int, green: Int, blue: Int)?, _ hex: UInt32, _ what: String, tolerance: Int = 8,
         file: StaticString = #filePath, line: UInt = #line
