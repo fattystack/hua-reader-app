@@ -654,9 +654,7 @@ struct NovelReadingSheet: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            cardRow("Font") {
-                segmented(NovelFont.allCases, selection: $settings.font) { $0.label } accessibility: { "\($0.label) font" }
-            }
+            fontRow
             hairline
             cardRow("Size") { sizeStepper }
             hairline
@@ -684,6 +682,49 @@ struct NovelReadingSheet: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 52)
+    }
+
+    /// "Font", then a circle per typeface with "Aa" set in it and its name below, so each choice shows how it reads.
+    private var fontRow: some View {
+        HStack(spacing: 12) {
+            Text("Font")
+                .font(.system(size: 16))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                ForEach(NovelFont.allCases) { font in
+                    fontChoice(font)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func fontChoice(_ font: NovelFont) -> some View {
+        let selected = settings.font == font
+        return Button {
+            settings.font = font
+        } label: {
+            VStack(spacing: 5) {
+                Text("Aa")
+                    .font(sampleFont(font, size: 20, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(selected ? Theme.readerTileSelected : Theme.readerSegmentTrack, in: Circle())
+                    .overlay { Circle().strokeBorder(selected ? Theme.accent : Theme.readerTrack, lineWidth: selected ? 2 : 1) }
+                Text(font.label)
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Color.white : Theme.readerSubtitle)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(font.label) font")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private var hairline: some View {
@@ -763,7 +804,12 @@ struct NovelReadingSheet: View {
 
     /// The reader's font in SwiftUI, for "Aa" and the preview.
     private func sampleFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        switch settings.font {
+        sampleFont(settings.font, size: size, weight: weight)
+    }
+
+    /// A typeface in SwiftUI, for its "Aa" in the Font row.
+    private func sampleFont(_ font: NovelFont, size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        switch font {
         case .serif: .system(size: size, weight: weight, design: .serif)
         case .sans: .system(size: size, weight: weight)
         case .charter: .custom("Charter", size: size).weight(weight)
