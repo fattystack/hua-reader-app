@@ -813,85 +813,6 @@ struct ReaderChapterListPage: View {
     }
 }
 
-/// Mode and direction rows for the defaults page, written through the single `ReadingMode?` value.
-/// A strip keeps the last paged direction for this visit so switching back does not invent a new one.
-struct ReaderLayoutPicker: View {
-    @Binding var mode: ReadingMode?
-    var allowsAutomatic: Bool
-    /// Direction last used for paged reading during this visit. Nil until the reader leaves paged mode.
-    @State private var rememberedLTR: Bool?
-
-    private enum Layout: Hashable { case automatic, paged, vertical, webtoon }
-
-    private var layout: Layout {
-        switch mode {
-        case .vertical: .webtoon
-        case .verticalPaged: .vertical
-        case .ltr, .rtl: .paged
-        case nil: allowsAutomatic ? .automatic : .paged
-        }
-    }
-
-    private var directionLTR: Bool {
-        switch mode {
-        case .ltr: true
-        case .rtl: false
-        case .vertical, .verticalPaged, nil: rememberedLTR ?? false
-        }
-    }
-
-    private var layouts: [Layout] {
-        allowsAutomatic ? [.automatic, .paged, .vertical, .webtoon] : [.paged, .vertical, .webtoon]
-    }
-
-    private func label(_ layout: Layout) -> String {
-        switch layout {
-        case .automatic: "Automatic"
-        case .paged: "Paged"
-        case .vertical: "Vertical"
-        case .webtoon: "Webtoon"
-        }
-    }
-
-    private func label(ltr: Bool) -> String { ltr ? "Left to right" : "Right to left" }
-
-    var body: some View {
-        ReaderMenuRow(title: "Mode", selection: layoutBinding, options: layouts) { label($0) }
-        ReaderMenuRow(title: "Direction", selection: directionBinding, options: [false, true]) { label(ltr: $0) }
-    }
-
-    private var layoutBinding: Binding<Layout> {
-        Binding(
-            get: { layout },
-            set: { choice in
-                switch choice {
-                case .automatic:
-                    mode = nil
-                case .paged:
-                    mode = directionLTR ? .ltr : .rtl
-                case .vertical, .webtoon:
-                    if rememberedLTR == nil { rememberedLTR = mode == .ltr }
-                    mode = choice == .webtoon ? .vertical : .verticalPaged
-                }
-            }
-        )
-    }
-
-    private var directionBinding: Binding<Bool> {
-        Binding(
-            get: { directionLTR },
-            set: { ltr in
-                let shown = directionLTR
-                rememberedLTR = ltr
-                // A control can write its current value when it appears. That must not
-                // turn a strip into paged reading. A different value is the reader choosing a direction.
-                if (mode?.isVertical ?? true), ltr == shown { return }
-                mode = ltr ? .ltr : .rtl
-            }
-        )
-    }
-}
-
 /// A settings row with its value in grey on the right. Tapping it opens the choices as a menu.
 struct ReaderMenuRow<Value: Hashable>: View {
     let title: String
@@ -923,7 +844,6 @@ struct ReaderMenuRow<Value: Hashable>: View {
 /// `more` adds sections after the defaults.
 struct ReaderSettingsPage<More: View>: View {
     @ViewBuilder var more: More
-    @AppStorage(ReadingMode.defaultPreferenceKey) private var defaultModeRaw = "auto"
     @AppStorage(ReaderScale.key) private var scale = ReaderScale.fitScreen
     @AppStorage(ReaderTapLayout.key) private var tapLayout = ReaderTapLayout.sides
     @AppStorage(PageLayoutSettings.sidePaddingKey) private var sidePadding = 0
@@ -939,15 +859,9 @@ struct ReaderSettingsPage<More: View>: View {
     var body: some View {
         ThemedList {
             Section {
-                ReaderLayoutPicker(
-                    mode: Binding(
-                        get: { ReadingMode(rawValue: defaultModeRaw) },
-                        set: { defaultModeRaw = $0?.rawValue ?? "auto" }
-                    ),
-                    allowsAutomatic: true
-                )
-                ReaderMenuRow(title: "Scale", selection: $scale, options: ReaderScale.allCases) { $0.label }
-                ReaderMenuRow(title: "Tap zones", selection: $tapLayout, options: ReaderTapLayout.allCases) { $0.label }
+                ReaderLayoutRows()
+                ReaderOptionLink(title: "Scale", value: scale.label) { ReaderScaleOptionsPage() }
+                ReaderOptionLink(title: "Tap zones", value: tapLayout.label) { ReaderTapZoneOptionsPage() }
                 ReaderMenuRow(title: "Side padding", selection: $sidePadding, options: PageLayoutSettings.sidePaddingOptions) { "\($0)%" }
                 ReaderMenuRow(title: "Background", selection: $background, options: ReaderBackground.allCases) { $0.label }
                 if background == .custom {

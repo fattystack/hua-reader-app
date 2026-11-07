@@ -17,8 +17,53 @@ final class SettingsTests: ReaderUITestCase {
         XCTAssertEqual(app.buttons["Direction"].value as? String, "Right to left")
         XCTAssertTrue(app.switches["Keep screen on"].exists)
         XCTAssertTrue(app.switches["Night light"].exists)
+        // Each option opens its own page of diagram cards.
+        mode.tap()
+        for label in ["Automatic", "Paged", "Vertical", "Webtoon"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
+        }
+        XCTAssertTrue(app.buttons["Automatic"].isSelected)
+        snap("20b-settings-mode")
+        app.buttons["Webtoon"].tap()
+        XCTAssertTrue(app.buttons["Webtoon"].isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(app.buttons["Mode"].value as? String, "Webtoon")
+
+        // Picking a direction makes the default paged in that direction.
+        app.buttons["Direction"].tap()
+        XCTAssertTrue(app.buttons["Left to right"].waitForExistence(timeout: 5))
+        app.buttons["Left to right"].tap()
+        XCTAssertTrue(app.buttons["Left to right"].isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(app.buttons["Mode"].value as? String, "Paged")
+        XCTAssertEqual(app.buttons["Direction"].value as? String, "Left to right")
+
+        // Leaving Paged and coming back keeps the direction.
+        app.buttons["Mode"].tap()
+        XCTAssertTrue(app.buttons["Webtoon"].waitForExistence(timeout: 5))
+        app.buttons["Webtoon"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["Mode"].waitForExistence(timeout: 5))
+        app.buttons["Mode"].tap()
+        XCTAssertTrue(app.buttons["Paged"].waitForExistence(timeout: 5))
+        app.buttons["Paged"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["Mode"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Mode"].value as? String, "Paged")
+        XCTAssertEqual(app.buttons["Direction"].value as? String, "Left to right")
+
+        app.buttons["Tap zones"].tap()
+        for label in ["Left and right", "L-shape", "Off"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 5), label)
+        }
+        snap("20c-settings-tap-zones")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         app.buttons["Scale"].tap()
+        XCTAssertTrue(app.buttons["Fit width"].waitForExistence(timeout: 5))
         app.buttons["Fit width"].tap()
+        XCTAssertTrue(app.buttons["Fit width"].isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["Scale"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Reader"].tap()
