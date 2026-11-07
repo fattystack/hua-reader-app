@@ -394,7 +394,7 @@ struct SourceFilterRow: View {
     }
 }
 
-/// A check box for CheckBox and TriState filters: empty, accent with a check (included), red with a cross (excluded).
+/// A check box for CheckBox and TriState filters: empty, or accent with a check (included) or a cross (excluded).
 private struct FilterBox: View {
     let state: TriFilter
 
@@ -410,7 +410,7 @@ private struct FilterBox: View {
                 case .include:
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onAccent)
                 case .exclude:
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onAccent)
                 }
             }
             .accessibilityHidden(true)
@@ -419,8 +419,7 @@ private struct FilterBox: View {
     private var fill: Color {
         switch state {
         case .any: .clear
-        case .include: Theme.accent
-        case .exclude: .red
+        case .include, .exclude: Theme.accent
         }
     }
 }
