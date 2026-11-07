@@ -73,8 +73,13 @@ struct LibraryContinueTarget {
 }
 
 /// UX 16: the most recently read, unfinished series. One tap anywhere resumes it at the saved page.
+/// The play button and progress bar take the cover's colour, as Continue does on the series page.
 struct LibraryContinueCard: View {
     let target: LibraryContinueTarget
+    /// The cover's colour, once the cover has drawn; nil keeps `Theme.accent` (also for a cover without colour).
+    @State private var coverAccent: Color?
+
+    private var accent: Color { coverAccent ?? Theme.accent }
 
     var body: some View {
         Button(action: target.open) {
@@ -82,6 +87,8 @@ struct LibraryContinueCard: View {
                 LibraryCoverView(cover: target.cover, maxPixel: 240)
                     .frame(width: 48, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
+                    // Set while the cover draws, so a cover already in memory colours the card on its first frame.
+                    .onPreferenceChange(CoverImageKey.self) { coverAccent = SeriesAccent.color(for: $0?.image) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(target.title)
                         .font(.system(size: 17, weight: .semibold))
@@ -99,7 +106,7 @@ struct LibraryContinueCard: View {
                             .frame(height: 4)
                             .overlay(alignment: .leading) {
                                 Capsule()
-                                    .fill(Theme.accent)
+                                    .fill(accent)
                                     .scaleEffect(x: min(max(fraction, 0), 1), y: 1, anchor: .leading)
                             }
                             .padding(.top, 4)
@@ -110,7 +117,7 @@ struct LibraryContinueCard: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.onAccent)
                     .frame(width: 44, height: 44)
-                    .background(Theme.accent, in: Circle())
+                    .background(accent, in: Circle())
             }
             .padding(14)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
