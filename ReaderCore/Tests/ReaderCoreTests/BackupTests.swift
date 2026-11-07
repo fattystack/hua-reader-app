@@ -27,7 +27,7 @@ import Testing
         let dir = try temp()
         let cover = dir.appendingPathComponent("cover.jpg")
         try Data([1, 2, 3]).write(to: cover)
-        let file = dir.appendingPathComponent("b.mrbackup")
+        let file = dir.appendingPathComponent("b.mangobk")
         try BackupArchive.write(sample(), covers: [id: cover], to: file)
 
         let out = dir.appendingPathComponent("out")
@@ -82,7 +82,7 @@ import Testing
         let dir = try temp()
         let cover = dir.appendingPathComponent("cover.jpg")
         try Data(repeating: 0, count: 4096).write(to: cover)
-        let file = dir.appendingPathComponent("b.mrbackup")
+        let file = dir.appendingPathComponent("b.mangobk")
         try BackupArchive.write(sample(), covers: [id: cover], to: file)
         // Real bytes (4096) exceed a total cap of 1000 even though the header-size path is skipped.
         #expect(throws: BackupError.tooLarge) {
@@ -106,9 +106,11 @@ import Testing
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let date = Date(timeIntervalSince1970: 1_793_880_000) // 2026-11-05 12:00 UTC
-        #expect(BackupArchive.fileName(for: date, calendar: calendar) { _ in false } == "Reader 2026-11-05.mrbackup")
-        let taken: Set = ["Reader 2026-11-05.mrbackup", "Reader 2026-11-05 2.mrbackup"]
-        #expect(BackupArchive.fileName(for: date, calendar: calendar) { taken.contains($0) } == "Reader 2026-11-05 3.mrbackup")
+        #expect(BackupArchive.fileName(for: date, calendar: calendar) { _ in false } == "Reader 2026-11-05.mangobk")
+        let taken: Set = ["Reader 2026-11-05.mangobk", "Reader 2026-11-05 2.mangobk"]
+        #expect(BackupArchive.fileName(for: date, calendar: calendar) { taken.contains($0) } == "Reader 2026-11-05 3.mangobk")
+        let export = BackupArchive.fileName(for: date, prefix: "Reader for LNReader", fileExtension: "zip", calendar: calendar) { _ in false }
+        #expect(export == "Reader for LNReader 2026-11-05.zip")
         // The default is Gregorian in the local time zone, so the year is 2026 on either side of midnight UTC.
         #expect(BackupArchive.fileName(for: date) { _ in false }.hasPrefix("Reader 2026-11-0"))
     }

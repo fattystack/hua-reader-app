@@ -154,7 +154,7 @@ struct BackupSection: View {
                 LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName)
                     .flatMap { FileManager.default.fileExists(atPath: $0.path) ? (comic.id.uuidString, $0) : nil }
             })
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mrbackup")
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(BackupArchive.fileExtension)")
             // Gone already once it is saved; this cleans up after a failure.
             defer { try? FileManager.default.removeItem(at: file) }
             let saved = try await Task.detached {
