@@ -14,10 +14,11 @@ struct BackupSection: View {
     @State private var progress: (done: Int, total: Int)?
     /// The folder the last backup was saved to, for Show in Files on the alert that says so.
     @State private var savedFolder: URL?
+    @AppStorage(Labs.novelsKey) private var novelsOn = false
     @State private var importing = false
-    /// The file picker is open for a Mihon or Tachiyomi backup rather than one of Reader's own. One picker serves both:
-    /// two `fileImporter`s on one view don't both work.
-    @State private var importsMihon = false
+    /// Which kind of backup the file picker is open for. One picker serves them all: two `fileImporter`s on one view
+    /// don't both work.
+    @State private var importKind = ImportKind.reader
     @State private var message: String?
     /// Repositories the restored backup lists, waiting for the user to add them or not.
     @State private var offeredRepos: [BackupExternalRepo] = []
@@ -30,15 +31,24 @@ struct BackupSection: View {
             Button("Create backup") { Task { await create() } }
                 .disabled(working != nil)
             Button("Restore backup") {
-                importsMihon = false
+                importKind = .reader
                 importing = true
             }
             .disabled(working != nil)
             Button("Import from Mihon or Tachiyomi") {
-                importsMihon = true
+                importKind = .mihon
                 importing = true
             }
             .disabled(working != nil)
+            if novelsOn {
+                Button("Import from LNReader") {
+                    importKind = .lnreader
+                    importing = true
+                }
+                .disabled(working != nil)
+                Button("Export for LNReader") { Task { await exportLNReader() } }
+                    .disabled(working != nil)
+            }
             if let working {
                 VStack(alignment: .leading, spacing: 6) {
                     if let progress, progress.total > 0 {
@@ -54,14 +64,18 @@ struct BackupSection: View {
         } header: {
             Text("Backups")
         } footer: {
-            Text("\(Self.whereBackupsGo) A backup saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.")
+            Text(footer)
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: importsMihon ? [.mihonBackup, .gzip] : [.readerBackup]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: importKind.contentTypes) { result in
             switch result {
             case .success(let url):
-                let mihon = importsMihon
+                let kind = importKind
                 Task {
-                    if mihon { await importMihon(from: url) } else { await restore(from: url) }
+                    switch kind {
+                    case .reader: await restore(from: url)
+                    case .mihon: await importMihon(from: url)
+                    case .lnreader: await importLNReader(from: url)
+                    }
                 }
             case .failure(let error): message = error.localizedDescription
             }
@@ -81,6 +95,30 @@ struct BackupSection: View {
         } message: {
             Text(repoQuestion)
         }
+    }
+
+    private enum ImportKind {
+        /// Reader's own backup (.mangobk, or .mrbackup from before the rename).
+        case reader
+        case mihon
+        case lnreader
+
+        var contentTypes: [UTType] {
+            switch self {
+            case .reader: [.readerBackup]
+            // Older Tachiyomi backups end in .proto.gz.
+            case .mihon: [.mihonBackup, .gzip]
+            case .lnreader: [.zip]
+            }
+        }
+    }
+
+    private var footer: String {
+        var text = "\(Self.whereBackupsGo) A backup (.mangobk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again."
+        if novelsOn {
+            text += "\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
+        }
+        return text
     }
 
     /// The restore summary, then each repository the backup lists with its address and signing key, so the user sees
@@ -154,7 +192,7 @@ struct BackupSection: View {
                 LibraryFiles.pageURL(id: comic.id, file: comic.coverFileName)
                     .flatMap { FileManager.default.fileExists(atPath: $0.path) ? (comic.id.uuidString, $0) : nil }
             })
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mrbackup")
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(BackupArchive.fileExtension)")
             // Gone already once it is saved; this cleans up after a failure.
             defer { try? FileManager.default.removeItem(at: file) }
             let saved = try await Task.detached {
@@ -250,6 +288,59 @@ struct BackupSection: View {
             }
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// Imports an LNReader backup's novels from plugins installed here.
+    private func importLNReader(from source: URL) async {
+        working = "Reading backup"
+        progress = nil
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            working = nil
+            progress = nil
+        }
+        do {
+            let backup = try await LNReaderBackupIO.read(source)
+            working = "Adding novel"
+            let summary = try await LNReaderBackupIO.apply(backup, context: context) { done, total in
+                progress = (done, total)
+            }
+            message = summary.text
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Saves Reader's novels from plugins as a backup LNReader restores, beside Reader's own backups.
+    private func exportLNReader() async {
+        working = "Exporting novel"
+        progress = nil
+        defer {
+            working = nil
+            progress = nil
+        }
+        do {
+            let exported = try await LNReaderBackupIO.export(context: context) { done, total in
+                Task { @MainActor in progress = (done, total) }
+            }
+            guard let exported else {
+                message = "There are no novels from novel sources in the Library or History to export."
+                return
+            }
+            let count = exported.novels == 1 ? "1 novel" : "\(exported.novels) novels"
+            var text = "Saved \(count) to “\(exported.saved.file.lastPathComponent)” in \(Self.place(inICloud: exported.saved.inICloud))."
+            if let error = exported.saved.iCloudError { text += " iCloud Drive couldn’t take it, so it is on this device. \(error)" }
+            text += " Copy it to the device with LNReader and open More › Backup › Restore backup there. LNReader names any novel sources it needs installed."
+            if exported.withoutChapters > 0 {
+                let them = exported.withoutChapters == 1 ? "1 novel has" : "\(exported.withoutChapters) novels have"
+                text += " \(them) no chapter list saved here, so LNReader fetches it when it updates the library."
+            }
+            savedFolder = exported.saved.folder
+            message = text
+        } catch {
+            message = "Couldn’t export for LNReader. \(error.localizedDescription)"
         }
     }
 

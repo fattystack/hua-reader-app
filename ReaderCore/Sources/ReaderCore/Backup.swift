@@ -190,7 +190,8 @@ extension BackupError: LocalizedError {
     }
 }
 
-/// `.mrbackup` is a ZIP holding `backup.json` and `covers/<comic id>`.
+/// A `.mangobk` is a ZIP holding `backup.json` and `covers/<comic id>`. Backups made before the rename end in `.mrbackup`
+/// and are the same file.
 public enum BackupArchive {
     public static let maxJSONBytes: UInt64 = 32 * 1024 * 1024
     public static let maxCoverBytes: UInt64 = 20 * 1024 * 1024
@@ -281,10 +282,19 @@ extension BackupArchive {
     /// The folder Create backup saves into, inside Reader's own folder in Files (iCloud Drive or On My iPhone).
     public static let folderName = "Backups"
 
-    /// "Reader 2026-11-05.mrbackup" for the day of `date`, then "Reader 2026-11-05 2.mrbackup" and on while `isTaken`
+    /// The extension Create backup gives its files.
+    public static let fileExtension = "mangobk"
+    /// The extension backups had before `fileExtension`. Restore still opens them.
+    public static let legacyFileExtension = "mrbackup"
+
+    /// "Reader 2026-11-05.mangobk" for the day of `date`, then "Reader 2026-11-05 2.mangobk" and on while `isTaken`
     /// says a name is used, so a second backup on the same day never replaces the first. Gregorian whatever the device
     /// calendar, so a Japanese or Buddhist calendar doesn't put an era year in the name; the day is still the local one.
-    public static func fileName(for date: Date, calendar: Calendar = Calendar(identifier: .gregorian), isTaken: (String) -> Bool) -> String {
+    /// `prefix` and `fileExtension` name other files saved beside backups, such as an LNReader export.
+    public static func fileName(
+        for date: Date, prefix: String = "Reader", fileExtension: String = BackupArchive.fileExtension,
+        calendar: Calendar = Calendar(identifier: .gregorian), isTaken: (String) -> Bool
+    ) -> String {
         let day = calendar.dateComponents([.year, .month, .day], from: date)
         func padded(_ value: Int?, _ width: Int) -> String {
             let digits = String(value ?? 0)
@@ -293,7 +303,7 @@ extension BackupArchive {
         let stamp = "\(padded(day.year, 4))-\(padded(day.month, 2))-\(padded(day.day, 2))"
         var number = 1
         while true {
-            let name = number == 1 ? "Reader \(stamp).mrbackup" : "Reader \(stamp) \(number).mrbackup"
+            let name = number == 1 ? "\(prefix) \(stamp).\(fileExtension)" : "\(prefix) \(stamp) \(number).\(fileExtension)"
             if !isTaken(name) { return name }
             number += 1
         }

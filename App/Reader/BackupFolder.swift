@@ -14,13 +14,18 @@ enum BackupFolder {
         var folder: URL { file.deletingLastPathComponent() }
     }
 
-    /// Moves a finished backup from `temporary` into the folder. Looking up and writing to iCloud can block, so call
-    /// this off the main actor.
-    static func save(_ temporary: URL, date: Date) throws -> Saved {
+    /// Moves a finished backup from `temporary` into the folder, named for the day ("Reader 2026-11-05.mangobk").
+    /// `prefix` and `fileExtension` name other files kept beside the backups, such as an LNReader export. Looking up
+    /// and writing to iCloud can block, so call this off the main actor.
+    static func save(
+        _ temporary: URL, date: Date, prefix: String = "Reader", fileExtension: String = BackupArchive.fileExtension
+    ) throws -> Saved {
         var iCloudError: String?
         if CloudSync.isAvailable, let container = FileManager.default.url(forUbiquityContainerIdentifier: CloudSync.containerID) {
             do {
-                let target = try destination(in: container.appendingPathComponent("Documents", isDirectory: true), date: date)
+                let target = try destination(
+                    in: container.appendingPathComponent("Documents", isDirectory: true), date: date, prefix: prefix, fileExtension: fileExtension
+                )
                 try FileManager.default.setUbiquitous(true, itemAt: temporary, destinationURL: target)
                 return Saved(file: target, inICloud: true, iCloudError: nil)
             } catch {
@@ -28,15 +33,15 @@ enum BackupFolder {
             }
         }
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let target = try destination(in: documents, date: date)
+        let target = try destination(in: documents, date: date, prefix: prefix, fileExtension: fileExtension)
         try FileManager.default.moveItem(at: temporary, to: target)
         return Saved(file: target, inICloud: false, iCloudError: iCloudError)
     }
 
-    private static func destination(in documents: URL, date: Date) throws -> URL {
+    private static func destination(in documents: URL, date: Date, prefix: String, fileExtension: String) throws -> URL {
         let folder = documents.appendingPathComponent(BackupArchive.folderName, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = BackupArchive.fileName(for: date) { name in
+        let name = BackupArchive.fileName(for: date, prefix: prefix, fileExtension: fileExtension) { name in
             // An iCloud file not downloaded to this device can still show up as ".name.icloud".
             FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
                 || FileManager.default.fileExists(atPath: folder.appendingPathComponent(".\(name).icloud").path)
