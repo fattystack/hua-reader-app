@@ -1,7 +1,7 @@
-Reader
+Mango Reader
 iOS comic and manga reader.
 
-The design and feature set of Reader were inspired by:
+The design and feature set of Mango Reader were inspired by:
 
   Mihon    https://github.com/mihonapp/mihon      Apache License 2.0
   Komikku  https://github.com/komikku-app/komikku Apache License 2.0
@@ -10,12 +10,12 @@ No source code, assets, names, or logos from Mihon or Komikku are included
 in Reader. Neither upstream project includes a NOTICE file. Their READMEs
 state "Copyright © 2015 Javier Tomás" and "Copyright © 2024 Mihon Open Source
 Project" (Mihon), and "Copyright 2015 Javier Tomás" (Komikku). Mihon and
-Komikku are not affiliated with Reader and do not endorse it.
+Komikku are not affiliated with Mango Reader and do not endorse it.
 
-The Swift package linked into Reader is ZIPFoundation 0.9.20 (MIT).
+The Swift package linked into Mango Reader is ZIPFoundation 0.9.20 (MIT).
 Its license text is in Licenses/ZIPFoundation-LICENSE.txt. See CREDITS.md.
 
-Reader also links dexvm (https://github.com/tachibana-shin/dexvm, Apache License
+Mango Reader also links dexvm (https://github.com/tachibana-shin/dexvm, Apache License
 2.0, commit 38d3438d7e36b5c2c17414029fd36b2d717eefcb), patched with
 ExternalSources/dexvm-shims.patch. Its license text is in
 Licenses/dexvm-LICENSE.txt. It states no copyright line and has no NOTICE file.

@@ -25,7 +25,7 @@
 #   data, and the JSON reaches review.py through an environment variable.
 # - Third-party actions are pinned to commit SHAs; the checkouts don't keep the token on disk.
 # - The merge job checks out nothing and only calls gh, so no PR code ever runs with the merge token.
-# Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-manga-reader-review,
+# Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-mango-reader-review,
 # set up by scripts/setup-review-runner.sh) so reviews never queue behind the Xcode CI runner. Linters CodeRabbit runs
 # (shellcheck, actionlint, swiftlint, gitleaks) are used when that Mac has them.
 #
@@ -67,7 +67,7 @@ jobs:
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
         (startsWith(github.event.comment.body, '@claude review') || startsWith(github.event.comment.body, '@claude full review'))
       )
-    runs-on: [self-hosted, manga-reader-review]
+    runs-on: [self-hosted, mango-reader-review]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -159,7 +159,7 @@ jobs:
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"
             --json-schema '${{ steps.context.outputs.schema }}'
           prompt: |
-            You are the code reviewer for manga-reader, reviewing PR #${{ steps.ctx.outputs.pr }} in ${{ github.repository }}
+            You are the code reviewer for mango-reader, reviewing PR #${{ steps.ctx.outputs.pr }} in ${{ github.repository }}
             at head commit ${{ steps.ctx.outputs.sha }}, the way CodeRabbit would.
 
             First read these files in `.review-run/context/`. The workflow wrote them for you; they aren't part of the PR.
@@ -270,7 +270,7 @@ jobs:
         needs.review.result != 'skipped' ||
         (github.event.action == 'unlabeled' && github.event.label.name == 'hold')
       )
-    runs-on: [self-hosted, manga-reader-review]
+    runs-on: [self-hosted, mango-reader-review]
     timeout-minutes: 5
     permissions:
       contents: write

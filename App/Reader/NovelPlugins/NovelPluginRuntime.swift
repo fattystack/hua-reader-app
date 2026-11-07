@@ -298,7 +298,7 @@ private final class NovelPluginHandler: NSObject, WKScriptMessageHandlerWithRepl
         }
         switch op {
         case "fetch":
-            guard let request = NovelPluginFetch.Request(body) else { return (["error": "Reader only loads http and https links."], nil) }
+            guard let request = NovelPluginFetch.Request(body) else { return (["error": "Mango Reader only loads http and https links."], nil) }
             guard !NovelPluginFetch.isLocal(request.url) else {
                 return (["error": "Novel sources can’t reach this device or your local network."], nil)
             }

@@ -71,7 +71,7 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(READER_ICLOUD_CONDITION_$(READER_ICLOUD))
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Reader/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Reader
+        INFOPLIST_KEY_CFBundleDisplayName: Mango Reader
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

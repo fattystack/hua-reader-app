@@ -1,6 +1,6 @@
 # iCloud sync
 
-The plan for syncing Reader across a person's devices with iCloud: what syncs now, what does not, what breaks, and the order to fix it in.
+The plan for syncing Mango Reader across a person's devices with iCloud: what syncs now, what does not, what breaks, and the order to fix it in.
 
 ## Status
 
@@ -29,7 +29,7 @@ If the CloudKit store fails to open (a missing entitlement, a container the team
 
 Without the build switch the Labs row still shows, off and greyed out, with a footer that says the build isn't signed for iCloud. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
 
-The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the Labs switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
+The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Mango Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the Labs switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
 
 Background modes include `remote-notification` in every build, so CloudKit's silent pushes can wake the app to import changes. Without the `aps-environment` entitlement nothing is delivered, and the mode does nothing.
 

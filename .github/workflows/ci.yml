@@ -22,7 +22,7 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository &&
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
       )
-    runs-on: [self-hosted, manga-reader]
+    runs-on: [self-hosted, mango-reader]
     # A hung simulator session once held the runner for most of an hour; GitHub's default would hold it for six.
     timeout-minutes: 90
     steps:
@@ -112,7 +112,7 @@ jobs:
           # Built once per (dexvm pin, patch, FFI sources) in a runner-local cache; a hit only copies it (seconds).
           # The launchd runner's PATH lacks ~/.cargo/bin; build-xcframework.sh adds it.
           key=$(ExternalSources/cache-key.sh)
-          cache="$HOME/Library/Caches/manga-reader-dexvm/$key"
+          cache="$HOME/Library/Caches/mango-reader-dexvm/$key"
           if [[ ! -d "$cache/DexVM.xcframework" ]]; then
             tmp="$cache.tmp.$$"
             rm -rf "$tmp"
@@ -136,7 +136,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
           xcodegen generate --spec App/project.yml
 
-      # CI gets a simulator of its own, named manga-reader-ci, so a local test run on this Mac never shares (or erases)
+      # CI gets a simulator of its own, named mango-reader-ci, so a local test run on this Mac never shares (or erases)
       # the device the job is using. It is created once, on the newest iOS runtime, and reused after that.
       - name: Select the CI iPhone simulator
         id: sim
@@ -145,7 +145,7 @@ jobs:
           UDID=$(python3 -c '
           import json, re, subprocess, sys
 
-          NAME = "manga-reader-ci"
+          NAME = "mango-reader-ci"
 
           def simctl(*args):
               return subprocess.check_output(["xcrun", "simctl", *args], text=True)

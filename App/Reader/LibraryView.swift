@@ -530,7 +530,7 @@ struct LibraryView: View {
         ContentUnavailableView {
             Label("Your library is empty", systemImage: "books.vertical")
         } description: {
-            Text("Reader doesn’t come with any comics. Import CBZ, ZIP, or images you already have from Files or iCloud Drive. Everything stays on this device.")
+            Text("Mango Reader doesn’t come with any comics. Import CBZ, ZIP, or images you already have from Files or iCloud Drive. Everything stays on this device.")
         } actions: {
             Button("Import") { importer.requestPicker() }
                 .accentButton()

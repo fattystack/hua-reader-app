@@ -4,7 +4,7 @@ import XCTest
 final class OnboardingTests: ReaderUITestCase {
     func testWelcomeThenThreeScreensThenGetStarted() {
         launch(.onboarding)
-        XCTAssertTrue(app.staticTexts["Welcome to Reader"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Welcome to Mango Reader"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
         snap("19-onboarding-0-welcome")
 

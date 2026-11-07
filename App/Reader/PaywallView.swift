@@ -15,7 +15,7 @@ struct PaywallView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 8) {
-                        Text("Reader Pro")
+                        Text("Mango Reader Pro")
                             .font(.title.weight(.semibold))
                         Text("Reading stays free. Pro adds more servers and extras.")
                             .font(.subheadline)
@@ -25,7 +25,7 @@ struct PaywallView: View {
                     .padding(.top, 8)
                     features
                     if store.isPro {
-                        Label("You have Reader Pro", systemImage: "checkmark.seal.fill")
+                        Label("You have Mango Reader Pro", systemImage: "checkmark.seal.fill")
                             .font(.headline)
                             .foregroundStyle(Theme.accent)
                     } else {

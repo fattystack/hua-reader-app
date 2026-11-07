@@ -2,7 +2,7 @@
 
 ## Inspiration
 
-Reader's design and feature set were inspired by two open-source Android manga
+Mango Reader's design and feature set were inspired by two open-source Android manga
 readers:
 
 | Project | Repository | License |
@@ -20,14 +20,14 @@ state these copyright lines:
 - Komikku: "Copyright 2015 Javier Tomás"
 
 **No code from those projects is included.** Mihon and Komikku are written in
-Kotlin for Android. Reader is a separate SwiftUI app for iOS, written from
+Kotlin for Android. Mango Reader is a separate SwiftUI app for iOS, written from
 scratch. We looked at how those apps work and are laid out, and we use none of
 their source code, assets, names, or logos. Mihon and Komikku are not affiliated
-with Reader and do not endorse it.
+with Mango Reader and do not endorse it.
 
 ## Open-source dependencies
 
-Reader links one third-party Swift package. Apple frameworks that ship with
+Mango Reader links one third-party Swift package. Apple frameworks that ship with
 iOS (SwiftUI, SwiftData, ImageIO, UIKit) are not third-party dependencies.
 The license below was read from ZIPFoundation's `LICENSE` file.
 
@@ -43,7 +43,7 @@ The MIT license text is in `Licenses/ZIPFoundation-LICENSE.txt`.
 
 ### Native library
 
-Reader also links one native library, built from source into `DexVM.xcframework`
+Mango Reader also links one native library, built from source into `DexVM.xcframework`
 (it is not committed). It runs the external sources you install.
 
 | Library | Version | License | Copyright |
@@ -55,7 +55,7 @@ pinned commit is fetched from the forks listed in `ExternalSources/build-xcframe
 and is also the commit the crates.io 0.2.1 release was published from)
 
 Its `LICENSE` is the unmodified Apache-2.0 text with no copyright line, and the
-repository has no `NOTICE` file (checked at the pinned commit). Reader builds it
+repository has no `NOTICE` file (checked at the pinned commit). Mango Reader builds it
 with a small patch (`ExternalSources/dexvm-shims.patch`) that adds missing Java
 classes. The text is in `Licenses/dexvm-LICENSE.txt`. dexvm's own Rust
 dependencies are not listed here.

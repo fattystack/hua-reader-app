@@ -44,7 +44,7 @@ final class AppearanceTests: ReaderUITestCase {
         launch(.seededWithHistory, extraArguments: fixtures)
         openAppearance()
         openAbout()
-        app.buttons["Reader Pro, Free"].tap()
+        app.buttons["Mango Reader Pro, Free"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         expectDark(false, "Sheet with the device in Light")
         XCUIDevice.shared.appearance = .dark // System: the open sheet follows the device live
@@ -56,7 +56,7 @@ final class AppearanceTests: ReaderUITestCase {
         pick("Light") // an explicit pick wins over the device, including inside a sheet
         tab("More").tap()
         openAbout()
-        app.buttons["Reader Pro, Free"].tap()
+        app.buttons["Mango Reader Pro, Free"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         expectDark(false, "Sheet pinned to Light on a Dark device")
     }
@@ -71,7 +71,7 @@ final class AppearanceTests: ReaderUITestCase {
         tab("More").tap()
         app.buttons["Advanced"].tap()
         app.staticTexts["About"].tap()
-        XCTAssertTrue(app.buttons["Reader Pro, Free"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Mango Reader Pro, Free"].waitForExistence(timeout: 5))
     }
 
     private func pick(_ mode: String) {

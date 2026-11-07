@@ -27,7 +27,7 @@ jobs:
       (contains(github.event.comment.body, '@claude') || github.event.comment.in_reply_to_id) &&
       !startsWith(github.event.comment.body, '@claude review') &&
       !startsWith(github.event.comment.body, '@claude full review')
-    runs-on: [self-hosted, manga-reader-review]
+    runs-on: [self-hosted, mango-reader-review]
     timeout-minutes: 5
     permissions:
       contents: read
@@ -62,7 +62,7 @@ jobs:
   chat:
     needs: gate
     if: needs.gate.outputs.action == 'chat'
-    runs-on: [self-hosted, manga-reader-review]
+    runs-on: [self-hosted, mango-reader-review]
     timeout-minutes: 15
     permissions:
       contents: read
@@ -117,7 +117,7 @@ jobs:
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"
             --json-schema '${{ steps.context.outputs.schema }}'
           prompt: |
-            You are Claude, the code reviewer for manga-reader, answering a comment on PR #${{ needs.gate.outputs.pr }} in
+            You are Claude, the code reviewer for mango-reader, answering a comment on PR #${{ needs.gate.outputs.pr }} in
             ${{ github.repository }}. The comment, and its review thread or the recent conversation, are in
             `.review-run/context/chat.json` (written by the workflow, not part of the PR). Read the PR with
             `gh pr view ${{ needs.gate.outputs.pr }}` and `gh pr diff ${{ needs.gate.outputs.pr }}`, and the code, which is

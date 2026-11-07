@@ -753,7 +753,7 @@ struct OPDSBookView: View {
                     Text(message).font(.footnote).foregroundStyle(.red)
                 }
                 if acquisition == nil, book.entry.stream == nil {
-                    Text("\(unsupportedReason) Reader can't download this entry.")
+                    Text("\(unsupportedReason) Mango Reader can’t download this entry.")
                         .foregroundStyle(.secondary)
                 }
             }

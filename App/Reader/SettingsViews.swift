@@ -15,13 +15,13 @@ struct AdvancedSettingsView: View {
             Section {
                 NavigationLink("Storage") { StorageView() }
             } footer: {
-                Text("Reader stores comics on this device and doesn’t upload them.")
+                Text("Mango Reader stores comics on this device and doesn’t upload them.")
             }
             watchedSection
             Section {
                 Toggle("Refresh library automatically", isOn: $autoRefresh)
             } footer: {
-                Text("While Reader is open, your Library is checked for new chapters when you open the app and every 15 minutes after. Pull down on the Library to check now.")
+                Text("While Mango Reader is open, your Library is checked for new chapters when you open the app and every 15 minutes after. Pull down on the Library to check now.")
             }
             Section {
                 NavigationLink("Title languages") { TitleLanguagesView() }
@@ -322,7 +322,7 @@ struct AboutView: View {
                 Button {
                     showPaywall = true
                 } label: {
-                    LabeledContent("Reader Pro", value: pro.isPro ? "Active" : "Free")
+                    LabeledContent("Mango Reader Pro", value: pro.isPro ? "Active" : "Free")
                 }
                 .foregroundStyle(.primary)
             }
@@ -331,11 +331,11 @@ struct AboutView: View {
                 LabeledContent("Build", value: info("CFBundleVersion", "1"))
             }
             Section {
-                Text("Reader is a comic and manga reader for iPhone and iPad. It ships empty. You import CBZ, ZIP, and images you already have from Files or iCloud Drive.")
+                Text("Mango Reader is a comic and manga reader for iPhone and iPad. It ships empty. You import CBZ, ZIP, and images you already have from Files or iCloud Drive.")
                 Text("There is no catalogue, no scrapers, and no plugin system.")
             }
             Section("Privacy") {
-                Text("Reader only contacts catalog servers you add yourself, and has no ads or analytics. Your comics and reading progress stay on this device.")
+                Text("Mango Reader only contacts catalog servers you add yourself, and has no ads or analytics. Your comics and reading progress stay on this device.")
             }
             Section {
                 NavigationLink("Credits") { CreditsView() }
@@ -463,7 +463,7 @@ struct CreditsView: View {
             Section {
                 NavigationLink("Full license texts") { LicensesView() }
             } footer: {
-                Text("Reader does not contact these sites.")
+                Text("Mango Reader does not contact these sites.")
             }
         }
         .navigationTitle("Credits")
