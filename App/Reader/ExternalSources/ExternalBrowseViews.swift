@@ -10,8 +10,11 @@ struct ExternalSourceRoute: Hashable {
     var latest = false
     /// The source inside the package to open on; nil for the first.
     var source: Int?
-    /// Open on a search for this instead of a list: a genre held on one of the package's series pages.
+    /// Open on a search for this instead of a list: a genre held on one of the package's series pages, or Browse
+    /// search's "more from this source".
     var query = ""
+    /// `query` is a genre: the source's own genre filter is set for it when the source has one.
+    var genre = false
 }
 
 struct ExternalSeriesRoute: Hashable {
@@ -168,6 +171,8 @@ struct ExternalSourceView: View {
     @State private var savedSearchID: UUID?
     @State private var generation = 0
     @State private var browser: BrowserRequest?
+    /// The route's genre, until it has been looked for in the source's filters.
+    @State private var pendingGenre: String?
     private enum Listing: Hashable { case popular, latest, search }
     @State private var library = ExternalLibraryController()
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
@@ -183,6 +188,7 @@ struct ExternalSourceView: View {
         _selected = State(initialValue: route.source ?? 0)
         _text = State(initialValue: query)
         _term = State(initialValue: query)
+        _pendingGenre = State(initialValue: route.genre && !query.isEmpty ? query : nil)
     }
 
     var body: some View {
@@ -282,9 +288,19 @@ struct ExternalSourceView: View {
             sources = (try? await adapter.sources()) ?? []
             savedSearches = SavedSourceSearches.load(pkg: route.pkg, source: selected)
             if listing == .latest, currentSource?.supportsLatest == false { listing = .popular; feed = .popular }
+            if pendingGenre != nil, let fresh = await sourceFilters(), showGenre(in: fresh) {
+                await load(reset: true)
+                return
+            }
             await load(reset: true)
             // After the first page: the engine runs one call at a time, and a source may fetch its genres here.
-            await resetFilters()
+            guard let fresh = await sourceFilters() else { return }
+            if showGenre(in: fresh) {
+                await load(reset: true)
+                return
+            }
+            filters = fresh
+            filterVersion += 1
         }
     }
 
@@ -355,6 +371,28 @@ struct ExternalSourceView: View {
             await load(reset: true)
             await resetFilters()
         }
+    }
+
+    /// A held genre as the source's own filter, the way mihon's `searchGenre` opens it: that genre ticked in the
+    /// source's list (the sheet shows it), no query, searched as Filter. False when the source has no filter by that
+    /// name, or the screen has moved on from the genre's text search; the text search then stays.
+    private func showGenre(in fresh: [SourceFilter]) -> Bool {
+        guard let genre = pendingGenre else { return false }
+        guard listing == .search, applied == nil, term == genre,
+              let picked = SourceFilter.selectingGenre(genre, in: fresh) else {
+            // Looked for once before the first page and once after it; a source with genres has them by then.
+            if !items.isEmpty || generation > 0 { pendingGenre = nil }
+            return false
+        }
+        pendingGenre = nil
+        filters = picked
+        filterVersion += 1
+        applied = picked
+        savedSearchID = nil
+        term = "" // before the field, so clearing it doesn't go back to the feed
+        text = ""
+        listing = .search
+        return true
     }
 
     /// The sheet's Filter button: searches with the states set in the sheet and the text in the search field.
@@ -600,14 +638,14 @@ private struct ExternalSeriesDetail: View {
         )
     }
 
-    /// The package's own screen for this series' source, searching for a genre held on the page. The search is the
-    /// source's text search: the engine has no genre filters to set.
+    /// The package's own screen for this series' source, searching for a genre held on the page: with the source's
+    /// own genre filter when it has one by that name, else as a text search.
     private var genreSearch: ((String) -> AnyView)? {
         guard let package = extensions.first(where: { $0.pkg == route.pkg }).map(ExternalPackage.init) else { return nil }
         let source = route.source
         return { genre in
             AnyView(ExternalSourceView(route: ExternalSourceRoute(
-                pkg: package.pkg, name: package.name, icon: package.icon, source: source, query: genre
+                pkg: package.pkg, name: package.name, icon: package.icon, source: source, query: genre, genre: true
             )))
         }
     }
