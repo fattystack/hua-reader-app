@@ -107,8 +107,8 @@ struct NovelBookReader: View {
     @State private var chaptersAfterSettings = false
     @State private var notedFinish = false
 
-    private var theme: NovelTheme { settings.theme }
-    private var background: Color { Color(novelHex: theme.background) }
+    private var colors: NovelColors { settings.colors }
+    private var background: Color { Color(novelHex: colors.background) }
 
     private var chapters: [NovelChapter] { book?.chapters ?? [] }
 
@@ -160,7 +160,7 @@ struct NovelBookReader: View {
                     }
                 } else {
                     ProgressView()
-                        .tint(theme.isDark ? Color.white : Color.black)
+                        .tint(colors.isDark ? Color.white : Color.black)
                         .accessibilityLabel("Opening novel")
                 }
             }
@@ -232,7 +232,7 @@ struct NovelBookReader: View {
             Button("Back") { dismiss() }
                 .accentButton()
         }
-        .foregroundStyle(theme.isDark ? Color.white : Color.black)
+        .foregroundStyle(colors.isDark ? Color.white : Color.black)
         .padding(32)
     }
 
@@ -515,9 +515,10 @@ private struct NovelChaptersSheet: View {
     }
 }
 
-/// The novel reader's Reading sheet, laid out like the manga reader's: Pages or Scroll tiles, brightness, a card
-/// with theme, font, size, spacing and keep screen on, then the chapter buttons. Every control applies at once,
-/// so the text behind the sheet changes. Settings apply to all novels.
+/// The novel reader's Reading sheet, laid out like the manga reader's: Pages or Scroll tiles, brightness, Theme & Colors
+/// (a tile per theme and Customize), a card with font, size, spacing and keep screen on, then the chapter buttons.
+/// Customize swaps the sheet for LNReader's theme controls: page and text colour, and saving or deleting the pair as a
+/// theme of its own. Every control applies at once, so the text behind the sheet changes. Settings apply to all novels.
 struct NovelReadingSheet: View {
     @Binding var settings: NovelReaderSettings
     @Binding var brightness: Double
@@ -528,9 +529,14 @@ struct NovelReadingSheet: View {
     var openNext: () -> Void = {}
     var showChapters: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
-    @State private var height: CGFloat = 620
+    @State private var height: CGFloat = 760
+    /// Customize is on show in place of the reading controls.
+    @State private var customizing = false
 
     private var corner: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
+
+    /// The grabber above the content: 8 above, 5 tall, 10 below.
+    private static let grabberHeight: CGFloat = 23
 
     var body: some View {
         VStack(spacing: 0) {
@@ -540,23 +546,18 @@ struct NovelReadingSheet: View {
                 .padding(.top, 8)
                 .padding(.bottom, 10)
                 .accessibilityHidden(true)
-            VStack(spacing: 18) {
-                header
-                turnTiles
-                brightnessRow
-                card
-                chapterRow
-                Text("Applies to all novels")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.readerFootnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            // The sheet is as tall as its content; on a short screen the system caps it and the content scrolls.
+            ScrollView {
+                Group {
+                    if customizing { customizePanel } else { readingPanel }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 + Self.grabberHeight }
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.2), value: customizing)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("novel-reading-sheet")
         .presentationDetents([.height(height)])
@@ -566,21 +567,44 @@ struct NovelReadingSheet: View {
         .preferredColorScheme(.dark)
     }
 
+    private var readingPanel: some View {
+        VStack(spacing: 18) {
+            header
+            turnTiles
+            brightnessRow
+            themeSection
+            card
+            chapterRow
+            footnote("Applies to all novels")
+        }
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.readerFootnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var doneButton: some View {
+        Button { dismiss() } label: {
+            Text("Done")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 4)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var header: some View {
         HStack {
             Text("Reading")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.white)
             Spacer()
-            Button { dismiss() } label: {
-                Text("Done")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 4)
-                    .frame(height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            doneButton
         }
         .frame(height: 44)
     }
@@ -630,8 +654,6 @@ struct NovelReadingSheet: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            cardRow("Theme") { themeSwatches }
-            hairline
             cardRow("Font") {
                 segmented(NovelFont.allCases, selection: $settings.font) { $0.label } accessibility: { "\($0.label) font" }
             }
@@ -671,25 +693,190 @@ struct NovelReadingSheet: View {
             .padding(.leading, 14)
     }
 
-    private var themeSwatches: some View {
-        HStack(spacing: 6) {
-            ForEach(NovelTheme.allCases) { choice in
-                let selected = settings.theme == choice
-                Button {
-                    settings.theme = choice
-                } label: {
-                    Circle()
-                        .fill(Color(novelHex: choice.background))
-                        .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
-                        .padding(3)
-                        .overlay { Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 3) }
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
+    // MARK: Theme & Colors
+
+    /// "Theme & Colors": a tile per preset and saved theme, the page colour with "Aa" in the text colour, then Customize.
+    private var themeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Theme & Colors")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.readerSubtitle)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                    ForEach(NovelTheme.allCases) { preset in
+                        themeTile(preset.colors, label: preset.label)
+                    }
+                    ForEach(settings.savedThemes, id: \.self) { saved in
+                        themeTile(saved, label: settings.themeLabel(for: saved))
+                    }
+                }
+                Rectangle()
+                    .fill(Theme.readerTrack)
+                    .frame(height: 0.5)
+                Button { customizing = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gearshape.fill").font(.system(size: 15))
+                        Text("Customize").font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(Theme.readerTileSelected, in: Capsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(choice.label) theme")
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityLabel("Customize colors")
             }
+            .padding(12)
+            .background(Theme.readerTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func themeTile(_ colors: NovelColors, label: String) -> some View {
+        let selected = settings.colors == colors
+        let tile = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button {
+            settings.choose(colors)
+        } label: {
+            VStack(spacing: 1) {
+                Text("Aa")
+                    .font(sampleFont(size: 20, weight: selected ? .semibold : .regular))
+                Text(label)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .opacity(0.8)
+            }
+            .foregroundStyle(Color(novelHex: colors.text))
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(Color(novelHex: colors.background), in: tile)
+            .overlay { tile.strokeBorder(.white.opacity(0.15), lineWidth: 1) }
+            .overlay { tile.strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 2.5) }
+            .contentShape(tile)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label) theme")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    /// The reader's font in SwiftUI, for "Aa" and the preview.
+    private func sampleFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        switch settings.font {
+        case .serif: .system(size: size, weight: weight, design: .serif)
+        case .sans: .system(size: size, weight: weight)
+        case .charter: .custom("Charter", size: size).weight(weight)
+        }
+    }
+
+    // MARK: Customize
+
+    /// LNReader's Theme settings: the colours on show as a preview, Background and Text colour, and Save custom theme
+    /// (for colours that are neither a preset nor saved) or Delete custom theme (for a saved one).
+    private var customizePanel: some View {
+        VStack(spacing: 18) {
+            customizeHeader
+            preview
+            VStack(spacing: 0) {
+                colorRow("Background", hex: settings.colors.background) { settings.setBackground($0) }
+                hairline
+                colorRow("Text", hex: settings.colors.text) { settings.setText($0) }
+            }
+            .background(Theme.readerTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            themeButton
+            footnote(settings.isSavedTheme || settings.canSaveTheme
+                ? "Saved themes join the presets under Theme & Colors. Applies to all novels."
+                : "Pick a background or text color to start a theme of your own. Applies to all novels.")
+        }
+    }
+
+    private var customizeHeader: some View {
+        ZStack {
+            Text("Customize")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+            HStack {
+                Button { customizing = false } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                        Text("Back").font(.system(size: 17))
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to reading settings")
+                Spacer()
+                doneButton
+            }
+        }
+        .frame(height: 44)
+    }
+
+    /// A few lines in the colours and font on show, with a link, so a change reads before the sheet closes.
+    private var preview: some View {
+        let colors = settings.colors
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(settings.themeLabel(for: colors))
+                .font(sampleFont(size: 13, weight: .semibold))
+                .opacity(0.6)
+            Text("The lanterns along the river had burned low by the time she reached the bridge.")
+                .font(sampleFont(size: 17))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("A link looks like this")
+                .font(sampleFont(size: 15))
+                .underline()
+                .foregroundStyle(Color(novelHex: colors.link))
+        }
+        .foregroundStyle(Color(novelHex: colors.text))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color(novelHex: colors.background), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Preview, \(settings.themeLabel(for: colors)) theme")
+    }
+
+    /// A colour, its hex as LNReader shows it, and the system colour picker.
+    private func colorRow(_ title: String, hex: String, set: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 16))
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Text(hex)
+                .font(.system(size: 14, weight: .medium).monospaced())
+                .foregroundStyle(Theme.readerSubtitle)
+                .accessibilityHidden(true)
+            ColorPicker(selection: Binding(
+                get: { Color(novelHex: hex) },
+                set: { set("#" + ReaderBackground.hex($0)) }
+            ), supportsOpacity: false) { Text("\(title) color") }
+            .labelsHidden()
+            .accessibilityLabel("\(title) color")
+            .accessibilityValue(hex)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 52)
+    }
+
+    /// Save custom theme, Delete custom theme, or nothing to do for a preset, as in LNReader.
+    @ViewBuilder private var themeButton: some View {
+        if settings.isSavedTheme {
+            Button { settings.deleteTheme() } label: {
+                chapterLabel {
+                    Label("Delete theme", systemImage: "trash").foregroundStyle(Color(red: 1, green: 0.42, blue: 0.4))
+                }
+            }
+            .buttonStyle(.plain)
+        } else if settings.canSaveTheme {
+            Button { settings.saveTheme() } label: {
+                chapterLabel { Label("Save as theme", systemImage: "plus") }
+            }
+            .buttonStyle(.plain)
         }
     }
 
