@@ -198,9 +198,19 @@ import ZIPFoundation
         #expect(backup.categories.map(\.novelIDs) == [[base + 1], [], [base + 1, base + 2]])
         #expect(backup.novels.map(\.id) == [base + 1, base + 2, base + 3])
 
+        // Imported back into Reader, the export's own category is passed over.
         let items = backup.importItems()
-        #expect(items.map(\.categoryName) == ["Reading", "From Reader 2026-09-21 14:13:20", nil])
+        #expect(items.map(\.categoryName) == ["Reading", nil, nil])
+        #expect(items.map(\.hasMoreCategories) == [false, false, false])
         #expect(items.map(\.inLibrary) == [true, true, false])
+    }
+
+    @Test func onlyAnExportsOwnCategoryIsPassedOver() {
+        #expect(LNReaderExport.isOwnCategoryName("From Reader 2026-11-07 14:05:09"))
+        #expect(!LNReaderExport.isOwnCategoryName("From Reader faves"))
+        #expect(!LNReaderExport.isOwnCategoryName("From Reader 2026-11-07"))
+        #expect(!LNReaderExport.isOwnCategoryName("From Reader 2026-11-07 14:05:09 old"))
+        #expect(!LNReaderExport.isOwnCategoryName("from reader 2026-11-07 14:05:09"))
     }
 
     @Test func resumesByTitleThenPosition() {

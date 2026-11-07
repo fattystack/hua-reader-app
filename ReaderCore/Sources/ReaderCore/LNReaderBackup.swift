@@ -451,7 +451,7 @@ extension LNReaderBackup {
     /// their files aren't in the backup's data. Each novel once.
     public func importItems() -> [LNReaderImportItem] {
         let filed = categories
-            .filter { !Self.builtInCategoryIDs.contains($0.id) && !$0.name.isEmpty }
+            .filter { !Self.builtInCategoryIDs.contains($0.id) && !$0.name.isEmpty && !LNReaderExport.isOwnCategoryName($0.name) }
             .sorted { ($0.sort, $0.id) < ($1.sort, $1.id) }
         var names: [Int64: [String]] = [:]
         for category in filed {
@@ -582,13 +582,19 @@ public enum LNReaderExport {
     /// earlier, restoring a category whose name is taken, skip the category but still file its novels under its id,
     /// which no tab shows. The time makes this one's name new each export. It isn't LNReader's Default either:
     /// restoring a category under Default's id replaces Default, and the user's own novels' place in it.
-    static func ownCategoryName(date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return "From Reader " + formatter.string(from: date)
+    /// `stamp` is the export's time as LNReader writes read times.
+    static func ownCategoryName(stamp: String) -> String { ownCategoryPrefix + stamp }
+
+    static let ownCategoryPrefix = "From Reader "
+
+    /// A category an export made, which an import into Reader passes over: the novels in it are in the Library
+    /// already, and in their own category if they had one. "From Reader faves" is the reader's own and is kept.
+    static func isOwnCategoryName(_ name: String) -> Bool {
+        guard name.hasPrefix(ownCategoryPrefix) else { return false }
+        let stamp = Array(name.dropFirst(ownCategoryPrefix.count).utf8)
+        let shape = Array("0000-00-00 00:00:00".utf8)
+        guard stamp.count == shape.count else { return false }
+        return zip(stamp, shape).allSatisfy { char, want in want == UInt8(ascii: "0") ? (48...57).contains(char) : char == want }
     }
 
     /// The ids the rows of one export start from. LNReader 2.1.3 and earlier restore a backup into their own
@@ -679,7 +685,7 @@ public enum LNReaderExport {
         }
 
         if !library.isEmpty {
-            let own = ownCategoryName(date: date, timeZone: timeZone)
+            let own = ownCategoryName(stamp: formatter.string(from: date))
             if let at = categoryKeys[own.lowercased()] {
                 members[at] = Array(Set(members[at] + library)).sorted()
             } else {
