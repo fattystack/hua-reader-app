@@ -98,8 +98,14 @@ jobs:
           set -euo pipefail
           python3 "$REVIEW_PY" chat-context
           echo "schema=$(jq -c . .review-run/tools/.github/claude-review/chat-schema.json)" >> "$GITHUB_OUTPUT"
+      # Run Claude with an empty, per-run config dir so the self-hosted runner account's own ~/.claude (plugins,
+      # skills, hooks, CLAUDE.md) never reaches it; --setting-sources user below keeps the checkout's .claude/ out too.
+      - name: Fresh Claude config dir
+        run: rm -rf "$RUNNER_TEMP/claude-config" && mkdir -p "$RUNNER_TEMP/claude-config"
       - id: claude
         uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
