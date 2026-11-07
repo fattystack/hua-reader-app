@@ -146,6 +146,48 @@ public struct SourceFilter: Codable, Hashable, Sendable {
         }
         return out
     }
+
+    /// `filters` with the source's own filter for `genre` turned on, as mihon's `searchGenre` does when a genre on a
+    /// series page is tapped. In list order, the first match wins: a checkbox or tri-state inside a group (at any depth)
+    /// is checked or included, or a select's option is chosen. Names match ignoring case, accents, spaces and
+    /// punctuation, so "School Life" finds "School-Life" and "Sci-fi" finds "Sci Fi". Nil when the source has no
+    /// filter by that name; it is then only a text search.
+    public static func selectingGenre(_ genre: String, in filters: [SourceFilter]) -> [SourceFilter]? {
+        let key = genreKey(genre)
+        guard !key.isEmpty else { return nil }
+        var out = filters
+        return select(key, in: &out, insideGroup: false) ? out : nil
+    }
+
+    private static func select(_ key: String, in list: inout [SourceFilter], insideGroup: Bool) -> Bool {
+        for i in list.indices {
+            switch list[i].kind {
+            case .checkbox where insideGroup && genreKey(list[i].name) == key:
+                list[i].checked = true
+                return true
+            case .tristate where insideGroup && genreKey(list[i].name) == key:
+                list[i].triState = .include
+                return true
+            case .select:
+                if let index = list[i].values.firstIndex(where: { genreKey($0) == key }) {
+                    list[i].state = index
+                    return true
+                }
+            case .group:
+                if select(key, in: &list[i].filters, insideGroup: true) { return true }
+            default: break
+            }
+        }
+        return false
+    }
+
+    /// A name reduced to its letters and digits, lowercased and without accents.
+    static func genreKey(_ name: String) -> String {
+        String(String.UnicodeScalarView(
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .unicodeScalars.filter(CharacterSet.alphanumerics.contains)
+        ))
+    }
 }
 
 /// A source search kept under a name, as Komikku's saved searches: the query and the filter states.

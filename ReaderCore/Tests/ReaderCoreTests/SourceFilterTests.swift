@@ -110,4 +110,50 @@ final class SourceFilterTests: XCTestCase {
         XCTAssertEqual(list.map(\.name), ["action", "ROMANCE"])
         XCTAssertEqual(list.last?.query, "love")
     }
+
+    // MARK: A genre held on a series page
+
+    /// Hive Scans' shape: a Genres group of checkboxes, after Status / Type / Sort selects.
+    private let hive = """
+        [{"type":"select","name":"Status","values":["ALL","Ongoing","Completed"],"state":0},
+         {"type":"select","name":"Type","values":["ALL","Manga","Manhwa","Manhua"],"state":0},
+         {"type":"header","name":"Genres filter may not work for all sources"},
+         {"type":"group","name":"Genres","filters":[{"type":"checkbox","name":"Acting","checked":false},
+           {"type":"checkbox","name":"Shounen","checked":false},{"type":"checkbox","name":"School-Life","checked":false},
+           {"type":"checkbox","name":"Sci-fi","checked":false}]}]
+        """
+
+    func testGenreChecksTheSourcesOwnBox() throws {
+        let list = try decode(hive)
+        let picked = try XCTUnwrap(SourceFilter.selectingGenre("shounen", in: list))
+        XCTAssertEqual(picked[3].filters.map(\.checked), [false, true, false, false])
+        XCTAssertEqual(picked[0], list[0], "other filters keep their defaults")
+        XCTAssertEqual(picked[1], list[1])
+    }
+
+    func testGenreMatchIgnoresSpacingPunctuationAndAccents() throws {
+        let list = try decode(hive)
+        XCTAssertEqual(SourceFilter.selectingGenre(" School Life ", in: list)?[3].filters[2].checked, true)
+        XCTAssertEqual(SourceFilter.selectingGenre("Sci Fi", in: list)?[3].filters[3].checked, true)
+        XCTAssertEqual(SourceFilter.selectingGenre("Shōnen", in: list)?[3].filters[1].checked, true)
+    }
+
+    func testGenreIncludesATriStateAndChoosesASelectOption() throws {
+        let list = try decode(asura)
+        XCTAssertEqual(SourceFilter.selectingGenre("Gore", in: list)?[4].filters[1].triState, .include)
+        let typed = try XCTUnwrap(SourceFilter.selectingGenre("Manhwa", in: try decode(hive)))
+        XCTAssertEqual(typed[1].selectedValue, "Manhwa")
+    }
+
+    func testGenreTheSourceDoesNotListIsNil() throws {
+        XCTAssertNil(SourceFilter.selectingGenre("Isekai", in: try decode(hive)))
+        XCTAssertNil(SourceFilter.selectingGenre("  ", in: try decode(hive)))
+        XCTAssertNil(SourceFilter.selectingGenre("Action", in: []))
+    }
+
+    /// A lone checkbox outside a group is a switch such as "Hide completed", not a genre.
+    func testGenreSkipsCheckboxesOutsideGroups() throws {
+        let list = [SourceFilter(kind: .checkbox, name: "Completed")]
+        XCTAssertNil(SourceFilter.selectingGenre("Completed", in: list))
+    }
 }
