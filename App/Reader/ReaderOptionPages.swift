@@ -8,6 +8,15 @@ import SwiftUI
 /// and coming back keeps the direction the reader picked.
 enum ReaderDefaultDirection {
     static let pagedLTRKey = "readerDefaultPagedLTR"
+
+    /// The paged direction for a default mode: its own when it is paged, else the stored one.
+    static func pagedLTR(mode: ReadingMode?, stored: Bool) -> Bool {
+        switch mode {
+        case .ltr: true
+        case .rtl: false
+        case .vertical, .verticalPaged, nil: stored
+        }
+    }
 }
 
 /// The Mode values shown in settings. Webtoon and Vertical map to the two vertical `ReadingMode`s.
@@ -58,13 +67,7 @@ struct ReaderLayoutRows: View {
 
     private var mode: ReadingMode? { ReadingMode(rawValue: defaultModeRaw) }
 
-    private var directionLTR: Bool {
-        switch mode {
-        case .ltr: true
-        case .rtl: false
-        case .vertical, .verticalPaged, nil: pagedLTR
-        }
-    }
+    private var directionLTR: Bool { ReaderDefaultDirection.pagedLTR(mode: mode, stored: pagedLTR) }
 }
 
 private func directionLabel(ltr: Bool) -> String { ltr ? "Left to right" : "Right to left" }
@@ -111,15 +114,12 @@ struct ReaderModeOptionsPage: View {
         }
     }
 
-    private var pagedDirectionLTR: Bool {
-        switch mode {
-        case .ltr: true
-        case .rtl: false
-        default: pagedLTR
-        }
-    }
+    private var pagedDirectionLTR: Bool { ReaderDefaultDirection.pagedLTR(mode: mode, stored: pagedLTR) }
 
     private func select(_ choice: ReaderLayoutChoice) {
+        // Leaving paged reading remembers its direction for coming back. A default set before the
+        // direction was stored, or restored from a backup, has nothing stored yet.
+        if let mode, !mode.isVertical { pagedLTR = mode == .ltr }
         switch choice {
         case .automatic: defaultModeRaw = "auto"
         // Already paged keeps its direction; otherwise the one used last.
@@ -137,13 +137,7 @@ struct ReaderDirectionOptionsPage: View {
 
     private var mode: ReadingMode? { ReadingMode(rawValue: defaultModeRaw) }
 
-    private var ltr: Bool {
-        switch mode {
-        case .ltr: true
-        case .rtl: false
-        default: pagedLTR
-        }
-    }
+    private var ltr: Bool { ReaderDefaultDirection.pagedLTR(mode: mode, stored: pagedLTR) }
 
     var body: some View {
         ReaderOptionGrid(
@@ -198,7 +192,8 @@ struct ReaderTapZoneOptionsPage: View {
     @AppStorage(ReaderDefaultDirection.pagedLTRKey) private var pagedLTR = false
 
     private var diagramMode: ReadingMode {
-        ReadingMode(rawValue: defaultModeRaw) ?? (pagedLTR ? .ltr : .rtl)
+        let mode = ReadingMode(rawValue: defaultModeRaw)
+        return mode ?? (ReaderDefaultDirection.pagedLTR(mode: mode, stored: pagedLTR) ? .ltr : .rtl)
     }
 
     var body: some View {
