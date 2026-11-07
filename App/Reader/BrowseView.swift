@@ -33,11 +33,10 @@ struct BrowseView: View {
     @AppStorage(Labs.novelsKey) private var novelsOn = false
     /// Installed novel plugins, shown only while More > Labs > Light novels is on.
     private var novelPlugins: [InstalledNovelPluginRecord] {
-        guard novelsOn, !downloadedOnly else { return [] }
+        guard novelsOn else { return [] }
         return allNovelPlugins.filter(\.hasFile).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     @Environment(ProStore.self) private var pro
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var showAddServer = false
     @State private var showPaywall = false
     @State private var path = NavigationPath()
@@ -63,12 +62,6 @@ struct BrowseView: View {
             .themedPage()
             .tabTitle("Browse")
             .toolbar { toolbar }
-            .onChange(of: downloadedOnly, initial: true) {
-                // Migrate's pages are registered inside MigrateView, so leaving the tab also leaves any page it pushed.
-                guard downloadedOnly, tab == .migrate else { return }
-                path = NavigationPath()
-                tab = .sources
-            }
             .navigationDestination(for: SourceSettingsRoute.self) { SourceSettingsView(route: $0, memory: $memory) }
             .navigationDestination(for: OPDSLocation.self) { OPDSFeedView(location: $0) }
             .navigationDestination(for: OPDSBook.self) { OPDSBookView(book: $0) }
@@ -131,9 +124,6 @@ struct BrowseView: View {
 
     // MARK: Tabs
 
-    /// Migrate needs a server to move series to, so Downloaded only leaves it out.
-    private var tabs: [BrowseTab] { downloadedOnly ? [.sources, .extensions] : BrowseTab.allCases }
-
     @ViewBuilder
     private var tabContent: some View {
         switch tab {
@@ -148,7 +138,7 @@ struct BrowseView: View {
 
     private var tabPicker: some View {
         HStack(spacing: 4) {
-            ForEach(tabs, id: \.self) { item in
+            ForEach(BrowseTab.allCases, id: \.self) { item in
                 let selected = tab == item
                 Button {
                     tab = item
@@ -273,7 +263,7 @@ struct BrowseView: View {
                 ForEach(Array(section.entries.enumerated()), id: \.element.id) { index, entry in
                     if let row = byID[entry.id] { listRow(row, hairline: index > 0) }
                 }
-                if section.group == .all, !filtering, !downloadedOnly {
+                if section.group == .all, !filtering {
                     addServerRow(hairline: !section.entries.isEmpty)
                 }
             }
@@ -308,7 +298,7 @@ struct BrowseView: View {
     /// Pinned, then Manga sources. When every source is pinned, Manga sources still holds the Add Server row.
     private func sections(_ rows: [SourceListRow]) -> [BrowseCatalogSection] {
         var sections = BrowseCatalog.sections(rows.map(\.entry), matching: searchTerm)
-        if searchTerm.isEmpty, !downloadedOnly, !sections.contains(where: { $0.group == .all }) {
+        if searchTerm.isEmpty, !sections.contains(where: { $0.group == .all }) {
             sections.append(BrowseCatalogSection(group: .all, entries: []))
         }
         return sections
@@ -421,7 +411,6 @@ struct BrowseView: View {
         var rows = [SourceListRow(entry: catalogEntry(
             id: BrowseSourceMemory.localID, name: "Files", detail: Self.filesDetail, kind: .local
         ), content: .local)]
-        guard !downloadedOnly else { return rows }
         for source in servers.compactMap(BrowseSource.init) {
             let missing = source.route == nil ? "Key missing — delete and re-add" : nil
             rows.append(SourceListRow(entry: catalogEntry(
@@ -450,8 +439,8 @@ struct BrowseView: View {
         searching = true
         results = []
         externalResults = []
-        let sources = downloadedOnly ? [] : servers.compactMap(BrowseSource.init)
-        let packages = downloadedOnly ? [] : visiblePackages
+        let sources = servers.compactMap(BrowseSource.init)
+        let packages = visiblePackages
         serverRoutes = Dictionary(sources.compactMap { source in source.route.map { (source.id, $0) } }, uniquingKeysWith: { first, _ in first })
         // Servers and each package show up as they answer. A newer query or a cleared field wins over a slow answer.
         async let external: Void = ExternalBrowseSearch.run(term, in: packages) { groups in

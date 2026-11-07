@@ -2,14 +2,13 @@ import ReaderCore
 import SwiftData
 import SwiftUI
 
-/// More v4: the two privacy switches, then Library and Settings as inset groups with monochrome icon tiles.
+/// More v4: the Incognito switch, then Library and Settings as inset groups with monochrome icon tiles.
 struct MoreView: View {
     @Environment(DownloadQueue.self) private var downloads
     @Environment(Trackers.self) private var trackers
     @Query private var categories: [CategoryRecord]
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage(Privacy.incognitoKey) private var incognito = false
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
     @AppStorage(Labs.novelsKey) private var novels = false
 
@@ -37,15 +36,9 @@ struct MoreView: View {
         }
     }
 
-    /// Downloaded only and Incognito. Every other screen reads them through `Privacy`.
+    /// Incognito. Every other screen reads it through `Privacy`.
     private var toggles: some View {
         VStack(spacing: 0) {
-            Toggle(isOn: $downloadedOnly) {
-                Text("Downloaded only").font(Theme.row)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: Self.toggleRowHeight)
-            MoreHairline().padding(.leading, 14)
             Toggle(isOn: $incognito) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Incognito").font(Theme.row)

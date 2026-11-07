@@ -37,7 +37,7 @@ enum NovelPluginRefresh {
     @MainActor
     static func refreshLibrary(container: ModelContainer, targets: [Target], progress: LibraryRefreshProgress?) async {
         guard !targets.isEmpty else { return }
-        guard !Privacy.offlineOnly, Labs.novelsEnabled(), !running else {
+        guard Labs.novelsEnabled(), !running else {
             progress?.advance(by: targets.count)
             return
         }

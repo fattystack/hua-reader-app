@@ -14,7 +14,6 @@ struct HistorySegment: View {
     @Query private var servers: [ServerRecord]
     @Query private var extensions: [InstalledExtensionRecord]
     @Query private var novelPlugins: [InstalledNovelPluginRecord]
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @Environment(\.modelContext) private var modelContext
     @State private var openID: UUID?
     /// Series and files by trimmed name, so each row's cover and destination is a lookup, not a pass over the library.
@@ -161,7 +160,7 @@ struct HistorySegment: View {
     /// The page a downloaded chapter's cover opens, as its Library card would: the series it was downloaded from,
     /// else every file with its series name, else the file's own page.
     private func seriesDestination(for comic: ComicRecord) -> LibraryDestination {
-        if !downloadedOnly, let saved = owningSeries(comic) {
+        if let saved = owningSeries(comic) {
             let page = destination(for: saved)
             if !page.isBlocked { return page }
         }
@@ -180,10 +179,10 @@ struct HistorySegment: View {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    /// The Library grid's cover rules: Downloaded only and a missing server or extension keep the page on the device.
+    /// The Library grid's cover rules: a missing server or extension keeps the page on the device.
     private func cover(for comic: ComicRecord) -> LibraryCover {
         LibraryCover.of(
-            saved: owningSeries(comic), file: comic, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions,
+            saved: owningSeries(comic), file: comic, servers: servers, extensions: extensions,
             novelPlugins: novelPlugins
         )
     }

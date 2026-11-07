@@ -331,6 +331,7 @@ struct LibraryOptionsSheet: View {
     }
 }
 
+/// Empty, or accent with a check (included) or a cross (excluded): the same box as the source filters.
 private struct TriBox: View {
     let filter: TriFilter
 
@@ -344,9 +345,9 @@ private struct TriBox: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
                 case .include:
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.background)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.onAccent)
                 case .exclude:
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.onAccent)
                 }
             }
             .accessibilityHidden(true)
@@ -355,8 +356,7 @@ private struct TriBox: View {
     private var fill: Color {
         switch filter {
         case .any: .clear
-        case .include: Theme.label
-        case .exclude: .red
+        case .include, .exclude: Theme.accent
         }
     }
 }

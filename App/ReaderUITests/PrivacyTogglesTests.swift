@@ -34,20 +34,4 @@ final class PrivacyTogglesTests: ReaderUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Page 4 of 8'")).firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Page 5 of 8'")).firstMatch.exists)
     }
-
-    func testDownloadedOnlyHidesServers() {
-        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        XCUIDevice.shared.orientation = .portrait
-        app.launch()
-        tab("Browse").tap()
-        let server = app.buttons["Fixture Komga, komga.test"]
-        XCTAssertTrue(server.waitForExistence(timeout: 10))
-
-        tab("More").tap()
-        flip(app.switches["Downloaded only"])
-        tab("Browse").tap()
-        XCTAssertTrue(app.buttons["Import from Files and iCloud Drive"].waitForExistence(timeout: 5))
-        XCTAssertFalse(server.exists)
-        snap("52-browse-downloaded-only")
-    }
 }
