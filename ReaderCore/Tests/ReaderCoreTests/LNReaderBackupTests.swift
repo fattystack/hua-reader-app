@@ -189,17 +189,17 @@ import ZIPFoundation
         #expect(backup.novels[1].lastRead == nil)
         #expect(backup.novels[2].lastRead?.progression == 1)
 
-        // Names are deduplicated and blank ones dropped. The library novel with no category goes into one of the
-        // export's own, never LNReader's Default (id 1), whose restore would replace the user's.
-        #expect(backup.categories.map(\.name) == ["Reading", "Empty", "From Reader"])
+        // Names are deduplicated and blank ones dropped. Every library novel is also in a category of the export's
+        // own, named for its time, never LNReader's Default (id 1), whose restore would replace the user's.
+        #expect(backup.categories.map(\.name) == ["Reading", "Empty", "From Reader 2026-09-21 14:13:20"])
         let base: Int64 = 1_790_000_000 * 100_000
         #expect(backup.categories.map(\.id) == [base + 1, base + 2, base + 3])
         #expect(backup.categories.map(\.sort) == [Int(base + 1), Int(base + 2), Int(base + 3)])
-        #expect(backup.categories.map(\.novelIDs) == [[base + 1], [], [base + 2]])
+        #expect(backup.categories.map(\.novelIDs) == [[base + 1], [], [base + 1, base + 2]])
         #expect(backup.novels.map(\.id) == [base + 1, base + 2, base + 3])
 
         let items = backup.importItems()
-        #expect(items.map(\.categoryName) == ["Reading", "From Reader", nil])
+        #expect(items.map(\.categoryName) == ["Reading", "From Reader 2026-09-21 14:13:20", nil])
         #expect(items.map(\.inLibrary) == [true, true, false])
     }
 

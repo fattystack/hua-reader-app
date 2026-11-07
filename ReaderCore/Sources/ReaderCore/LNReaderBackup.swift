@@ -577,15 +577,28 @@ public enum LNReaderExport {
         }
     }
 
-    /// Library novels in no category of their own go into this one, or no tab in LNReader shows them. Not LNReader's
-    /// Default: restoring a category with Default's id replaces it, and the user's own novels in it with it.
-    public static let uncategorizedName = "From Reader"
+    /// Every library novel also goes into a category of the export's own, "From Reader 2026-11-07 14:05:09", so some
+    /// tab in LNReader always shows it. Its own category may not: LNReader's category names are unique, and 2.1.3 and
+    /// earlier, restoring a category whose name is taken, skip the category but still file its novels under its id,
+    /// which no tab shows. The time makes this one's name new each export. It isn't LNReader's Default either:
+    /// restoring a category under Default's id replaces Default, and the user's own novels' place in it.
+    static func ownCategoryName(date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return "From Reader " + formatter.string(from: date)
+    }
 
     /// The ids the rows of one export start from. LNReader 2.1.3 and earlier restore a backup into their own
     /// database by id: a novel or category already there under a row's id is deleted first, with its chapters or
-    /// its novels' place in it, and a category under its `sort` too. Ids that start from the export's time, far above
-    /// any id LNReader hands out itself, leave the library already there alone, and a later export doesn't reuse an
-    /// earlier one's. They stay below 2^53, the largest integer LNReader's JavaScript reads exactly.
+    /// its novels' place in it, and a category under its `sort` too. These start from the export's time: far above
+    /// the ids LNReader hands out before its first restore, and after one (SQLite goes on from the largest id) still
+    /// below the next export's, which is 10^5 novel and 10^6 chapter ids higher for each second later it was made.
+    /// So the library already there is left alone. An export of more than 10^6 chapters runs into the range of one
+    /// made a second later; only restoring both into one LNReader would notice. All stay below 2^53, the largest
+    /// integer LNReader's JavaScript reads exactly.
     struct IDBase: Equatable {
         let novel: Int64
         let chapter: Int64
@@ -635,7 +648,7 @@ public enum LNReaderExport {
             categoryNames.append(trimmed)
         }
         var members = [[Int64]](repeating: [], count: categoryNames.count)
-        var uncategorized: [Int64] = []
+        var library: [Int64] = []
         var chapterID = base.chapter
         for (index, novel) in novels.enumerated() {
             let novelID = base.novel + Int64(index + 1)
@@ -658,20 +671,20 @@ public enum LNReaderExport {
             )
             try add("\(LNReaderBackup.novelFolder)/\(novelID).json", encoder.encode(row))
             guard novel.inLibrary else { continue }
+            library.append(novelID)
             if let name = novel.categoryName?.trimmingCharacters(in: .whitespacesAndNewlines),
                let at = categoryKeys[name.lowercased()] {
                 members[at].append(novelID)
-            } else {
-                uncategorized.append(novelID)
             }
         }
 
-        if !uncategorized.isEmpty {
-            if let at = categoryKeys[uncategorizedName.lowercased()] {
-                members[at] += uncategorized
+        if !library.isEmpty {
+            let own = ownCategoryName(date: date, timeZone: timeZone)
+            if let at = categoryKeys[own.lowercased()] {
+                members[at] = Array(Set(members[at] + library)).sorted()
             } else {
-                categoryNames.append(uncategorizedName)
-                members.append(uncategorized)
+                categoryNames.append(own)
+                members.append(library)
             }
         }
         let rows = categoryNames.enumerated().map { index, name in
