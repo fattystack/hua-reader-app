@@ -70,6 +70,13 @@ final class NovelTests: ReaderUITestCase {
         app.buttons["Night theme"].tap()
         app.buttons["Larger text"].tap()
         snap("73-novel-text-sheet")
+        // Customize: LNReader's theme controls in place of the reading ones, and back.
+        app.buttons["Customize colors"].tap()
+        XCTAssertTrue(app.staticTexts["Customize"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Background color"].exists)
+        snap("73b-novel-customize")
+        app.buttons["Back to reading settings"].tap()
+        XCTAssertTrue(app.staticTexts["Reading"].waitForExistence(timeout: 5))
         app.buttons["All chapters"].tap()
         let second = app.buttons["Chapter 2: The Long Road"]
         XCTAssertTrue(second.waitForExistence(timeout: 5))

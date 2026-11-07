@@ -85,9 +85,108 @@ import Testing
         #expect(!scroll.contains("break-before: column"))
         #expect(scroll.contains("#novel-start { display: none !important; }"))
         #expect(scroll.contains(".novel-turn .hint { display: none !important; }"))
-        #expect(NovelTheme.allCases.count == 5)
+        #expect(NovelTheme.allCases.count == 10)
         #expect(NovelTheme.black.isDark && !NovelTheme.white.isDark)
         #expect(NovelFont.allCases.map(\.label) == ["New York", "SF Pro", "Charter"])
+    }
+
+    /// LNReader's five reader presets (`presetReaderThemes`) come after the design's own five.
+    @Test func lnreaderPresets() {
+        let lnreader: [NovelTheme] = [.mist, .sepia, .mint, .dusk, .ink]
+        #expect(lnreader.map(\.colors) == [
+            NovelColors(background: "#f5f5fa", text: "#111111"),
+            NovelColors(background: "#F7DFC6", text: "#593100"),
+            NovelColors(background: "#dce5e2", text: "#000000"),
+            NovelColors(background: "#292832", text: "#CCCCCC"),
+            NovelColors(background: "#000000", text: "#B3B3B3"),
+        ])
+        #expect(lnreader.map(\.isDark) == [false, false, false, true, true])
+        #expect([NovelTheme.white, .paper, .quiet, .night, .black].map(\.isDark) == [false, false, true, true, true])
+    }
+
+    @Test func colorsNormalize() {
+        #expect(NovelColors.normalized("#abc") == "#AABBCC")
+        #expect(NovelColors.normalized("12ab9f") == "#12AB9F")
+        #expect(NovelColors.normalized("#12345") == nil)
+        #expect(NovelColors.normalized("red; } body { x") == nil)
+        #expect(NovelColors.normalized("#FFFFFFB3") == nil)
+        let fallback = NovelColors(background: "nope", text: "")
+        #expect(fallback == NovelTheme.white.colors)
+    }
+
+    /// Customize: a colour change makes the pair custom; a preset's own pair picks the preset again; a custom pair can be
+    /// saved once and deleted, and the colours stay on show after a delete, as in LNReader.
+    @Test func customColorsAndSavedThemes() {
+        var settings = NovelReaderSettings(theme: .night)
+        #expect(!settings.canSaveTheme && !settings.isSavedTheme)
+        settings.setBackground("#203040")
+        #expect(settings.custom == NovelColors(background: "#203040", text: NovelTheme.night.foreground))
+        #expect(settings.colors.background == "#203040")
+        #expect(settings.themeLabel(for: settings.colors) == "Custom")
+        #expect(settings.themeChoices.count == 11)
+        settings.setText("not a colour")
+        #expect(settings.colors.text == NovelTheme.night.foreground)
+
+        let css = settings.css()
+        #expect(css.contains("background: #203040 !important"))
+        #expect(css.contains("color: #D1D1D6 !important"))
+        #expect(css.contains("color-scheme: dark"))
+
+        #expect(settings.canSaveTheme)
+        settings.saveTheme()
+        settings.saveTheme()
+        #expect(settings.savedThemes == [settings.colors])
+        #expect(settings.isSavedTheme && !settings.canSaveTheme)
+        #expect(settings.themeLabel(for: settings.colors) == "Custom 1")
+        #expect(settings.themeChoices.count == 11)
+
+        let saved = settings.colors
+        settings.choose(.paper)
+        #expect(settings.custom == nil && settings.theme == .paper)
+        settings.choose(saved)
+        #expect(settings.custom == saved)
+        settings.choose(NovelTheme.mint.colors)
+        #expect(settings.custom == nil && settings.theme == .mint)
+
+        settings.choose(saved)
+        settings.deleteTheme()
+        #expect(settings.savedThemes.isEmpty)
+        #expect(settings.colors == saved && settings.canSaveTheme)
+
+        // Light text on a light page flips the chrome to light.
+        settings.setBackground("#FAFAFA")
+        #expect(!settings.colors.isDark)
+        #expect(settings.css().contains("color-scheme: light"))
+    }
+
+    @Test func savedThemesAreCapped() {
+        var settings = NovelReaderSettings()
+        for step in 0..<(NovelReaderSettings.savedThemeLimit + 3) {
+            settings.setBackground(String(format: "#10%02X10", step))
+            settings.saveTheme()
+        }
+        #expect(settings.savedThemes.count == NovelReaderSettings.savedThemeLimit)
+        #expect(settings.savedThemes.first == settings.colors)
+    }
+
+    /// Settings saved before custom colours keep their theme, font and size; custom colours and saved themes survive a
+    /// save and load.
+    @Test func settingsDecodeOlderAndNewer() throws {
+        let defaults = UserDefaults(suiteName: "NovelTests-colors-\(UUID().uuidString)")!
+        defaults.set(Data(#"{"theme":"quiet","font":"charter","size":21,"spacing":"loose","paged":false}"#.utf8), forKey: NovelReaderSettings.key)
+        let older = NovelReaderSettings.load(from: defaults)
+        #expect(older == NovelReaderSettings(theme: .quiet, font: .charter, size: 21, spacing: .loose, paged: false))
+
+        defaults.set(Data(#"{"theme":"sunset","size":20}"#.utf8), forKey: NovelReaderSettings.key)
+        #expect(NovelReaderSettings.load(from: defaults) == NovelReaderSettings(size: 20))
+
+        var settings = NovelReaderSettings(theme: .dusk)
+        settings.setText("#ffcc00")
+        settings.saveTheme()
+        settings.save(to: defaults)
+        let loaded = NovelReaderSettings.load(from: defaults)
+        #expect(loaded == settings)
+        #expect(loaded.colors == NovelColors(background: "#292832", text: "#FFCC00"))
     }
 
     @Test func contentTypeStoredValues() {

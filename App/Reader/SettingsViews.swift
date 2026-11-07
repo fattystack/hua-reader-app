@@ -170,7 +170,20 @@ private struct NovelDefaultsSection: View {
                 Text("Pages").tag(true)
                 Text("Scroll").tag(false)
             }
-            ReaderMenuRow(title: "Theme", selection: $settings.theme, options: NovelTheme.allCases) { $0.label }
+            // The presets, then the saved themes, as in the reader's Theme & Colors; picking one replaces custom colors.
+            ReaderMenuRow(
+                title: "Theme",
+                selection: Binding(get: { settings.colors }, set: { settings.choose($0) }),
+                options: settings.themeChoices
+            ) { settings.themeLabel(for: $0) }
+            ColorPicker("Background color", selection: Binding(
+                get: { Color(novelHex: settings.colors.background) },
+                set: { settings.setBackground("#" + ReaderBackground.hex($0)) }
+            ), supportsOpacity: false)
+            ColorPicker("Text color", selection: Binding(
+                get: { Color(novelHex: settings.colors.text) },
+                set: { settings.setText("#" + ReaderBackground.hex($0)) }
+            ), supportsOpacity: false)
             ReaderMenuRow(title: "Font", selection: $settings.font, options: NovelFont.allCases) { $0.label }
             Stepper(value: $settings.size, in: NovelReaderSettings.sizeRange) {
                 HStack {
@@ -184,7 +197,7 @@ private struct NovelDefaultsSection: View {
         } header: {
             ListHeader("Light novels")
         } footer: {
-            Text("Applies to all novels. Aa in the novel reader changes these same settings. Keep screen on applies to novels too.")
+            Text("Applies to all novels. Aa in the novel reader changes these same settings, and Customize there saves colors as themes of their own. Keep screen on applies to novels too.")
         }
         .onAppear { settings = NovelReaderSettings.load(from: .standard) }
         .onChange(of: settings) { _, updated in updated.save(to: .standard) }
