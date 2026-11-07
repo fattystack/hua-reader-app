@@ -246,13 +246,15 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
     /// Saves the colours on show as a theme, first in the list.
     public mutating func saveTheme() {
         guard canSaveTheme else { return }
-        savedThemes.insert(colors, at: 0)
+        let shown = colors
+        savedThemes.insert(shown, at: 0)
         if savedThemes.count > Self.savedThemeLimit { savedThemes.removeLast(savedThemes.count - Self.savedThemeLimit) }
     }
 
     /// Deletes the saved theme on show. Its colours stay on the page until another theme is picked, as in LNReader.
     public mutating func deleteTheme() {
-        savedThemes.removeAll { $0 == colors }
+        let shown = colors
+        savedThemes.removeAll { $0 == shown }
     }
 
     /// Every theme that can be picked: the presets, the saved themes, and the colours on show when they are neither.
