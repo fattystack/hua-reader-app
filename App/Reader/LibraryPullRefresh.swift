@@ -93,7 +93,7 @@ struct LibraryPullRefresh: ViewModifier {
         result = nil
         Task { @MainActor in
             let found = await refresh()
-            let line = LibraryRefreshPolicy.doneLine(newChapters: found, offline: Privacy.offlineOnly)
+            let line = LibraryRefreshPolicy.doneLine(newChapters: found)
             let hasNew = (found ?? 0) > 0
             waiting = false
             result = .done(line, opensUpdates: hasNew)

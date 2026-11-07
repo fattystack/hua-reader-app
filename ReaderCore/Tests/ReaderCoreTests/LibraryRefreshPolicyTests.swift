@@ -62,11 +62,10 @@ import Testing
     }
 
     @Test func theDoneLineSaysWhatTheCheckFound() {
-        #expect(LibraryRefreshPolicy.doneLine(newChapters: 0, offline: false) == "Library refreshed")
-        #expect(LibraryRefreshPolicy.doneLine(newChapters: nil, offline: false) == "Library refreshed")
-        #expect(LibraryRefreshPolicy.doneLine(newChapters: 1, offline: false) == "1 new chapter")
-        #expect(LibraryRefreshPolicy.doneLine(newChapters: 12, offline: false) == "12 new chapters")
-        #expect(LibraryRefreshPolicy.doneLine(newChapters: nil, offline: true) == "Downloaded only is on")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 0) == "Library refreshed")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: nil) == "Library refreshed")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 1) == "1 new chapter")
+        #expect(LibraryRefreshPolicy.doneLine(newChapters: 12) == "12 new chapters")
     }
 
     @Test func theCountGoesFromTheFirstSeriesToTheLast() {

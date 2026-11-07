@@ -62,9 +62,8 @@ public enum LibraryRefreshPolicy {
 
     /// The pill under the bar once a pull's refresh is done. `newChapters` is what the Updates check found on Komga,
     /// Kavita and OPDS servers (extension series and plugin novels keep their counts on the Library entry, not in
-    /// Updates); nil when it didn't run. `offline`: Downloaded only is on, so nothing was asked of a server.
-    public static func doneLine(newChapters: Int?, offline: Bool) -> String {
-        if offline { return "Downloaded only is on" }
+    /// Updates); nil when it didn't run.
+    public static func doneLine(newChapters: Int?) -> String {
         switch newChapters ?? 0 {
         case ...0: return "Library refreshed"
         case 1: return "1 new chapter"

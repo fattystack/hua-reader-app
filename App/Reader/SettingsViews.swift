@@ -62,7 +62,7 @@ struct AdvancedSettingsView: View {
     }
 }
 
-/// More > Privacy & security. The in-app browser cookies; the Incognito and Downloaded only switches are on More itself.
+/// More > Privacy & security. The in-app browser cookies; the Incognito switch is on More itself.
 struct SecuritySettingsView: View {
     @State private var confirmClearCookies = false
     @State private var cookiesCleared = false

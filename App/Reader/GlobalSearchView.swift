@@ -8,7 +8,6 @@ import SwiftUI
 struct GlobalSearchView: View {
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query(sort: \InstalledExtensionRecord.name) private var installed: [InstalledExtensionRecord]
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @State private var text: String
     /// The term the results on screen are for; empty until the first search.
     @State private var searched = ""
@@ -27,12 +26,11 @@ struct GlobalSearchView: View {
 
     /// Installed packages in a language Browse's globe leaves on: the set Browse's own search uses.
     private var packages: [ExternalPackage] {
-        guard !downloadedOnly else { return [] }
         let hidden = BrowseLanguages.load()
         return installed.filter { $0.hasFile && !hidden.contains($0.lang) }.map(ExternalPackage.init)
     }
 
-    private var sources: [BrowseSource] { downloadedOnly ? [] : servers.compactMap(BrowseSource.init) }
+    private var sources: [BrowseSource] { servers.compactMap(BrowseSource.init) }
 
     var body: some View {
         ScrollView {
@@ -78,9 +76,7 @@ struct GlobalSearchView: View {
         if packages.isEmpty, sources.isEmpty {
             ContentUnavailableView(
                 "No sources to search", systemImage: "magnifyingglass",
-                description: Text(downloadedOnly
-                    ? "Downloaded only is on, so no source is searched."
-                    : "Install an extension or add a server in Browse.")
+                description: Text("Install an extension or add a server in Browse.")
             )
         } else if searching, serverResults.isEmpty, externalResults.isEmpty {
             ProgressView()

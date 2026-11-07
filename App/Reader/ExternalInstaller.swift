@@ -147,8 +147,7 @@ extension ExternalSources {
     @MainActor
     static func checkForUpdates(in context: ModelContext) async {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: Privacy.downloadedOnlyKey),
-              Date.now.timeIntervalSince1970 - defaults.double(forKey: checkedKey) > checkInterval,
+        guard Date.now.timeIntervalSince1970 - defaults.double(forKey: checkedKey) > checkInterval,
               let records = try? context.fetch(FetchDescriptor<InstalledExtensionRecord>()), !records.isEmpty else { return }
         defaults.set(Date.now.timeIntervalSince1970, forKey: checkedKey)
         for url in Set(records.map(\.repoURL)).compactMap({ URL(string: $0) }) {

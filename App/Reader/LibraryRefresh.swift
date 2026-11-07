@@ -68,7 +68,7 @@ enum LibraryRefresh {
     /// background) stops the server series and the Updates check, not those.
     /// Returns how many new chapters the Updates check found on Komga, Kavita and OPDS servers, for the pull's pill;
     /// extension series and plugin novels update their Library entries but aren't in that count. Nil when it didn't
-    /// run (Downloaded only, or the refresh was cancelled).
+    /// run (the refresh was cancelled).
     @MainActor
     @discardableResult
     static func run(container: ModelContainer, folder: (@MainActor () async -> Void)? = nil) async -> Int? {
@@ -87,7 +87,6 @@ enum LibraryRefresh {
 
     @MainActor
     private static func refreshAll(container: ModelContainer) async -> Int? {
-        guard !Privacy.offlineOnly else { return nil } // downloaded only: no network
         let context = container.mainContext
         let servers = serverTargets(in: context)
         let external = ExternalSeriesRefresh.libraryTargets(in: context)

@@ -60,11 +60,11 @@ enum ExternalSeriesRefresh {
     }
 
     /// `targets` from `libraryTargets`, counted by the Library refresh beforehand; `progress` is told as each answers
-    /// (all at once when another refresh of them is already running, or nothing may be asked).
+    /// (all at once when another refresh of them is already running).
     @MainActor
     static func refreshLibrary(container: ModelContainer, targets: [Target], progress: LibraryRefreshProgress?) async {
         guard !targets.isEmpty else { return }
-        guard !Privacy.offlineOnly, !running else { // downloaded only: no network
+        guard !running else {
             progress?.advance(by: targets.count)
             return
         }

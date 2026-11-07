@@ -11,16 +11,14 @@ enum LibraryCover: Equatable {
     case empty
 
     /// The cover for a saved series and/or a file on the device, by the Library grid's rules.
-    /// Downloaded only never asks a server for a cover, and a missing server or extension falls back to the file.
+    /// A missing server or extension falls back to the file.
     static func of(
         saved: SavedSeries?,
         file: ComicRecord?,
-        downloadedOnly: Bool,
         servers: [ServerRecord],
         extensions: [InstalledExtensionRecord],
         novelPlugins: [InstalledNovelPluginRecord] = []
     ) -> LibraryCover {
-        if downloadedOnly, let file { return .file(file.id, file.coverFileName) }
         if let saved {
             if let pluginID = NovelPlugins.pluginID(fromPackage: saved.externalPkg) {
                 if novelPlugins.contains(where: { $0.pluginID == pluginID && $0.hasFile }) {

@@ -829,7 +829,6 @@ private struct LibraryFeed: View, Equatable {
     /// Only the newest update is needed (for the dot on Updates), so only it is fetched.
     @Query(LibraryFeed.newestUpdate) private var updates: [UpdateRecord]
     @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
-    @AppStorage(Privacy.downloadedOnlyKey) private var downloadedOnly = false
     @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     private static var newestUpdate: FetchDescriptor<UpdateRecord> {
@@ -848,7 +847,7 @@ private struct LibraryFeed: View, Equatable {
         // Each query is read once per build and handed over as an array: reading one is a fetch.
         let built = LibraryFeedBuilder(
             comics: comics, categories: categories, savedSeries: savedSeries, servers: servers,
-            extensions: extensions, novelPlugins: novelPlugins, downloadedOnly: downloadedOnly
+            extensions: extensions, novelPlugins: novelPlugins
         ).build(
             state: state,
             // With novels off there is no Manga / Novels switch, so the Library keeps both, as it did before the switch.
@@ -879,7 +878,6 @@ private struct LibraryFeedBuilder {
     let servers: [ServerRecord]
     let extensions: [InstalledExtensionRecord]
     let novelPlugins: [InstalledNovelPluginRecord]
-    let downloadedOnly: Bool
 
     /// `type` is the Manga or Novels side showing; nil shows both.
     func build(
@@ -970,7 +968,7 @@ private struct LibraryFeedBuilder {
     }
 
     /// The most recently read series that is not finished: a local file, or a saved series opened at its page.
-    /// A saved series follows the grid's rules: Downloaded only and a missing server fall back to the files on this device.
+    /// A saved series follows the grid's rules: a missing server falls back to the files on this device.
     /// With a side picked, only manga or only novels are considered.
     private func resume(
         type: ContentType?,
@@ -1071,8 +1069,8 @@ private struct LibraryFeedBuilder {
                 return files.isEmpty ? .blocked("Missing series") : Self.filesDestination(name: series.title, files: files)
             }
             let remote = destination(saved)
-            // Downloaded only, a missing server, or an uninstalled source: the files on this device are the series.
-            if !files.isEmpty, downloadedOnly || isBlocked(remote) {
+            // A missing server or an uninstalled source: the files on this device are the series.
+            if !files.isEmpty, isBlocked(remote) {
                 return Self.filesDestination(name: series.title, files: files)
             }
             return remote
@@ -1095,7 +1093,7 @@ private struct LibraryFeedBuilder {
 
     private func cover(saved: SavedSeries?, file: ComicRecord?) -> LibraryCover {
         LibraryCover.of(
-            saved: saved, file: file, downloadedOnly: downloadedOnly, servers: servers, extensions: extensions, novelPlugins: novelPlugins
+            saved: saved, file: file, servers: servers, extensions: extensions, novelPlugins: novelPlugins
         )
     }
 
