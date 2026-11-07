@@ -135,7 +135,7 @@ final class SourceFilterTests: XCTestCase {
         let list = try decode(hive)
         XCTAssertEqual(SourceFilter.selectingGenre(" School Life ", in: list)?[3].filters[2].checked, true)
         XCTAssertEqual(SourceFilter.selectingGenre("Sci Fi", in: list)?[3].filters[3].checked, true)
-        XCTAssertEqual(SourceFilter.selectingGenre("Shōnen", in: list)?[3].filters[1].checked, true)
+        XCTAssertEqual(SourceFilter.selectingGenre("SHÓUNEN", in: list)?[3].filters[1].checked, true)
     }
 
     func testGenreIncludesATriStateAndChoosesASelectOption() throws {
