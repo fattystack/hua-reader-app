@@ -530,7 +530,9 @@ public struct LNReaderImportSummary: Equatable, Sendable {
 
 /// Writes Reader's novels from plugins as an LNReader backup, for LNReader 2.1 and later (More › Backup › Restore
 /// backup there). Only the library section is written: no settings, plugins or downloaded chapters, so LNReader asks
-/// for none of their files. LNReader installs nothing on restore and names the plugins it is missing.
+/// for none of their files. LNReader installs nothing on restore and names the plugins it is missing. The restore adds
+/// to the library already there (`IDBase`): a novel LNReader already has is left as it is by 2.1.3 and earlier
+/// (it is the same novel by path and plugin, which their restore refuses to insert twice) and updated by later ones.
 public enum LNReaderExport {
     public struct Novel: Equatable, Sendable {
         public var pluginID: String
@@ -575,15 +577,35 @@ public enum LNReaderExport {
         }
     }
 
-    /// LNReader's Default category: library novels in no category of their own go there, or no tab shows them.
-    static let defaultCategoryID: Int64 = 1
-    /// Ids below this are LNReader's own categories (Default and Local).
-    static let firstCategoryID: Int64 = 3
+    /// Library novels in no category of their own go into this one, or no tab in LNReader shows them. Not LNReader's
+    /// Default: restoring a category with Default's id replaces it, and the user's own novels in it with it.
+    public static let uncategorizedName = "From Reader"
+
+    /// The ids the rows of one export start from. LNReader 2.1.3 and earlier restore a backup into their own
+    /// database by id: a novel or category already there under a row's id is deleted first, with its chapters or
+    /// its novels' place in it, and a category under its `sort` too. Ids that start from the export's time, far above
+    /// any id LNReader hands out itself, leave the library already there alone, and a later export doesn't reuse an
+    /// earlier one's. They stay below 2^53, the largest integer LNReader's JavaScript reads exactly.
+    struct IDBase: Equatable {
+        let novel: Int64
+        let chapter: Int64
+        let category: Int64
+
+        init(date: Date) {
+            let seconds = Int64(min(max(date.timeIntervalSince1970, 0), 4_000_000_000))
+            novel = seconds * 100_000
+            chapter = seconds * 1_000_000
+            category = seconds * 100_000
+        }
+    }
 
     /// Writes `novels` to `url` as a ZIP. `categories` are Reader's category names in Library order. Chapters before
     /// the current one are marked read, as Reader counts a novel's progress, and the current one carries its place
-    /// and read time, so it is what LNReader's History and Continue show.
-    public static func write(_ novels: [Novel], categories: [String], to url: URL, timeZone: TimeZone = .current) throws {
+    /// and read time, so it is what LNReader's History and Continue show. `date` picks the rows' ids (`IDBase`).
+    public static func write(
+        _ novels: [Novel], categories: [String], to url: URL, timeZone: TimeZone = .current, date: Date = .now
+    ) throws {
+        let base = IDBase(date: date)
         try? FileManager.default.removeItem(at: url)
         let archive = try Archive(url: url, accessMode: .create)
         let encoder = JSONEncoder()
@@ -614,9 +636,9 @@ public enum LNReaderExport {
         }
         var members = [[Int64]](repeating: [], count: categoryNames.count)
         var uncategorized: [Int64] = []
-        var chapterID: Int64 = 0
+        var chapterID = base.chapter
         for (index, novel) in novels.enumerated() {
-            let novelID = Int64(index + 1)
+            let novelID = base.novel + Int64(index + 1)
             let current = novel.currentChapter.flatMap { novel.chapters.indices.contains($0) ? $0 : nil }
             let chapters = novel.chapters.enumerated().map { offset, chapter -> ChapterRow in
                 chapterID += 1
@@ -644,10 +666,17 @@ public enum LNReaderExport {
             }
         }
 
-        var rows = [CategoryRow(id: defaultCategoryID, name: "Default", sort: 1, novelIds: uncategorized)]
-        for (index, name) in categoryNames.enumerated() {
-            let id = firstCategoryID + Int64(index)
-            rows.append(CategoryRow(id: id, name: name, sort: Int(id), novelIds: members[index]))
+        if !uncategorized.isEmpty {
+            if let at = categoryKeys[uncategorizedName.lowercased()] {
+                members[at] += uncategorized
+            } else {
+                categoryNames.append(uncategorizedName)
+                members.append(uncategorized)
+            }
+        }
+        let rows = categoryNames.enumerated().map { index, name in
+            let id = base.category + Int64(index + 1)
+            return CategoryRow(id: id, name: name, sort: id, novelIds: members[index])
         }
         try add(LNReaderBackup.categoryFile, encoder.encode(rows))
     }
@@ -749,7 +778,7 @@ public enum LNReaderExport {
     private struct CategoryRow: Encodable {
         let id: Int64
         let name: String
-        let sort: Int
+        let sort: Int64
         let novelIds: [Int64]
     }
 }

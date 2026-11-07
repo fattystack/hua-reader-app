@@ -177,7 +177,9 @@ import ZIPFoundation
 
     @Test func exportReadsBackAsTheSameNovels() throws {
         let url = try temp().appendingPathComponent("export.zip")
-        try LNReaderExport.write(exportSample(), categories: ["Reading", "reading", " ", "Empty"], to: url, timeZone: utc)
+        try LNReaderExport.write(
+            exportSample(), categories: ["Reading", "reading", " ", "Empty"], to: url, timeZone: utc, date: Date(timeIntervalSince1970: 1_790_000_000)
+        )
         let backup = try LNReaderBackup.read(from: url, timeZone: utc)
         #expect(backup.formatVersion == 2)
         #expect(backup.novels.map(\.path) == ["/novel/one", "/novel/two", "/novel/three"])
@@ -187,20 +189,44 @@ import ZIPFoundation
         #expect(backup.novels[1].lastRead == nil)
         #expect(backup.novels[2].lastRead?.progression == 1)
 
-        // Default holds the library novel with no category; names are deduplicated, blank ones dropped.
-        #expect(backup.categories.map(\.name) == ["Default", "Reading", "Empty"])
-        #expect(backup.categories.map(\.id) == [1, 3, 4])
-        #expect(backup.categories.map(\.novelIDs) == [[2], [1], []])
+        // Names are deduplicated and blank ones dropped. The library novel with no category goes into one of the
+        // export's own, never LNReader's Default (id 1), whose restore would replace the user's.
+        #expect(backup.categories.map(\.name) == ["Reading", "Empty", "From Reader"])
+        let base: Int64 = 1_790_000_000 * 100_000
+        #expect(backup.categories.map(\.id) == [base + 1, base + 2, base + 3])
+        #expect(backup.categories.map(\.sort) == [Int(base + 1), Int(base + 2), Int(base + 3)])
+        #expect(backup.categories.map(\.novelIDs) == [[base + 1], [], [base + 2]])
+        #expect(backup.novels.map(\.id) == [base + 1, base + 2, base + 3])
 
         let items = backup.importItems()
-        #expect(items.map(\.categoryName) == ["Reading", nil, nil])
+        #expect(items.map(\.categoryName) == ["Reading", "From Reader", nil])
         #expect(items.map(\.inLibrary) == [true, true, false])
+    }
+
+    @Test func resumesByTitleThenPosition() {
+        let chapters = (1...3).map { NovelPluginChapter(name: "Chapter \($0)", path: "/c/\($0)") }
+        #expect(NovelPluginChapter.resumeIndex(in: chapters, title: "Chapter 3", position: 1) == 2)
+        #expect(NovelPluginChapter.resumeIndex(in: chapters, title: "Gone", position: 2) == 1)
+        #expect(NovelPluginChapter.resumeIndex(in: chapters, title: nil, position: 0) == nil)
+        #expect(NovelPluginChapter.resumeIndex(in: chapters, title: nil, position: 4) == nil)
+        #expect(NovelPluginChapter.resumeIndex(in: [], title: "Chapter 1", position: 1) == nil)
+    }
+
+    @Test func exportIDsStartFromItsTime() {
+        let base = LNReaderExport.IDBase(date: Date(timeIntervalSince1970: 1_790_000_000))
+        #expect(base == LNReaderExport.IDBase(date: Date(timeIntervalSince1970: 1_790_000_000.9)))
+        #expect(base.novel == 179_000_000_000_000)
+        #expect(base.chapter == 1_790_000_000_000_000)
+        // Below 2^53 even far ahead, so JavaScript reads every id exactly.
+        let far = LNReaderExport.IDBase(date: .distantFuture)
+        #expect(far.chapter + 1_000_000 < 1 << 53)
     }
 
     @Test func exportWritesLNReaderRows() throws {
         let url = try temp().appendingPathComponent("export.zip")
-        try LNReaderExport.write(exportSample(), categories: ["Reading"], to: url, timeZone: utc)
+        try LNReaderExport.write(exportSample(), categories: ["Reading"], to: url, timeZone: utc, date: Date(timeIntervalSince1970: 1_790_000_000))
         let archive = try Archive(url: url, accessMode: .read)
+        let novelBase: Int64 = 1_790_000_000 * 100_000, chapterBase: Int64 = 1_790_000_000 * 1_000_000
         func object(_ path: String) throws -> [String: Any] {
             let entry = try #require(archive[path])
             var data = Data()
@@ -213,22 +239,23 @@ import ZIPFoundation
         #expect(sections == ["library": true, "settings": false, "plugins": false, "downloadedFiles": false])
         #expect(archive["NovelAndChapters/"]?.type == .directory)
 
-        let novel = try object("NovelAndChapters/1.json")
+        let novel = try object("NovelAndChapters/\(novelBase + 1).json")
         #expect(novel["pluginId"] as? String == "boxnovel")
         #expect(novel["inLibrary"] as? Bool == true)
         #expect(novel["isLocal"] as? Bool == false)
         let chapters = try #require(novel["chapters"] as? [[String: Any]])
         #expect(chapters.map { $0["unread"] as? Bool } == [false, false, true, true])
-        #expect(chapters.map { $0["id"] as? Int } == [1, 2, 3, 4])
-        #expect(chapters.map { $0["novelId"] as? Int } == [1, 1, 1, 1])
+        #expect(chapters.map { $0["id"] as? Int64 } == (1...4).map { chapterBase + $0 })
+        #expect(chapters.map { $0["novelId"] as? Int64 } == [Int64](repeating: novelBase + 1, count: 4))
+        #expect(novel["id"] as? Int64 == novelBase + 1)
         #expect(chapters[2]["readTime"] as? String == "2026-10-02 09:30:00")
         #expect(chapters[2]["progress"] as? Int == 25)
         #expect(chapters[0]["progress"] as? Int == 100)
         #expect(chapters[3]["progress"] is NSNull)
         #expect(chapters[1]["readTime"] is NSNull)
         // Chapter ids run on across novels, as in LNReader's own table.
-        let third = try object("NovelAndChapters/3.json")
-        #expect((third["chapters"] as? [[String: Any]])?.first?["id"] as? Int == 5)
+        let third = try object("NovelAndChapters/\(novelBase + 3).json")
+        #expect((third["chapters"] as? [[String: Any]])?.first?["id"] as? Int64 == chapterBase + 5)
         #expect((third["chapters"] as? [[String: Any]])?.first?["unread"] as? Bool == false)
     }
 }

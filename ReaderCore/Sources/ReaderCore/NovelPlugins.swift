@@ -169,6 +169,16 @@ public struct NovelPluginChapter: Codable, Equatable, Hashable, Sendable, Identi
     public var id: String { path }
 }
 
+extension NovelPluginChapter {
+    /// Where reading resumes in `chapters`: the chapter titled `title` first, since lists shift as chapters are added,
+    /// then the 1-based `position`. Nil when neither is in the list. Resuming in Reader and exporting for LNReader
+    /// both find the chapter this way.
+    public static func resumeIndex(in chapters: [NovelPluginChapter], title: String?, position: Int) -> Int? {
+        let index = title.flatMap { title in chapters.firstIndex { $0.name == title } } ?? (position - 1)
+        return chapters.indices.contains(index) ? index : nil
+    }
+}
+
 /// A novel's page: details plus the first (or only) page of its chapters.
 public struct NovelPluginDetail: Codable, Equatable, Sendable {
     public var name: String

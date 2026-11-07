@@ -150,11 +150,10 @@ enum LNReaderBackupIO {
         }.value
     }
 
-    /// The chapter reading got to, found as `SavedSeries.novelPluginLocation` finds it: by title, then by position.
+    /// The chapter reading got to, found as `SavedSeries.novelPluginLocation` finds it.
     private nonisolated static func current(_ snapshot: LNReaderSnapshot, in chapters: [NovelPluginChapter]) -> Int? {
-        guard snapshot.lastReadAt != nil, !chapters.isEmpty else { return nil }
-        let index = snapshot.lastChapterTitle.flatMap { title in chapters.firstIndex { $0.name == title } } ?? (snapshot.lastChapter - 1)
-        return chapters.indices.contains(index) ? index : nil
+        guard snapshot.lastReadAt != nil else { return nil }
+        return NovelPluginChapter.resumeIndex(in: chapters, title: snapshot.lastChapterTitle, position: snapshot.lastChapter)
     }
 }
 

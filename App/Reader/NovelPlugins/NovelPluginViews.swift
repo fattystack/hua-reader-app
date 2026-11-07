@@ -85,9 +85,8 @@ extension SavedSeries {
 
     /// Where reading resumes in `chapters`: the saved chapter, found by title first since lists shift as chapters are added.
     func novelPluginLocation(in chapters: [NovelPluginChapter]) -> NovelLocation? {
-        guard lastReadAt != nil, !chapters.isEmpty else { return nil }
-        let index = lastChapterTitle.flatMap { title in chapters.firstIndex { $0.name == title } } ?? (lastChapter - 1)
-        guard chapters.indices.contains(index) else { return nil }
+        guard lastReadAt != nil,
+              let index = NovelPluginChapter.resumeIndex(in: chapters, title: lastChapterTitle, position: lastChapter) else { return nil }
         return NovelLocation(chapter: index, progression: lastProgression)
     }
 }

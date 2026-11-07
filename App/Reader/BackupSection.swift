@@ -116,7 +116,7 @@ struct BackupSection: View {
     private var footer: String {
         var text = "\(Self.whereBackupsGo) A backup (.mangobk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again."
         if novelsOn {
-            text += "\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). EPUBs and files imported into LNReader stay where they are."
+            text += "\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are; ones in no category go into a From Reader category. EPUBs and files imported into LNReader stay where they are."
         }
         return text
     }
@@ -315,7 +315,7 @@ struct BackupSection: View {
 
     /// Saves Reader's novels from plugins as a backup LNReader restores, beside Reader's own backups.
     private func exportLNReader() async {
-        working = "Adding novel"
+        working = "Exporting novel"
         progress = nil
         defer {
             working = nil
