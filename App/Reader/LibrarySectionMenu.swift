@@ -1,7 +1,7 @@
 import ReaderCore
 import SwiftUI
 
-/// The Library's title with Light novels on: the side showing in large type with a chevron. A tap drops
+/// The Library's title: the side showing in large type with a chevron. A tap drops
 /// `LibrarySectionDropdown` under it, and the chevron turns over while it is open.
 struct LibrarySectionTitle: View {
     let section: ContentType

@@ -76,7 +76,7 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
     }
 
-    /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked. The side
+    /// The Library shows manga or novels, never both, and stays on the side last picked. The side
     /// is picked from the dropdown under the title, which a tap anywhere else closes.
     func testLibrarySwitchesBetweenMangaAndNovels() {
         launchWithNovel()
