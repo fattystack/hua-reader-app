@@ -24,8 +24,9 @@ struct FileImage: View {
                     .antialiased(true)
                     .aspectRatio(contentMode: contentMode)
             } else {
+                // Translucent, so the tile shows on the page, on cards and rows (both surface in Dark) and in the reader.
                 Rectangle()
-                    .fill(Theme.surface)
+                    .fill(Theme.secondary.opacity(0.15))
             }
         }
         .publishesCover(shown)
