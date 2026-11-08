@@ -25,8 +25,6 @@ struct LibraryView: View {
     @AppStorage("libraryUnreadOnly") private var unreadOnly = false
     @AppStorage("librarySource") private var sourceRaw = ""
     @AppStorage(LibraryScreenState.storageKey) private var stateRaw = ""
-    /// More > Labs > Light novels. On, the title opens a Manga / Novels dropdown and the Library shows one side at a time.
-    @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     @State private var query = ""
     /// The search field under the bar has the keyboard. Search in the header pill gives it focus; Cancel takes it away.
@@ -84,8 +82,8 @@ struct LibraryView: View {
             // themed one. This one stays put under the title, as Browse's does under its switcher.
             .topChrome { if feed != nil, !data.all.isEmpty { searchBar } }
             .themedPage()
-            // With novels on, the title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
-            .tabTitle(novelsOn ? "" : "Library")
+            // The title is the Manga / Novels switch in the leading toolbar slot, so the bar's own goes.
+            .tabTitle("")
             .toolbar { toolbar(state) }
             .navigationDestination(for: LibraryPage.self) { page in
                 UpdatesView(segment: page == .history ? .history : .newChapters) { open($0) }
@@ -138,16 +136,14 @@ struct LibraryView: View {
         }
         .overlay {
             // Over the whole stack, so the card draws over the bar and a tap anywhere, the title included, closes it.
-            if novelsOn {
-                LibrarySectionDropdown(
-                    isOpen: sectionOpen,
-                    section: state.section,
-                    counts: data.sideCounts,
-                    anchor: sectionAnchor,
-                    pick: { pickSection($0) },
-                    close: { closeSection() }
-                )
-            }
+            LibrarySectionDropdown(
+                isOpen: sectionOpen,
+                section: state.section,
+                counts: data.sideCounts,
+                anchor: sectionAnchor,
+                pick: { pickSection($0) },
+                close: { closeSection() }
+            )
         }
         .background {
             // Left out while a full-screen reader covers the Library: its queries would refetch, and this screen
@@ -244,7 +240,7 @@ struct LibraryView: View {
         }
     }
 
-    /// The title with novels on: the side showing, large, with a chevron. Tapped, it drops `LibrarySectionDropdown`.
+    /// The title: the side showing, large, with a chevron. Tapped, it drops `LibrarySectionDropdown`.
     /// Each side has its own grid, category counts, search results and Continue card.
     private func sectionTitle(_ state: LibraryScreenState) -> some View {
         LibrarySectionTitle(section: state.section, isOpen: sectionOpen, toggle: { toggleSection() }) { sectionAnchor = $0 }
@@ -545,14 +541,10 @@ struct LibraryView: View {
         // The pill draws its own glass; on iOS 26 the item's shared background would add a second, 206pt-wide one.
         // The title is plain large type, like the title it stands in for, so it goes without one too.
         if #available(iOS 26, *) {
-            if novelsOn {
-                ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }.sharedBackgroundVisibility(.hidden)
-            }
+            ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }.sharedBackgroundVisibility(.hidden)
         } else {
-            if novelsOn {
-                ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }
-            }
+            ToolbarItem(placement: .topBarLeading) { sectionTitle(state) }
             ToolbarItem(placement: .topBarTrailing) { headerMenu(state) }
         }
     }
@@ -780,7 +772,7 @@ private struct LibraryFeedData: Equatable {
     var filter: CategoryFilter = .all
     var categories: [LibraryCategoryChoice] = []
     var resume: LibraryResume?
-    /// The Manga or Novels side showing, when it has no series at all. Nil with novels off.
+    /// The Manga or Novels side showing, when it has no series at all.
     var emptySide: ContentType?
     /// Series on each side of the Library, for the Manga / Novels dropdown.
     var sideCounts: [ContentType: Int] = [:]
@@ -829,7 +821,6 @@ private struct LibraryFeed: View, Equatable {
     /// Only the newest update is needed (for the dot on Updates), so only it is fetched.
     @Query(LibraryFeed.newestUpdate) private var updates: [UpdateRecord]
     @AppStorage(ChapterAlerts.seenAtKey) private var updatesSeenAt = 0.0
-    @AppStorage(Labs.novelsKey) private var novelsOn = false
 
     private static var newestUpdate: FetchDescriptor<UpdateRecord> {
         var descriptor = FetchDescriptor<UpdateRecord>(sortBy: [SortDescriptor(\.foundAt, order: .reverse)])
@@ -850,8 +841,7 @@ private struct LibraryFeed: View, Equatable {
             extensions: extensions, novelPlugins: novelPlugins
         ).build(
             state: state,
-            // With novels off there is no Manga / Novels switch, so the Library keeps both, as it did before the switch.
-            type: novelsOn ? state.section : nil,
+            type: state.section,
             filter: filter,
             query: query,
             hasUnreadUpdates: UpdateFeed.hasUnseen(

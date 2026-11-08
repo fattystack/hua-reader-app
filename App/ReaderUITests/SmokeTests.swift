@@ -33,7 +33,7 @@ final class SmokeTests: ReaderUITestCase {
         XCTAssertTrue(comicCard("Sample Manga").waitForExistence(timeout: 5))
         XCTAssertTrue(search.exists)
         XCTAssertEqual(search.frame.minY, frame.minY, accuracy: 0.5)
-        XCTAssertTrue(app.navigationBars.staticTexts["Library"].exists)
+        XCTAssertTrue(app.navigationBars.buttons["library-section"].exists)
     }
 
     func testReaderPagingAndModes() {

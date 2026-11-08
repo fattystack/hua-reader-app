@@ -1,6 +1,6 @@
 import XCTest
 
-/// Light novels live behind More > Labs. `-UITestSeedNovel` turns the switch on and adds a three-chapter EPUB.
+/// Light novels. `-UITestSeedNovel` adds a three-chapter EPUB to the seeded Library.
 @MainActor
 final class NovelTests: ReaderUITestCase {
     /// The centre tap toggles the bars, so only tap when they are hidden.
@@ -31,18 +31,6 @@ final class NovelTests: ReaderUITestCase {
     }
 
     private func showNovels() { showSide("Novels") }
-
-    func testLabsSwitchIsOffByDefault() {
-        launch(.seeded)
-        tab("More").tap()
-        let labs = app.buttons["Labs"]
-        XCTAssertTrue(labs.waitForExistence(timeout: 5))
-        labs.tap()
-        let toggle = app.switches["labs-novels"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.value as? String, "0")
-        snap("70-labs")
-    }
 
     func testNovelOpensInTheTextReader() {
         launchWithNovel()
@@ -88,7 +76,7 @@ final class NovelTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["read-button"].waitForExistence(timeout: 5))
     }
 
-    /// With Light novels on, the Library shows manga or novels, never both, and stays on the side last picked. The side
+    /// The Library shows manga or novels, never both, and stays on the side last picked. The side
     /// is picked from the dropdown under the title, which a tap anywhere else closes.
     func testLibrarySwitchesBetweenMangaAndNovels() {
         launchWithNovel()

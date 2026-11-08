@@ -13,10 +13,9 @@ enum NovelPluginRefresh {
     /// A refresh is running: another pull doesn't start a second one over it.
     @MainActor private static var running = false
 
-    /// Every Library novel from an installed plugin, with Light novels on: what `refreshLibrary` asks.
+    /// Every Library novel from an installed plugin: what `refreshLibrary` asks.
     @MainActor
     static func libraryTargets(in context: ModelContext) -> [Target] {
-        guard Labs.novelsEnabled() else { return [] }
         let installed = Set(((try? context.fetch(FetchDescriptor<InstalledNovelPluginRecord>())) ?? []).map(\.pluginID))
         let saved = (try? context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.inLibrary && $0.externalPkg != nil }))) ?? []
         return saved.compactMap { entry -> Target? in
@@ -37,7 +36,7 @@ enum NovelPluginRefresh {
     @MainActor
     static func refreshLibrary(container: ModelContainer, targets: [Target], progress: LibraryRefreshProgress?) async {
         guard !targets.isEmpty else { return }
-        guard Labs.novelsEnabled(), !running else {
+        guard !running else {
             progress?.advance(by: targets.count)
             return
         }

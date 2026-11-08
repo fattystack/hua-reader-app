@@ -93,13 +93,11 @@ enum ComicImporter {
         return staged
     }
 
-    /// `novels` allows EPUB files (More > Labs); otherwise they are refused like any other unsupported type.
     nonisolated static func build(
         staged: [StagedFile],
         libraryRoot: URL,
         fallbackDate: String,
         pdfLongSide: CGFloat,
-        novels: Bool = false,
         progress: @escaping @Sendable (ImportEvent) -> Void
     ) -> ImportBatch {
         var comics: [BuiltComic] = []
@@ -110,7 +108,7 @@ enum ComicImporter {
         var images: [StagedFile] = []
         for file in ready {
             if file.isFolder { singles.append(file); continue }
-            switch PageList.kind(forFileName: file.originalName, epub: novels) {
+            switch PageList.kind(forFileName: file.originalName) {
             case .archive, .pdf, .epub: singles.append(file)
             case .image: images.append(file)
             case .unsupported(let message): errors.append(message)
@@ -128,7 +126,7 @@ enum ComicImporter {
             }
             do {
                 let comic: BuiltComic
-                let kind = PageList.kind(forFileName: file.originalName, epub: novels)
+                let kind = PageList.kind(forFileName: file.originalName)
                 if file.isFolder {
                     comic = try importFolder(file, title: title, libraryRoot: libraryRoot, progress: report)
                 } else if kind == .pdf {

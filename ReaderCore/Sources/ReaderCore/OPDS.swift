@@ -24,7 +24,7 @@ public struct OPDSAcquisition: Hashable, Sendable {
         case "application/x-cbr", "application/vnd.comicbook-rar", "application/x-rar-compressed":
             return .unsupported("CBR/RAR isn't supported yet.")
         default:
-            return PageList.kind(forFileName: url.lastPathComponent, epub: true)
+            return PageList.kind(forFileName: url.lastPathComponent)
         }
     }
 

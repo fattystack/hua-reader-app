@@ -23,13 +23,3 @@ public enum ContentType: String, Codable, CaseIterable, Sendable, Identifiable {
     /// What a record stores: nothing for manga, so old and new manga records look the same.
     public var stored: String { self == .manga ? "" : rawValue }
 }
-
-/// Experimental features, each behind a switch under More > Labs. Off by default, so a build ships with them hidden.
-public enum Labs {
-    /// EPUB novels: import, the text reader, and the Library's Manga / Novels menu.
-    public static let novelsKey = "labs.novels"
-
-    public static func novelsEnabled(_ defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: novelsKey)
-    }
-}

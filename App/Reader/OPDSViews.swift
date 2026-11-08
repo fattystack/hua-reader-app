@@ -20,9 +20,9 @@ struct OPDSBook: Hashable {
 }
 
 private extension OPDSEntry {
-    /// An EPUB has no pages to stream: with novels on it is downloaded and read in the novel reader, like a Komga EPUB.
-    /// `downloadAcquisition` only falls back to EPUB when the flag is on and nothing else is downloadable.
-    var opensAsNovel: Bool { Labs.novelsEnabled() && downloadAcquisition?.kind == .epub }
+    /// An EPUB has no pages to stream: it is downloaded and read in the novel reader, like a Komga EPUB.
+    /// `downloadAcquisition` only falls back to EPUB when nothing else is downloadable.
+    var opensAsNovel: Bool { downloadAcquisition?.kind == .epub }
 }
 
 struct OPDSFeedView: View {

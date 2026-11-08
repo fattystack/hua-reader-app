@@ -122,12 +122,12 @@ final class ExternalSourcesTests: ReaderUITestCase {
         snap("94-external-installed")
 
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Installed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Installed webtoon / manga extensions"].waitForExistence(timeout: 5))
         snap("95-external-installed-list")
         let installed = app.staticTexts["Sample Source A"].firstMatch
         installed.swipeLeft()
         app.buttons["Uninstall"].tap()
-        XCTAssertFalse(app.staticTexts["Installed"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["Installed webtoon / manga extensions"].waitForExistence(timeout: 2))
     }
 
     func testMismatchedKeyIsRefused() {

@@ -4,18 +4,11 @@ import SwiftUI
 /// More > Labs. Switches for features that are built but not finished. Each is off until the reader turns it on.
 struct LabsView: View {
     @Environment(ProStore.self) private var pro
-    @AppStorage(Labs.novelsKey) private var novels = false
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
     @State private var showPaywall = false
 
     var body: some View {
         ThemedList {
-            Section {
-                Toggle("Light novels", isOn: $novels)
-                    .accessibilityIdentifier("labs-novels")
-            } footer: {
-                Text("Import EPUB files from Files, iCloud Drive, Komga and Kavita, and read them in a text reader with themes, fonts and sizes. Splits the Library into Manga and Novels: tap the title at the top to switch. Extensions can also add novel source lists in the LNReader plugin format.")
-            }
             Section {
                 Toggle("iCloud sync (Pro)", isOn: Binding(
                     get: { CloudSync.isAvailable && iCloudSync },

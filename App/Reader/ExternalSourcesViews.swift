@@ -62,7 +62,6 @@ struct ExternalSourcesView: View {
     @Query(sort: \ExternalRepoRecord.addedAt) private var repos: [ExternalRepoRecord]
     @Query(sort: \InstalledExtensionRecord.name) private var installed: [InstalledExtensionRecord]
     @Query(sort: \InstalledNovelPluginRecord.name) private var installedNovels: [InstalledNovelPluginRecord]
-    @AppStorage(Labs.novelsKey) private var novelsOn = false
     @State private var removing: [ExternalRepoRecord] = []
     @AppStorage(ExternalSources.noticeKey) private var accepted = false
     @AppStorage(ExternalSources.adultKey) private var showAdult = false
@@ -76,7 +75,7 @@ struct ExternalSourcesView: View {
 
     var body: some View {
         List {
-            if novelsOn && !shownRepos.isEmpty {
+            if !repos.isEmpty {
                 Section {
                     Picker("Extensions", selection: $kind) {
                         ForEach(ExternalSources.Kind.allCases) { item in
@@ -90,7 +89,7 @@ struct ExternalSourcesView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
-            if shownRepos.isEmpty {
+            if repos.isEmpty {
                 ContentUnavailableView {
                     Label("No repositories added", systemImage: "books.vertical")
                 } description: {
@@ -138,8 +137,8 @@ struct ExternalSourcesView: View {
                     }
                     .listRowBackground(Theme.groupedRow)
                 }
-                if shownKind.showsComics && !installed.isEmpty {
-                    Section(novelsOn ? "Installed webtoon / manga extensions" : "Installed") {
+                if kind.showsComics && !installed.isEmpty {
+                    Section("Installed webtoon / manga extensions") {
                         let waiting = installed.filter(\.hasUpdate)
                         if waiting.count > 1 {
                             updateAllRow(waiting.map { record in
@@ -177,7 +176,7 @@ struct ExternalSourcesView: View {
                     }
                     .listRowBackground(Theme.groupedRow)
                 }
-                if novelsOn && shownKind.showsNovels && !installedNovels.isEmpty {
+                if kind.showsNovels && !installedNovels.isEmpty {
                     Section("Installed novel extensions") {
                         let waiting = installedNovels.filter(\.hasUpdate)
                         if waiting.count > 1 {
@@ -216,11 +215,11 @@ struct ExternalSourcesView: View {
                     .listRowBackground(Theme.groupedRow)
                 }
                 Section {
-                    if shownKind.showsComics {
+                    if kind.showsComics {
                         Toggle("Show 18+ sources", isOn: $showAdult)
                     }
                 } footer: {
-                    if let checked = shownRepos.compactMap(\.lastRefreshedAt).max() {
+                    if let checked = repos.compactMap(\.lastRefreshedAt).max() {
                         Text("Checked for updates \(Self.when(checked)).")
                     }
                 }
@@ -273,27 +272,20 @@ struct ExternalSourcesView: View {
         .sheet(isPresented: $adding) { AddRepositoryView(existing: Set(repos.map(\.url))) }
     }
 
-    /// Novel plugin repositories are listed only while More > Labs > Light novels is on. They stay stored either way.
-    private var shownRepos: [ExternalRepoRecord] { novelsOn ? repos : repos.filter { !$0.isNovelPlugins } }
-
-    /// The filter in effect: All whenever novel sources are hidden.
-    private var shownKind: ExternalSources.Kind { novelsOn ? kind : .all }
-
     /// The shown repositories that match the All / Novels / Webtoon / manga filter.
     private var visibleRepos: [ExternalRepoRecord] {
-        switch shownKind {
-        case .all: shownRepos
-        case .novels: shownRepos.filter(\.isNovelPlugins)
-        case .comics: shownRepos.filter { !$0.isNovelPlugins }
+        switch kind {
+        case .all: repos
+        case .novels: repos.filter(\.isNovelPlugins)
+        case .comics: repos.filter { !$0.isNovelPlugins }
         }
     }
 
     private var repositoriesHeader: String {
-        guard novelsOn else { return "Repositories" }
         switch kind {
-        case .all: return "All repositories"
-        case .novels: return "Novel repositories"
-        case .comics: return "Webtoon / manga repositories"
+        case .all: "All repositories"
+        case .novels: "Novel repositories"
+        case .comics: "Webtoon / manga repositories"
         }
     }
 
@@ -322,7 +314,7 @@ struct ExternalSourcesView: View {
 
     private func refresh() async {
         var failure: Error?
-        for repo in shownRepos {
+        for repo in repos {
             guard let url = URL(string: repo.url) else { continue }
             do {
                 if repo.isNovelPlugins {
@@ -400,7 +392,7 @@ struct AddRepositoryView: View {
     @Environment(\.modelContext) private var context
     @State private var link = ""
     @State private var found: ExternalRepo?
-    /// A novel plugin list (LNReader's plugins.min.json), accepted only while Labs > Light novels is on.
+    /// A novel plugin list (LNReader's plugins.min.json).
     @State private var foundNovels: (url: URL, items: [NovelPluginItem])?
     @State private var error: String?
     @State private var loading = false
@@ -433,9 +425,7 @@ struct AddRepositoryView: View {
                     if loading { ProgressView() }
                     if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("repoError") }
                 } footer: {
-                    Text(Labs.novelsEnabled()
-                         ? "Paste the link to a repo.json or index file, or a novel plugin list."
-                         : "Paste the link to a repo.json or index file.")
+                    Text("Paste the link to a repo.json or index file, or a novel plugin list.")
                 }
                 if let foundNovels {
                     Section {
@@ -512,16 +502,12 @@ struct AddRepositoryView: View {
         do {
             found = try await ExternalSources.load(url)
         } catch ExternalRepoError.notARepo {
-            // Not an extension repository. It may be a novel plugin list, which only Labs > Light novels can use.
+            // Not an extension repository. It may be a novel plugin list.
             guard let items = try? await NovelPlugins.loadRepo(url) else {
                 self.error = ExternalRepoError.notARepo.errorDescription
                 return
             }
-            if Labs.novelsEnabled() {
-                foundNovels = (url, items)
-            } else {
-                self.error = "That’s a list of novel sources. Turn on Light novels in More › Labs to add it."
-            }
+            foundNovels = (url, items)
         } catch {
             self.error = error.localizedDescription
         }

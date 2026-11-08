@@ -35,7 +35,7 @@ targets:
           - Reader.entitlements
       - path: ../Licenses
         buildPhase: resources
-      # The novel plugin runtime, built from App/NovelPluginRuntime (npm run build). Loaded only for Labs > Light novels.
+      # The novel plugin runtime, built from App/NovelPluginRuntime (npm run build). Runs novel sources.
       - path: NovelPluginRuntime/dist/lnreader-runtime.js
         buildPhase: resources
     dependencies:

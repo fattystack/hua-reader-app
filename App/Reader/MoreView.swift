@@ -10,7 +10,6 @@ struct MoreView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage(Privacy.incognitoKey) private var incognito = false
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
-    @AppStorage(Labs.novelsKey) private var novels = false
 
     private let library: [MoreDestination] = [.downloads, .categories, .statistics, .backup]
     private let settings: [MoreDestination] = [.appearance, .reader, .tracking, .privacy, .advanced, .labs]
@@ -64,7 +63,7 @@ struct MoreView: View {
         case .categories: count(categories.count)
         case .appearance: AppearancePreference(rawValue: appearanceRaw)?.title ?? AppearancePreference.system.title
         case .tracking: count(trackers.all.filter(\.isSignedIn).count)
-        case .labs: [novels ? "Novels" : nil, CloudSync.isAvailable && iCloudSync ? "iCloud" : nil].compactMap { $0 }.joined(separator: ", ")
+        case .labs: CloudSync.isAvailable && iCloudSync ? "iCloud" : ""
         case .statistics, .reader, .privacy, .advanced, .backup: ""
         }
     }
