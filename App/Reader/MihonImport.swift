@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 extension UTType {
     /// Mihon's backup file (.tachibk). Older Tachiyomi backups end in .proto.gz and are picked as gzip.
     static let mihonBackup = UTType(importedAs: "com.fattystack.huareader.tachibk")
+    /// The same file under the identifier Mango Reader builds declared. A build still on the device can win .tachibk for
+    /// it, and the picker would then grey the file out. Nil when no installed app declares it.
+    static let legacyMihonBackup = UTType("com.fattystack.mangoreader.tachibk")
 }
 
 /// Imports a Mihon or Tachiyomi backup. Each series is matched to an installed extension by its source id, and goes

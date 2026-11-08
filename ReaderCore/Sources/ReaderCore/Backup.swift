@@ -284,7 +284,8 @@ extension BackupArchive {
 
     /// The extension Create backup gives its files.
     public static let fileExtension = "huabk"
-    /// The extensions backups had before `fileExtension`, newest first. Restore still opens them.
+    /// The extensions backups had before `fileExtension`, newest first. Restore still opens them through the imported
+    /// `com.fattystack.mangoreader.backup` type in the app's Info.plist; keep the two lists the same.
     public static let legacyFileExtensions = ["mangobk", "mrbackup"]
 
     /// "Reader 2026-11-05.huabk" for the day of `date`, then "Reader 2026-11-05 2.huabk" and on while `isTaken`
