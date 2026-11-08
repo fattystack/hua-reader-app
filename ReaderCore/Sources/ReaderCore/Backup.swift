@@ -279,7 +279,7 @@ public enum BackupArchive {
 }
 
 extension BackupArchive {
-    /// The folder Create backup saves into, inside Reader's own folder in Files (iCloud Drive or On My iPhone).
+    /// The folder Create backup saves into, inside Mango Reader's own folder in Files (iCloud Drive or On My iPhone).
     public static let folderName = "Backups"
 
     /// The extension Create backup gives its files.

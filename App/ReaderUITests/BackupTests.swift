@@ -25,7 +25,7 @@ final class BackupTests: ReaderUITestCase {
         create.tap()
         let alert = app.alerts["Backups"]
         XCTAssertTrue(alert.waitForExistence(timeout: 30))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "› Reader › Backups")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "› Mango Reader › Backups")).firstMatch.exists)
         XCTAssertTrue(alert.buttons["Show in Files"].exists)
         snap("31-backup-saved")
         alert.buttons["OK"].tap()

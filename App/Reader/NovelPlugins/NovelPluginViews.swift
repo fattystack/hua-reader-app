@@ -238,7 +238,7 @@ struct NovelPluginRepoView: View {
                         }
                     }
                 } footer: {
-                    Text("Novel sources are scripts made by third parties. They run in a sandbox and reach the web only through Reader.")
+                    Text("Novel sources are scripts made by third parties. They run in a sandbox and reach the web only through Mango Reader.")
                 }
                 .listRowBackground(Theme.groupedRow)
             } else if let error {

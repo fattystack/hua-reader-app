@@ -46,7 +46,7 @@ struct LabsView: View {
         if iCloudSync, let failure = CloudSync.startFailure {
             return "iCloud couldn’t start, so your library is on this device only for now. \(failure)"
         }
-        return "Syncs your library, categories and reading progress across your devices. Comic files stay on each device, and a second device can show duplicates for now. Takes effect the next time you open Reader."
+        return "Syncs your library, categories and reading progress across your devices. Comic files stay on each device, and a second device can show duplicates for now. Takes effect the next time you open Mango Reader."
     }
 }
 

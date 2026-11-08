@@ -57,7 +57,7 @@ struct AdvancedSettingsView: View {
                 Button("Watched folder") { pickingFolder = true }
             }
         } footer: {
-            Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Reader.")
+            Text(watched.message ?? "Pick a folder in Files or iCloud Drive. New CBZ, ZIP and PDF files in it are imported when you open Mango Reader.")
         }
     }
 }

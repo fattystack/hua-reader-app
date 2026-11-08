@@ -25,7 +25,7 @@
 #   data, and the JSON reaches review.py through an environment variable.
 # - Third-party actions are pinned to commit SHAs; the checkouts don't keep the token on disk.
 # - The merge job checks out nothing and only calls gh, so no PR code ever runs with the merge token.
-# Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-mango-reader-review,
+# Runs on the owner's Mac: hosted minutes ran out. It has its own runner (~/actions-runner-manga-reader-review,
 # set up by scripts/setup-review-runner.sh) so reviews never queue behind the Xcode CI runner. Linters CodeRabbit runs
 # (shellcheck, actionlint, swiftlint, gitleaks) are used when that Mac has them.
 #
