@@ -914,7 +914,7 @@ struct NovelReadingSheet: View {
         if settings.isSavedTheme {
             Button { settings.deleteTheme() } label: {
                 chapterLabel {
-                    Label("Delete theme", systemImage: "trash").foregroundStyle(Color(red: 1, green: 0.42, blue: 0.4))
+                    Label("Delete theme", systemImage: "trash").foregroundStyle(Theme.destructiveFixed)
                 }
             }
             .buttonStyle(.plain)

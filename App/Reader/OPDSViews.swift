@@ -153,7 +153,7 @@ struct OPDSFeedView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.title).lineLimit(2)
                         if let author = entry.author {
-                            Text(author).font(.subheadline).foregroundStyle(.secondary)
+                            Text(author).font(.subheadline).foregroundStyle(Theme.secondary)
                         }
                     }
                 }
@@ -736,9 +736,9 @@ struct OPDSBookView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(book.entry.title).font(.title2.weight(.semibold))
                         if let author = book.entry.author {
-                            Text(author).font(.subheadline).foregroundStyle(.secondary)
+                            Text(author).font(.subheadline).foregroundStyle(Theme.secondary)
                         }
-                        Text(book.series).font(.subheadline).foregroundStyle(.secondary)
+                        Text(book.series).font(.subheadline).foregroundStyle(Theme.secondary)
                         if !about.headerStats.isEmpty {
                             SeriesHeaderStatsRow(stats: about.headerStats).padding(.top, 2)
                         }
@@ -750,11 +750,11 @@ struct OPDSBookView: View {
                 SeriesAboutSection(info: about).padding(.horizontal, -Theme.margin)
                     .task { parsed = parse() }
                 if case .failed(let message) = queued?.state {
-                    Text(message).font(.footnote).foregroundStyle(.red)
+                    Text(message).font(.footnote).foregroundStyle(Theme.destructive)
                 }
                 if acquisition == nil, book.entry.stream == nil {
                     Text("\(unsupportedReason) Reader can't download this entry.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondary)
                 }
             }
             .padding(.horizontal, Theme.margin)

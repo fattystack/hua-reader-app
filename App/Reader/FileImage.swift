@@ -25,7 +25,7 @@ struct FileImage: View {
                     .aspectRatio(contentMode: contentMode)
             } else {
                 Rectangle()
-                    .fill(Color.secondary.opacity(0.15))
+                    .fill(Theme.surface)
             }
         }
         .publishesCover(shown)

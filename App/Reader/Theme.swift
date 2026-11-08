@@ -37,6 +37,12 @@ enum Theme {
     static let accentFixed = fixed(0xDA6186)
     /// Text on `accentFixed`: the new-chapters pill on a Library cover, pink whatever the appearance.
     static let onAccentFixed = fixed(0x000000)
+    /// Error messages, the adult-content mark and destructive actions drawn by hand. A warmer red than the blossom pink
+    /// so an error never reads as the accent: #FF6B66 in Dark (6.1:1 on the page, 5:1 on a card), #D70015 in Light
+    /// (5.4:1 on white, 4.8:1 on the grouped page).
+    static let destructive = adaptive(dark: 0xFF6B66, light: 0xD70015)
+    /// `destructive` for the reader's sheets, which are always dark.
+    static let destructiveFixed = fixed(0xFF6B66)
 
     static let tabBarFill = adaptive(dark: 0x343436, light: 0xFFFFFF, alpha: 0.82)
     /// The Library header's glass pill: the raised grey at 88% over a blur (UX 16).
@@ -109,6 +115,15 @@ enum Theme {
     /// Covers in the Library grid are 108 by 160 on a 393pt screen; the ratio keeps that shape on other widths.
     static let gridCoverRatio: CGFloat = 108 / 160
     static let hairline: CGFloat = 0.5
+
+    /// Cover grids (Library, a source's Popular and Latest, a novel plugin's list): three columns on iPhone inside
+    /// `margin`, a flowing grid of about the same cover size on iPad. One definition so every grid lines up.
+    static func coverGridColumns(_ sizeClass: UserInterfaceSizeClass?, alignment: Alignment = .center) -> [GridItem] {
+        if sizeClass == .compact {
+            return Array(repeating: GridItem(.flexible(), spacing: gridColumnGap, alignment: alignment), count: 3)
+        }
+        return [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: gridColumnGap, alignment: alignment)]
+    }
 
     /// One value in both appearances, for chrome that is always dark.
     private static func fixed(_ hex: UInt32, alpha: Double = 1) -> Color {

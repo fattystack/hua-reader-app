@@ -90,7 +90,7 @@ struct LibraryOptionsSheet: View {
                 .accessibilityLabel("Done")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Theme.label)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         } else {
@@ -100,7 +100,7 @@ struct LibraryOptionsSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 Text("Library")
                     .font(.headline)
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Theme.label)
                     .frame(maxWidth: .infinity)
                 Button("Done", action: close)
                     .fontWeight(.semibold)
@@ -264,7 +264,7 @@ struct LibraryOptionsSheet: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 32)
                 .foregroundStyle(on ? Theme.background : Theme.label)
-                .background(on ? Theme.label : Color(.tertiarySystemFill), in: Capsule())
+                .background(on ? Theme.label : Theme.raised, in: Capsule())
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -273,13 +273,13 @@ struct LibraryOptionsSheet: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Color(.separator)).frame(height: 0.5).padding(.leading, 16)
+        Rectangle().fill(Theme.separator).frame(height: 0.5).padding(.leading, 16)
     }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.secondary)
             .padding(.horizontal, 16)
             .padding(.top, 20)
             .padding(.bottom, 8)
@@ -288,7 +288,7 @@ struct LibraryOptionsSheet: View {
     private func footnote(_ text: String) -> some View {
         Text(text)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -343,7 +343,7 @@ private struct TriBox: View {
                 switch filter {
                 case .any:
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
+                        .strokeBorder(Theme.chevron, lineWidth: 2)
                 case .include:
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.onAccent)
                 case .exclude:

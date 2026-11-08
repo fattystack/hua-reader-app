@@ -1,0 +1,233 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --font: -apple-system, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif;
+  }
+  .dark {
+    --page:#1C1C1E; --surface:#2C2C2E; --raised:#3A3A3C; --separator:#444446;
+    --grouped:#1C1C1E; --row:#2C2C2E;
+    --label:#FFFFFF; --secondary:#9A9A9F; --tertiary:#B7B7BB; --body:#D2D2D6; --chevron:#68686C;
+    --accent:#DA6186; --onAccent:#1C1C1E; --destructive:#FF6B66;
+    --tabFill:rgba(52,52,54,.82); --tabItem:#E5E5E7; --tabPill:rgba(255,255,255,.10);
+    --headerPill:rgba(58,58,60,.88); --canvas:#111113; --canvasText:#E5E5E7;
+  }
+  .light {
+    --page:#FFFFFF; --surface:#F2F2F7; --raised:#E5E5EA; --separator:#C6C6C8;
+    --grouped:#F2F2F7; --row:#FFFFFF;
+    --label:#000000; --secondary:#8E8E93; --tertiary:#636366; --body:#3A3A3C; --chevron:#C7C7CC;
+    --accent:#C84768; --onAccent:#000000; --destructive:#D70015;
+    --tabFill:rgba(255,255,255,.82); --tabItem:#2C2C2E; --tabPill:rgba(0,0,0,.10);
+    --headerPill:rgba(255,255,255,.88); --canvas:#E9E9EE; --canvasText:#1C1C1E;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  .canvas { background: var(--canvas); color: var(--canvasText); padding: 56px 64px 64px; display: inline-block; }
+  .canvas h1 { font-size: 30px; font-weight: 700; letter-spacing: -.3px; }
+  .canvas .sub { font-size: 15px; opacity: .65; margin-top: 6px; margin-bottom: 36px; }
+  .row-of-phones { display: flex; gap: 44px; align-items: flex-start; }
+  .caption { font-size: 14px; font-weight: 600; margin-top: 14px; text-align: center; opacity: .8; }
+
+  .phone { width: 393px; height: 852px; border-radius: 54px; overflow: hidden; position: relative;
+           background: var(--page); color: var(--label); box-shadow: 0 0 0 10px #0B0B0C, 0 30px 60px rgba(0,0,0,.35); }
+  .status { height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 14px 34px 0 44px;
+            font-size: 16px; font-weight: 600; }
+  .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 124px; height: 36px; border-radius: 20px; background: #000; }
+  .status .icons { display: flex; gap: 6px; align-items: center; }
+  .bat { width: 25px; height: 12px; border: 1.5px solid var(--label); border-radius: 4px; position: relative; opacity: .9 }
+  .bat::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: var(--label); border-radius: 1.5px; }
+
+  .bar { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+  .bar .title { font-size: 34px; font-weight: 700; letter-spacing: -.4px; display: flex; align-items: center; gap: 8px; }
+  .bar .title .caret { font-size: 15px; color: var(--secondary); margin-top: 6px; }
+  .circle { width: 40px; height: 40px; border-radius: 20px; background: var(--headerPill); display: grid; place-items: center; color: var(--label); font-size: 17px; }
+  .bar .btns { display: flex; gap: 10px; }
+  .inline-bar { height: 44px; display: flex; align-items: center; justify-content: center; position: relative; font-size: 17px; font-weight: 600; }
+  .inline-bar .back { position: absolute; left: 16px; color: var(--accent); font-size: 26px; font-weight: 400; top: 2px; }
+
+  .margin-guide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed rgba(218,97,134,.9); z-index: 5; }
+
+  .pills { display: flex; gap: 8px; padding: 8px 20px 0; }
+  .pill { height: 32px; padding: 0 14px; border-radius: 16px; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500;
+          color: var(--secondary); }
+  .pill.on { background: var(--raised); color: var(--label); }
+  .pill .n { font-size: 13px; color: var(--secondary); }
+  .chip { height: 32px; padding: 0 14px; border-radius: 16px; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500;
+          border: 1px solid var(--separator); color: var(--label); white-space: nowrap; }
+  .chip.on { border-color: transparent; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .chip .ck { color: var(--accent); font-weight: 700; font-size: 13px; }
+  .chip .ic { color: var(--secondary); font-size: 13px; }
+
+  .section-h { font-size: 20px; font-weight: 600; padding: 22px 20px 12px; display: flex; justify-content: space-between; align-items: baseline; }
+  .section-h a { font-size: 15px; font-weight: 500; color: var(--accent); }
+
+  .continue { margin: 0 20px; background: var(--surface); border-radius: 18px; padding: 14px; display: flex; gap: 14px; align-items: center; }
+  .thumb { width: 48px; height: 70px; border-radius: 6px; flex: none; }
+  .continue .t { font-size: 16px; font-weight: 600; }
+  .continue .s { font-size: 13px; color: var(--secondary); margin-top: 3px; }
+  .progress { height: 4px; border-radius: 2px; background: var(--raised); margin-top: 10px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 62%; background: var(--accent); border-radius: 2px; }
+  .play { width: 44px; height: 44px; border-radius: 22px; background: var(--accent); color: var(--onAccent); display: grid; place-items: center; font-size: 16px; flex: none; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 14px; row-gap: 24px; padding: 0 20px; }
+  .grid.old { column-gap: 12px; row-gap: 16px; padding: 0 16px; }
+  .cover { aspect-ratio: 108/160; border-radius: 10px; position: relative; overflow: hidden; }
+  .cover .badge { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 10px; }
+  .cover .new { position: absolute; top: 6px; left: 6px; background: #DA6186; color: #000; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 10px; }
+  .cover .lib { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 600; }
+  .ct { font-size: 13px; margin-top: 6px; line-height: 1.25; height: 33px; overflow: hidden; }
+
+  .tabbar { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); height: 62px; border-radius: 31px;
+            background: var(--tabFill); border: .5px solid rgba(128,128,128,.18); box-shadow: 0 10px 30px rgba(0,0,0,.25);
+            display: flex; align-items: center; padding: 0 6px; gap: 4px; backdrop-filter: blur(20px); }
+  .tab { width: 92px; height: 50px; border-radius: 25px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+         font-size: 10.5px; font-weight: 600; color: var(--tabItem); }
+  .tab .g { font-size: 18px; line-height: 20px; }
+  .tab.on { background: var(--tabPill); color: var(--accent); }
+
+  .glabel { font-size: 13px; font-weight: 500; color: var(--secondary); padding: 20px 20px 8px 36px; }
+  .group { margin: 0 20px; background: var(--row); border-radius: 16px; overflow: hidden; }
+  .r { min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; position: relative; font-size: 16px; }
+  .r + .r::before { content: ""; position: absolute; top: 0; left: 60px; right: 0; border-top: .5px solid var(--separator); }
+  .tile { width: 32px; height: 32px; border-radius: 8px; background: var(--raised); display: grid; place-items: center; font-size: 15px; color: var(--label); flex: none; }
+  .r .v { margin-left: auto; color: var(--secondary); font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .r .chev { color: var(--chevron); font-size: 15px; font-weight: 600; }
+  .toggle { margin-left: auto; width: 51px; height: 31px; border-radius: 16px; background: var(--accent); position: relative; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+  .toggle.off { background: var(--raised); }
+  .toggle.off::after { right: auto; left: 2px; }
+  .foot { font-size: 13px; color: var(--secondary); padding: 8px 36px 0; line-height: 1.35; }
+  .err { color: var(--destructive); font-size: 13px; padding: 8px 36px 0; display: flex; gap: 6px; }
+  .btn { margin: 22px 20px 0; height: 50px; border-radius: 14px; background: var(--accent); color: var(--onAccent); font-weight: 600; font-size: 16px; display: grid; place-items: center; }
+  .del { color: var(--destructive); }
+
+  .palette { width: 330px; }
+  .sw { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid rgba(128,128,128,.18); }
+  .sw .c { width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(128,128,128,.25); flex: none; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+  .sw .n { font-size: 14px; font-weight: 600; }
+  .sw .h { font-size: 12.5px; opacity: .6; font-family: "SF Mono", Menlo, monospace; margin-top: 2px; }
+  .sw .k { margin-left: auto; font-size: 12px; opacity: .7; text-align: right; }
+  .ptitle { font-size: 13px; font-weight: 700; text-transform: none; opacity: .55; margin: 18px 0 4px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const covers = [
+  ["#3B2F63","#E07A9B"],["#163B4F","#5FC2C9"],["#4A1F2B","#F0A35E"],
+  ["#1F3D2B","#9BD38A"],["#2A2A40","#8E9CF2"],["#5A2440","#F2B6C8"],
+  ["#30261C","#D9B07A"],["#18304A","#7FA8E8"],["#3D1E1E","#E8706A"]];
+const titles = ["Petal Knight","Harbor Lights","Ember Road","Green Hours","Night Ledger","Blossom Days","Old Mill","Blue Ascent","Red Thread"];
+const cov = (i, extra="") => `<div class="cover" style="background:linear-gradient(160deg,${covers[i%9][0]},${covers[i%9][1]})">${extra}</div>`;
+
+function status() {
+  return `<div class="island"></div><div class="status"><span>9:41</span><span class="icons"><span style="font-size:13px">▂▄▆█</span><span class="bat"></span></span></div>`;
+}
+function tabbar(on) {
+  const t = [["Library","▤"],["Browse","◎"],["More","⋯"]];
+  return `<div class="tabbar">${t.map(([n,g]) => `<div class="tab ${n===on?'on':''}"><span class="g">${g}</span>${n}</div>`).join("")}</div>`;
+}
+function library() {
+  const extras = [`<span class="badge">3</span>`, ``, `<span class="new">2 new</span>`, ``, `<span class="badge">12</span>`, ``, ``, `<span class="badge">1</span>`, ``];
+  return `<div class="phone">${status()}
+    <div class="bar"><div class="title">Library <span class="caret">▾</span></div><div class="btns"><div class="circle">⌕</div><div class="circle">⋯</div></div></div>
+    <div class="pills"><div class="pill on">All <span class="n">24</span></div><div class="pill">Reading</div><div class="pill">Finished</div><div class="pill">Webtoons</div></div>
+    <div class="section-h">Continue</div>
+    <div class="continue"><div class="thumb" style="background:linear-gradient(160deg,#5A2440,#F2B6C8)"></div>
+      <div style="flex:1;min-width:0"><div class="t">Blossom Days</div><div class="s">Chapter 42 · page 11 of 18</div><div class="progress"><i></i></div></div>
+      <div class="play">▶</div></div>
+    <div class="section-h">All series</div>
+    <div class="grid">${titles.map((t,i)=>`<div>${cov(i, extras[i])}<div class="ct">${t}</div></div>`).join("")}</div>
+    ${tabbar("Library")}</div>`;
+}
+function browse(old) {
+  const guides = old
+    ? `<div class="margin-guide" style="left:16px"></div><div class="margin-guide" style="left:377px"></div>`
+    : `<div class="margin-guide" style="left:20px"></div><div class="margin-guide" style="left:373px"></div>`;
+  return `<div class="phone">${status()}${guides}
+    <div class="inline-bar"><span class="back">‹</span>MangaDex</div>
+    <div style="display:flex;gap:8px;padding:8px ${old?16:20}px 12px;overflow:hidden">
+      <div class="chip on"><span class="ck">✓</span>Popular</div><div class="chip"><span class="ic">✓</span>Latest</div><div class="chip"><span class="ic">≡</span>Filter</div></div>
+    <div class="grid ${old?'old':''}" style="padding-top:4px">${[4,0,7,2,5,1,8,3,6,0,2,4].map((c,i)=>`<div>${cov(c, i===1?'<span class="lib">In Library</span>':'')}<div class="ct">${titles[c]}</div></div>`).join("")}</div>
+    ${tabbar("Browse")}</div>`;
+}
+function more() {
+  return `<div class="phone" style="background:var(--grouped)">${status()}
+    <div class="bar"><div class="title">More</div></div>
+    <div class="glabel">Reader</div>
+    <div class="group">
+      <div class="r"><div class="tile">◧</div>Reading mode<span class="v">Automatic <span class="chev">›</span></span></div>
+      <div class="r"><div class="tile">☾</div>Night light<span class="toggle"></span></div>
+      <div class="r"><div class="tile">⇆</div>Tap zones<span class="v">Edges <span class="chev">›</span></span></div>
+    </div>
+    <div class="glabel">Extensions</div>
+    <div class="group">
+      <div class="r"><div class="tile">⬇</div>Repository<span class="v">2 added <span class="chev">›</span></span></div>
+      <div class="r"><div class="tile">↻</div>Check for updates<span class="toggle off"></span></div>
+    </div>
+    <div class="err">⚠ The repository didn’t answer. Check the address and try again.</div>
+    <div class="glabel">Backup &amp; restore</div>
+    <div class="group">
+      <div class="r"><div class="tile">⇪</div>Create backup<span class="v"><span class="chev">›</span></span></div>
+      <div class="r"><div class="tile">⟲</div>Restore backup<span class="v"><span class="chev">›</span></span></div>
+      <div class="r del"><div class="tile" style="color:var(--destructive)">⌫</div>Clear reading history</div>
+    </div>
+    <div class="foot">Saved to iCloud Drive › Reader › Backups. Last backup today, 14:05.</div>
+    ${tabbar("More")}</div>`;
+}
+function palette(mode) {
+  const d = mode === "dark";
+  const sw = (n, h, k, txt) => `<div class="sw"><div class="c" style="background:${h};color:${txt||'transparent'}">${txt?'Aa':''}</div><div><div class="n">${n}</div><div class="h">${h}</div></div><div class="k">${k}</div></div>`;
+  return `<div class="palette">
+    <div class="ptitle">Accent</div>
+    ${sw("accent", d?"#DA6186":"#C84768", d?"4.9:1 on page":"4.5:1 on white", d?"#1C1C1E":"#000")}
+    ${sw("onAccent", d?"#1C1C1E":"#000000", "text on accent")}
+    ${sw("accentFixed", "#DA6186", "always-dark chrome", "#000")}
+    <div class="ptitle">New in this change</div>
+    ${sw("destructive", d?"#FF6B66":"#D70015", d?"6.1:1 on page":"5.4:1 on white")}
+    <div class="ptitle">Surfaces</div>
+    ${sw("background", d?"#1C1C1E":"#FFFFFF", "page")}
+    ${sw("surface", d?"#2C2C2E":"#F2F2F7", "cards, search field")}
+    ${sw("raised", d?"#3A3A3C":"#E5E5EA", "tiles, selected pills")}
+    ${sw("separator", d?"#444446":"#C6C6C8", "hairlines")}
+    <div class="ptitle">Text</div>
+    ${sw("label", d?"#FFFFFF":"#000000", "titles")}
+    ${sw("tertiary", d?"#B7B7BB":"#636366", "authors, body on page")}
+    ${sw("secondary", d?"#9A9A9F":"#8E8E93", "captions, values")}
+    ${sw("chevron", d?"#68686C":"#C7C7CC", "chevrons, read marks")}
+  </div>`;
+}
+
+const params = new URLSearchParams(location.search);
+const view = params.get("view") || "dark";
+const root = document.getElementById("root");
+if (view === "dark" || view === "light") {
+  root.innerHTML = `<div class="canvas ${view}">
+    <h1>Hua Reader — ${view === "dark" ? "Dark" : "Light"} appearance</h1>
+    <div class="sub">Mockup of the blossom-pink palette (Theme.swift tokens). Not a simulator capture.</div>
+    <div class="row-of-phones">
+      <div>${library()}<div class="caption">Library</div></div>
+      <div>${browse(false)}<div class="caption">Browse › source (20pt margin, Library grid)</div></div>
+      <div>${more()}<div class="caption">More (secondary text, destructive red)</div></div>
+      ${palette(view)}
+    </div></div>`;
+} else if (view === "padding") {
+  root.innerHTML = `<div class="canvas dark">
+    <h1>Browse source grid — padding</h1>
+    <div class="sub">Dashed lines mark the content edge. Before: 16pt margin, 12pt / 16pt gaps. After: Theme.margin 20pt, 14pt / 24pt gaps, same as Library.</div>
+    <div class="row-of-phones">
+      <div>${browse(true)}<div class="caption">Before</div></div>
+      <div>${browse(false)}<div class="caption">After</div></div>
+      <div>${library()}<div class="caption">Library, for reference</div></div>
+    </div></div>`;
+}
+if (view === "padding") {
+  // Guides on the Library reference too.
+  const p = document.querySelectorAll(".phone")[2];
+  p.insertAdjacentHTML("afterbegin", `<div class="margin-guide" style="left:20px"></div><div class="margin-guide" style="left:373px"></div>`);
+}
+</script>
+</body>
+</html>

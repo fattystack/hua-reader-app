@@ -30,11 +30,11 @@ struct DownloadsView: View {
                             Text(series.name)
                             Text("\(series.count) \(series.count == 1 ? "comic" : "comics")")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.secondary)
                         }
                         Spacer()
                         Text(series.bytes.formatted(.byteCount(style: .file)))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("storage-\(series.name)")
@@ -64,13 +64,13 @@ struct DownloadsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).lineLimit(2)
-                Text(item.series).font(.subheadline).foregroundStyle(.secondary)
+                Text(item.series).font(.subheadline).foregroundStyle(Theme.secondary)
                 if case .failed(let message) = item.state {
-                    Text(message).font(.footnote).foregroundStyle(.red)
+                    Text(message).font(.footnote).foregroundStyle(Theme.destructive)
                 }
                 if item.state == .downloading, let progress = item.progress {
                     ProgressView(value: progress.fraction)
-                        .tint(.accentColor)
+                        .tint(Theme.accent)
                         .padding(.top, 4)
                         .accessibilityLabel("Pages downloaded")
                         .accessibilityValue("\(progress.done) of \(progress.total)")
@@ -78,17 +78,17 @@ struct DownloadsView: View {
             }
             Spacer()
             switch item.state {
-            case .waiting: Text(queue.state.isPaused ? "Paused" : "Waiting").foregroundStyle(.secondary)
+            case .waiting: Text(queue.state.isPaused ? "Paused" : "Waiting").foregroundStyle(Theme.secondary)
             case .downloading:
                 if let progress = item.progress {
                     Text("\(progress.done) / \(progress.total)")
                         .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondary)
                         .accessibilityHidden(true)
                 } else {
                     ProgressView()
                 }
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityLabel("Done")
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.secondary).accessibilityLabel("Done")
             case .failed: Button("Try again") { queue.retry(item.id) }.buttonStyle(.borderless)
             }
         }

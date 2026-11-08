@@ -221,7 +221,7 @@ struct NovelPluginRepoView: View {
                                 Text(item.name)
                                 Text([item.language, item.version].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.secondary)
                             }
                             Spacer()
                             trailing(for: item)
@@ -281,9 +281,9 @@ struct NovelPluginRepoView: View {
         if working.contains(item.id) {
             ProgressView().accessibilityLabel("Installing")
         } else if let record, record.repoURL != repo.url {
-            Text("Installed from another repository").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            Text("Installed from another repository").font(.footnote).foregroundStyle(Theme.secondary).multilineTextAlignment(.trailing)
         } else if let record, !item.isUpdate(over: record.version) {
-            Text("Installed · \(record.version)").font(.footnote).foregroundStyle(.secondary)
+            Text("Installed · \(record.version)").font(.footnote).foregroundStyle(Theme.secondary)
         } else {
             Button(record == nil ? "Install" : "Update") { install(item) }
                 .buttonStyle(.bordered)
@@ -331,7 +331,9 @@ struct NovelPluginSourceView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
-    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The Library's grid, so covers keep their size and line up with the page margin when one is added.
+    private var columns: [GridItem] { Theme.coverGridColumns(sizeClass, alignment: .top) }
 
     init(route: NovelPluginSourceRoute) {
         self.route = route
@@ -346,7 +348,7 @@ struct NovelPluginSourceView: View {
             savedSeries.filter { $0.externalPkg == package }.map { ($0.seriesID, $0) }, uniquingKeysWith: { first, _ in first }
         )
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: Theme.gridRowGap) {
                 ForEach(items) { novel in
                     let entry = saved[novel.path]
                     NavigationLink(value: NovelPluginNovelRoute(pluginID: route.pluginID, novel: novel)) {
@@ -363,7 +365,7 @@ struct NovelPluginSourceView: View {
                     .onAppear { if novel == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.margin)
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
         .externalLibraryDialogs(library)
@@ -637,9 +639,9 @@ struct NovelPluginNovelView: View {
     @ViewBuilder private var failureBanner: some View {
         if let failure {
             Label(failure, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.margin)
                 .padding(.top, 12)
         }
     }

@@ -78,11 +78,11 @@ private struct KomgaRow: View {
             OPDSThumbnail(url: thumbnail, source: source).frame(width: 44, height: 64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).lineLimit(2)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
             }
             if done {
                 Spacer()
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.secondary).accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .combine)

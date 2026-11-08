@@ -327,7 +327,7 @@ struct WebCheckView: View {
                     VStack(spacing: 0) {
                         Text(heading).font(.headline).lineLimit(1)
                         if let host = (current ?? url).host {
-                            Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            Text(host).font(.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
                         }
                     }
                     .accessibilityElement(children: .combine)
