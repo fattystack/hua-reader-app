@@ -100,7 +100,7 @@ struct SavedSeriesRow: View {
                 if let plugin {
                     Text(plugin.name).font(.caption).foregroundStyle(Theme.tertiary)
                 } else {
-                    Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                    Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.secondary)
                 }
             },
             label: "\(series.title), \(subtitle), \(plugin?.name ?? "Source not installed")"
@@ -113,8 +113,8 @@ struct SavedSeriesRow: View {
                 .frame(width: 48, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(series.title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(series.title).font(.body.weight(.semibold)).foregroundStyle(Theme.label).lineLimit(2)
+                Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
                 source
             }
             Spacer(minLength: 0)
@@ -140,7 +140,7 @@ struct SavedSeriesRow: View {
                 if let package {
                     Text(package.name).font(.caption).foregroundStyle(Theme.tertiary)
                 } else {
-                    Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                    Label("Source not installed", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.secondary)
                 }
             },
             label: "\(series.title), \(subtitle), \(package?.name ?? "Source not installed")"

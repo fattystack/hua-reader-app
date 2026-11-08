@@ -177,7 +177,9 @@ struct ExternalSourceView: View {
     @State private var library = ExternalLibraryController()
     @Query(filter: #Predicate<SavedSeries> { $0.inLibrary && $0.externalPkg != nil }) private var savedSeries: [SavedSeries]
 
-    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 12, alignment: .top)]
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The Library's grid, so covers keep their size and line up with the page margin when one is added.
+    private var columns: [GridItem] { Theme.coverGridColumns(sizeClass, alignment: .top) }
 
     init(route: ExternalSourceRoute) {
         self.route = route
@@ -194,7 +196,7 @@ struct ExternalSourceView: View {
     var body: some View {
         let saved = savedSeries.externalByKey
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: Theme.gridRowGap) {
                 ForEach(items) { series in
                     let entry = saved[SavedSeries.externalKey(pkg: route.pkg, source: selected, url: series.url)]
                     NavigationLink(value: ExternalSeriesRoute(pkg: route.pkg, source: selected, series: series, baseURL: currentSource?.baseURL ?? "")) {
@@ -209,7 +211,7 @@ struct ExternalSourceView: View {
                     .onAppear { if series == items.last, hasNext, !loading { Task { await load(reset: false) } } }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.margin)
             .padding(.top, 4)
             if loading { ProgressView().frame(maxWidth: .infinity).padding() }
         }
@@ -325,7 +327,7 @@ struct ExternalSourceView: View {
                         }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.margin)
         }
         .background(Theme.background)
     }
@@ -918,7 +920,7 @@ private struct ExternalSeriesDetail: View {
             Group {
                 if failure.isOffline {
                     HStack {
-                        Label(failure.message, systemImage: "wifi.slash").foregroundStyle(.secondary)
+                        Label(failure.message, systemImage: "wifi.slash").foregroundStyle(Theme.secondary)
                         ExternalErrorDetailsButton(error: failure)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -928,12 +930,12 @@ private struct ExternalSeriesDetail: View {
                     } browse: { browser = BrowserRequest(url: $0, packageID: route.pkg) }
                 } else {
                     HStack {
-                        Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        Label(failure.message, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.secondary)
                         ExternalErrorDetailsButton(error: failure)
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.margin)
             .padding(.top, 12)
         }
     }
@@ -1166,7 +1168,7 @@ struct SourceLoadFailure: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("This site wants to check you're human", systemImage: "checkmark.shield")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondary)
                     HStack {
                         Button("Open in browser") { browse(url) }.accentButton()
                         Button("Try again", action: retry)
@@ -1188,7 +1190,7 @@ struct SourceLoadFailure: View {
             }
         } else {
             HStack {
-                Label(error.message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                Label(error.message, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.secondary)
                 ExternalErrorDetailsButton(error: error)
             }
         }

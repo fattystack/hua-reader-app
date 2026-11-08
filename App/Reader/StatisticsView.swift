@@ -39,7 +39,7 @@ struct StatisticsView: View {
                                 Text(comic.title).lineLimit(2)
                                 Spacer()
                                 Text((comic.lastReadAt ?? .now).formatted(.relative(presentation: .numeric)))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.secondary)
                             }
                             .accessibilityElement(children: .combine)
                         }

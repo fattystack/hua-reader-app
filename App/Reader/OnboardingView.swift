@@ -63,7 +63,7 @@ struct OnboardingView: View {
                             .multilineTextAlignment(.center)
                         Text(step.text)
                             .font(.body)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.tertiary)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 32)

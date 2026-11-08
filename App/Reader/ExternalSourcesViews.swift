@@ -9,7 +9,7 @@ enum ExternalSources {
     /// A row's footnote, led by a red "18+" (or "Some 18+") when the package has adult content.
     static func detailLine(adult: String?, _ rest: Text) -> Text {
         guard let adult else { return rest.font(.footnote) }
-        return Text("\(Text(adult).foregroundStyle(.red).fontWeight(.semibold))\(Text(" · ").foregroundStyle(.secondary))\(rest)").font(.footnote)
+        return Text("\(Text(adult).foregroundStyle(Theme.destructive).fontWeight(.semibold))\(Text(" · ").foregroundStyle(Theme.secondary))\(rest)").font(.footnote)
     }
 
     /// Fetches off the main actor with a 20 second limit; failures surface as `ExternalRepoError`.
@@ -122,7 +122,7 @@ struct ExternalSourcesView: View {
                                     Text(repo.isNovelPlugins
                                          ? ExternalSources.count(repo.sourceCount, "novel source")
                                          : ExternalSources.count(repo.sourceCount(showAdult: showAdult), "source"))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.secondary)
                                 }
                             }
                         }
@@ -423,7 +423,7 @@ struct AddRepositoryView: View {
                         .buttonBorderShape(.capsule)
                     }
                     if loading { ProgressView() }
-                    if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("repoError") }
+                    if let error { Text(error).foregroundStyle(Theme.destructive).accessibilityIdentifier("repoError") }
                 } footer: {
                     Text("Paste the link to a repo.json or index file, or a novel plugin list.")
                 }
@@ -530,7 +530,7 @@ struct ExternalRepoDetailView: View {
             if repo.signingKeyChanged {
                 Section {
                     Label(ExternalInstallError.keyChanged.errorDescription ?? "", systemImage: "exclamationmark.shield")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.destructive)
                         .accessibilityIdentifier("keyChanged")
                 }
                 .listRowBackground(Theme.groupedRow)
@@ -552,7 +552,7 @@ struct ExternalRepoDetailView: View {
                                     Text(item.name)
                                     ExternalSources.detailLine(adult: item.adultTag,
                                                                Text([item.shortLanguage, item.versionName].filter { !$0.isEmpty }.joined(separator: " · "))
-                                                                   .foregroundStyle(.secondary))
+                                                                   .foregroundStyle(Theme.secondary))
                                 }
                                 Spacer()
                                 trailing(for: item)
@@ -590,7 +590,7 @@ struct ExternalRepoDetailView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(repo.name).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    Text(subtitle).font(.caption).foregroundStyle(Theme.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -619,9 +619,9 @@ struct ExternalRepoDetailView: View {
         if working.contains(item.packageName) {
             ProgressView().accessibilityLabel("Installing")
         } else if let record, !isOwn(record) {
-            Text("Installed from another repository").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            Text("Installed from another repository").font(.footnote).foregroundStyle(Theme.secondary).multilineTextAlignment(.trailing)
         } else if let record, !item.isUpdate(over: record.versionCode) {
-            Text("Installed · \(record.versionName)").font(.footnote).foregroundStyle(.secondary)
+            Text("Installed · \(record.versionName)").font(.footnote).foregroundStyle(Theme.secondary)
         } else {
             Button(record == nil ? "Install" : "Update") { install(item) }
                 .buttonStyle(.bordered)

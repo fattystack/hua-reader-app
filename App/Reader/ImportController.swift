@@ -215,7 +215,7 @@ struct ImportProgressOverlay: View {
                     .font(.headline)
                 Text(controller.title)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondary)
                     .lineLimit(2)
                 ProgressView(
                     value: controller.total > 0 ? Double(controller.done) : nil,
@@ -224,7 +224,7 @@ struct ImportProgressOverlay: View {
                 if controller.itemCount > 1 {
                     Text("Item \(controller.item) of \(controller.itemCount)")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondary)
                 }
             }
             .padding(20)

@@ -46,7 +46,7 @@ struct AdvancedSettingsView: View {
         Section {
             if let name = watched.folderName {
                 LabeledContent("Watched folder") {
-                    Text(name).foregroundStyle(.secondary).lineLimit(1)
+                    Text(name).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
                 Button("Check now") {
                     Task { await watched.check(importer: importer, context: modelContext) }
@@ -188,7 +188,7 @@ private struct NovelDefaultsSection: View {
                 HStack {
                     Text("Text size")
                     Spacer()
-                    Text("\(settings.size) pt").monospacedDigit().foregroundStyle(Color.secondary)
+                    Text("\(settings.size) pt").monospacedDigit().foregroundStyle(Theme.secondary)
                 }
             }
             .accessibilityValue("\(settings.size) points")
@@ -228,7 +228,7 @@ struct TitleLanguagesView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(TitleLanguages.name(code))
                                 if code == Self.device {
-                                    Text("Device language").font(.caption).foregroundStyle(.secondary)
+                                    Text("Device language").font(.caption).foregroundStyle(Theme.secondary)
                                 }
                             }
                             Spacer()
@@ -236,7 +236,7 @@ struct TitleLanguagesView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Theme.label)
                     .accessibilityAddTraits(selected.contains(code) ? .isSelected : [])
                 }
             } header: {
@@ -323,7 +323,7 @@ struct AboutView: View {
                 } label: {
                     LabeledContent("Reader Pro", value: pro.isPro ? "Active" : "Free")
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.label)
             }
             Section {
                 LabeledContent("Version", value: info("CFBundleShortVersionString", "1.0"))
@@ -357,7 +357,7 @@ struct CreditsView: View {
             Section {
                 Text(Credits.noCodeStatement)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondary)
             }
 
             Section {
@@ -371,13 +371,13 @@ struct CreditsView: View {
                         }
                         Text(project.note)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                         ForEach(project.copyright, id: \.self) { line in
                             Text(line).font(.footnote)
                         }
                         Text(project.url)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                             .textSelection(.enabled)
                     }
                     .accessibilityElement(children: .combine)
@@ -400,10 +400,10 @@ struct CreditsView: View {
                         }
                         Text("\(dependency.version) · \(dependency.copyright)")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                         Text(dependency.url)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                             .textSelection(.enabled)
                     }
                     .accessibilityElement(children: .combine)
@@ -422,10 +422,10 @@ struct CreditsView: View {
                         }
                         Text("\(library.version) · \(library.copyright)")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                         Text(library.url)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                             .textSelection(.enabled)
                     }
                     .accessibilityElement(children: .combine)
@@ -444,10 +444,10 @@ struct CreditsView: View {
                         }
                         Text("\(library.version) · \(library.copyright)")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                         Text(library.url)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                             .textSelection(.enabled)
                     }
                     .accessibilityElement(children: .combine)
@@ -477,7 +477,7 @@ private struct LicenseBadge: View {
     var body: some View {
         Text(text)
             .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.secondary)
     }
 }
 

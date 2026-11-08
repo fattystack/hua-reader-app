@@ -19,7 +19,7 @@ struct PaywallView: View {
                             .font(.title.weight(.semibold))
                         Text("Reading stays free. Pro adds more servers and extras.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.top, 8)
@@ -39,7 +39,7 @@ struct PaywallView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     if let message = store.errorMessage {
-                        Text(message).font(.footnote).foregroundStyle(.red)
+                        Text(message).font(.footnote).foregroundStyle(Theme.destructive)
                     }
                     if !store.isPro {
                         Button {
@@ -101,7 +101,7 @@ struct PaywallView: View {
                             .foregroundStyle(Theme.secondary)
                     }
                 }
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Text(detail).font(.subheadline).foregroundStyle(Theme.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -117,7 +117,7 @@ struct PaywallView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(planName(product)).font(.body.weight(.medium))
                             if let trial = trialText(product) {
-                                Text(trial).font(.subheadline).foregroundStyle(.secondary)
+                                Text(trial).font(.subheadline).foregroundStyle(Theme.secondary)
                             }
                         }
                         Spacer()
@@ -172,7 +172,7 @@ struct PaywallView: View {
         VStack(spacing: 6) {
             Text("Subscriptions renew automatically unless canceled at least 24 hours before the period ends. Manage or cancel in Settings > Apple Account > Subscriptions. Payment is charged to your Apple Account. Lifetime is a one-time purchase.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
             Link("Terms of use (Apple standard EULA)",
                  destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)

@@ -15,7 +15,7 @@ struct TrackingView: View {
                     HStack {
                         Text(tracking.service.name)
                         Spacer()
-                        if tracking.isSignedIn { Text("Signed in").foregroundStyle(.secondary) }
+                        if tracking.isSignedIn { Text("Signed in").foregroundStyle(Theme.secondary) }
                     }
                     if tracking.isSignedIn {
                         Button("Sign out", role: .destructive) { tracking.signOut() }
@@ -111,7 +111,7 @@ private struct TrackingServiceList: View {
                 }
             } else {
                 ThemedList {
-                    if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
+                    if let errorMessage { Text(errorMessage).foregroundStyle(Theme.secondary) }
                     ForEach(results, id: \.id) { entry in
                         Button { tracking.setLink(series: series, entry: entry) } label: { entryRow(entry, linked: false) }
                             .buttonStyle(.plain)
@@ -138,7 +138,7 @@ private struct TrackingServiceList: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.body).lineLimit(2)
                 let count = entry.totalChapters.map { "\($0) chapters" } ?? "Ongoing"
-                Text(entry.format == .novel ? "Novel, \(count)" : count).font(.subheadline).foregroundStyle(.secondary)
+                Text(entry.format == .novel ? "Novel, \(count)" : count).font(.subheadline).foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 0)
             if linked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).accessibilityHidden(true) }

@@ -81,9 +81,9 @@ struct ReaderOptionLink<Destination: View>: View {
     var body: some View {
         NavigationLink(destination: destination) {
             HStack {
-                Text(title).foregroundStyle(Color.primary)
+                Text(title).foregroundStyle(Theme.label)
                 Spacer()
-                Text(value).foregroundStyle(Color.secondary)
+                Text(value).foregroundStyle(Theme.secondary)
             }
             .contentShape(Rectangle())
         }

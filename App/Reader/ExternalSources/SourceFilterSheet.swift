@@ -406,7 +406,7 @@ private struct FilterBox: View {
                 switch state {
                 case .any:
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(.tertiaryLabel), lineWidth: 2)
+                        .strokeBorder(Theme.chevron, lineWidth: 2)
                 case .include:
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onAccent)
                 case .exclude:

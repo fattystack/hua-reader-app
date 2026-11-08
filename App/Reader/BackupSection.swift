@@ -54,7 +54,7 @@ struct BackupSection: View {
                     if let progress, progress.total > 0 {
                         ProgressView(value: Double(progress.done), total: Double(progress.total))
                         Text("\(working) \(progress.done) of \(progress.total)")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(Theme.secondary)
                     } else {
                         ProgressView(working)
                     }

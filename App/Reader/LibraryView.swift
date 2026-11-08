@@ -54,12 +54,7 @@ struct LibraryView: View {
     private var filter: CategoryFilter { CategoryFilter.from(storageKey: filterRaw) }
 
     /// Three columns on iPhone; iPad keeps a flowing grid of about the same cover size.
-    private var columns: [GridItem] {
-        if sizeClass == .compact {
-            return Array(repeating: GridItem(.flexible(), spacing: Theme.gridColumnGap), count: 3)
-        }
-        return [GridItem(.adaptive(minimum: 104, maximum: 160), spacing: Theme.gridColumnGap)]
-    }
+    private var columns: [GridItem] { Theme.coverGridColumns(sizeClass) }
 
     var body: some View {
         let state = screen
@@ -175,7 +170,7 @@ struct LibraryView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(line)
                             .font(.footnote)
-                            .foregroundStyle(.primary.opacity(0.85))
+                            .foregroundStyle(Theme.label.opacity(0.85))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button("Clear", action: clearFilters)
                             .font(.footnote.weight(.semibold))
@@ -459,7 +454,7 @@ struct LibraryView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.thumbRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(series.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(series.listStatus).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Text(series.listStatus).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
                 Text(series.sourceDetail).font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
                 HStack(spacing: 8) {
                     Capsule()
@@ -483,7 +478,7 @@ struct LibraryView: View {
             listBadge(series)
         }
         .padding(.vertical, 8)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.margin)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(listLabel(series, blocked: entry.blocked))
@@ -512,7 +507,7 @@ struct LibraryView: View {
         } else if series.total > 0, series.started {
             Image(systemName: "checkmark")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(.tertiaryLabel))
+                .foregroundStyle(Theme.chevron)
                 .frame(minWidth: 24, minHeight: 22)
                 .accessibilityHidden(true)
         }
@@ -1231,7 +1226,7 @@ struct LocalSeriesView: View {
                         Text(comic.title).font(.body.weight(.semibold)).lineLimit(2)
                         Text(comic.progress.label)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
                 .accessibilityElement(children: .combine)

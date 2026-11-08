@@ -47,7 +47,7 @@ struct ChromeIconButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.primary)
+        .foregroundStyle(Theme.label)
         .modifier(CircleChrome(bar: bar, bare: bare))
         .disabled(disabled)
         .accessibilityLabel(label)
@@ -485,7 +485,7 @@ struct ReaderSettingsSheet: View {
                 dismiss()
                 jump(index)
             }
-            .foregroundStyle(Color.primary)
+            .foregroundStyle(Theme.label)
             .listRowBackground(Theme.groupedRow)
         }
         .themedList()
@@ -777,11 +777,11 @@ struct ReaderChapterListPage: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ChapterNavigation.displayTitle(link.title))
-                                .foregroundStyle(Color.primary)
+                                .foregroundStyle(Theme.label)
                             if let detail = detail(link) {
                                 Text(detail)
                                     .font(.footnote)
-                                    .foregroundStyle(Color.secondary)
+                                    .foregroundStyle(Theme.secondary)
                             }
                         }
                         Spacer()
@@ -827,10 +827,10 @@ struct ReaderMenuRow<Value: Hashable>: View {
             }
         } label: {
             HStack {
-                Text(title).foregroundStyle(Color.primary)
+                Text(title).foregroundStyle(Theme.label)
                 Spacer()
-                // Color, not .secondary: inside a Menu label .secondary takes the tint.
-                Text(label(selection)).foregroundStyle(Color.secondary)
+                // A Color, not the .secondary style: inside a Menu label .secondary takes the tint.
+                Text(label(selection)).foregroundStyle(Theme.secondary)
             }
             .contentShape(Rectangle())
         }

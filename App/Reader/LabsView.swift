@@ -24,7 +24,7 @@ struct LabsView: View {
             Section {
                 Text("Labs features are early. They may change, and progress recorded in them may not carry over.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondary)
             }
         }
         .navigationTitle("Labs")

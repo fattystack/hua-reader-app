@@ -66,14 +66,14 @@ struct MigrateTargetView: View {
             ForEach(groups ?? [], id: \.id) { group in
                 Section(group.name) {
                     if let error = group.error {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.secondary)
                     }
                     ForEach(group.items) { hit in
                         Button { chosen = hit } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(hit.title).lineLimit(2)
                                 if let subtitle = hit.subtitle {
-                                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
                                 }
                             }
                             .accessibilityElement(children: .combine)
