@@ -195,20 +195,15 @@ import Testing
         #expect(ContentType(stored: "junk") == .manga)
         #expect(ContentType.manga.stored == "")
         #expect(ContentType.novel.stored == "novel")
-        let defaults = UserDefaults(suiteName: "NovelTests-labs-\(UUID().uuidString)")!
-        #expect(!Labs.novelsEnabled(defaults))
-        defaults.set(true, forKey: Labs.novelsKey)
-        #expect(Labs.novelsEnabled(defaults))
     }
 
-    @Test func importKindsAndWatchedFolderFollowTheSwitch() {
-        #expect(PageList.kind(forFileName: "Book.EPUB") == .unsupported("Book.EPUB: unsupported file type. Use CBZ, ZIP, PDF or images."))
-        #expect(PageList.kind(forFileName: "Book.epub", epub: true) == .epub)
-        #expect(PageList.kind(forFileName: "Book.cbz", epub: true) == .archive)
+    @Test func importKindsAndWatchedFolderIncludeEPUB() {
+        #expect(PageList.kind(forFileName: "Book.EPUB") == .epub)
+        #expect(PageList.kind(forFileName: "Book.epub") == .epub)
+        #expect(PageList.kind(forFileName: "Book.cbz") == .archive)
         let date = Date(timeIntervalSince1970: 1_000)
         let files = [WatchedFile(name: "novel.epub", size: 1, modified: date), WatchedFile(name: "comic.cbz", size: 1, modified: date)]
-        #expect(WatchedFolder.newFiles(files, seen: []).map(\.name) == ["comic.cbz"])
-        #expect(WatchedFolder.newFiles(files, seen: [], epub: true).map(\.name) == ["comic.cbz", "novel.epub"])
+        #expect(WatchedFolder.newFiles(files, seen: []).map(\.name) == ["comic.cbz", "novel.epub"])
     }
 
     @Test func librarySplitsMangaAndNovels() {

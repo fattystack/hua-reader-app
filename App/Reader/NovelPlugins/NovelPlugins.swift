@@ -3,7 +3,6 @@ import ReaderCore
 import SwiftData
 
 /// Novel plugins (LNReader format): repositories, installed scripts, and their files on disk.
-/// Everything here is behind More > Labs > Light novels.
 enum NovelPlugins {
     /// `SavedSeries.externalPkg` for a novel from a plugin is this prefix plus the plugin id.
     static let packagePrefix = "lnreader:"

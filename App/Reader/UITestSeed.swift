@@ -34,7 +34,7 @@ enum UITestSeed {
         }
         let history = arguments.contains("-UITestSeedHistory")
         let large = arguments.contains("-UITestSeedLarge")
-        // `-UITestSeedNovel`: the three comics plus a generated EPUB, with Labs > Light novels switched on.
+        // `-UITestSeedNovel`: the three comics plus a generated EPUB.
         let novel = arguments.contains("-UITestSeedNovel")
         let seed = history || novel || arguments.contains("-UITestSeedLibrary")
         let onboarding = arguments.contains("-UITestShowOnboarding")
@@ -57,10 +57,9 @@ enum UITestSeed {
             try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(saved))
         }
         try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: "NovelDetails", directoryHint: .isDirectory))
-        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderDefaultDirection.pagedLTRKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey, Labs.novelsKey, NovelReaderSettings.key] {
+        for key in ["librarySort", "categoryFilter", "appearance", "libraryGrid", "libraryUnreadOnly", "librarySource", LibraryScreenState.storageKey, "watchedFolderBookmark", "watchedFolderSeen", "updatesCheckedAt", Privacy.incognitoKey, TitleLanguages.languagesKey, TitleLanguages.hideOriginalKey, BrowseSourceMemory.pinnedKey, NightLight.enabledKey, NightLight.warmthKey, ReaderDisplaySettings.backgroundKey, ReaderDisplaySettings.brightnessKey, ReaderDisplaySettings.keepAwakeKey, ReaderDisplaySettings.spreadsKey, ReadingMode.defaultPreferenceKey, ReaderDefaultDirection.pagedLTRKey, ReaderScale.key, ReaderTapLayout.key, PageLayoutSettings.sidePaddingKey, PageLayoutSettings.cropBordersKey, NovelReaderSettings.key] {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        if novel { UserDefaults.standard.set(true, forKey: Labs.novelsKey) }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(RemoteReaderView.modeDefaultsKey("")) || key.hasPrefix(ReaderSessionSettings.keyPrefix) {
             UserDefaults.standard.removeObject(forKey: key)
         }

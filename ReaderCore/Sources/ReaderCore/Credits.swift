@@ -90,8 +90,8 @@ public enum Credits {
         ),
     ]
 
-    /// JavaScript libraries bundled into the novel plugin runtime (App/NovelPluginRuntime), which runs only while
-    /// More > Labs > Light novels is on. Their dependencies' licenses are in Licenses/novel-runtime-LICENSES.txt too.
+    /// JavaScript libraries bundled into the novel plugin runtime (App/NovelPluginRuntime), which runs novel sources.
+    /// Their dependencies' licenses are in Licenses/novel-runtime-LICENSES.txt too.
     public static let scriptLibraries: [DependencyCredit] = [
         DependencyCredit(
             name: "cheerio", version: "1.0.0-rc.12", license: "MIT",

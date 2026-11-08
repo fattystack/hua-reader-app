@@ -63,8 +63,8 @@ dependencies are not listed here.
 ### Novel source runtime
 
 The novel plugin runtime (`App/NovelPluginRuntime`, built into
-`dist/lnreader-runtime.js`) runs LNReader-format novel sources. It is used only
-while More → Labs → Light novels is on. It bundles these JavaScript libraries:
+`dist/lnreader-runtime.js`) runs LNReader-format novel sources. It bundles these
+JavaScript libraries:
 
 | Library | Version | License | Copyright |
 | --- | --- | --- | --- |

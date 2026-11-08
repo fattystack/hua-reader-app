@@ -3,11 +3,11 @@ import SwiftData
 import SwiftUI
 
 extension OPDSEntry {
-    /// What a download of this entry fetches: the archive if there is one, then a PDF, else a single image.
+    /// What a download of this entry fetches: the archive if there is one, then a PDF, then a single image, else an EPUB.
     var downloadAcquisition: OPDSAcquisition? {
         acquisitions.first { $0.kind == .archive } ?? acquisitions.first { $0.kind == .pdf }
             ?? acquisitions.first { $0.kind == .image }
-            ?? (Labs.novelsEnabled() ? acquisitions.first { $0.kind == .epub } : nil)
+            ?? acquisitions.first { $0.kind == .epub }
     }
 }
 

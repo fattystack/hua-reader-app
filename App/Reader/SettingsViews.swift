@@ -131,11 +131,10 @@ struct ReaderDefaultsView: View {
     @Environment(ProStore.self) private var pro
     @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
-    @AppStorage(Labs.novelsKey) private var novels = false
 
     var body: some View {
         ReaderSettingsPage {
-            if novels { NovelDefaultsSection() }
+            NovelDefaultsSection()
             Section {
                 HStack {
                     Image(systemName: "sun.min").accessibilityHidden(true)
@@ -159,7 +158,7 @@ struct ReaderDefaultsView: View {
     }
 }
 
-/// More > Reader, with Labs > Light novels on: the novel reader's page turn, theme and type, the same settings
+/// More > Reader: the novel reader's page turn, theme and type, the same settings
 /// its Aa sheet edits. They apply to every novel.
 private struct NovelDefaultsSection: View {
     @State private var settings = NovelReaderSettings.load(from: .standard)
@@ -457,7 +456,7 @@ struct CreditsView: View {
             } header: {
                 Text("Novel source runtime")
             } footer: {
-                Text("Bundled for novel sources in Labs, with the libraries they use.")
+                Text("Bundled for novel sources, with the libraries they use.")
             }
 
             Section {

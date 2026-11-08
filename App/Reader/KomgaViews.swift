@@ -363,9 +363,8 @@ struct KomgaBooksView: View {
     }
 
     /// An EPUB has no pages to stream: a downloaded copy opens in the novel reader, otherwise it is fetched first.
-    /// With novels off, it goes to the page reader as before.
     private func open(_ book: KomgaBook) {
-        if book.isEPUB, Labs.novelsEnabled() {
+        if book.isEPUB {
             if let local = seriesComics[DownloadItem.stem(of: book.title)] {
                 openComic = local.id
             } else {

@@ -30,11 +30,9 @@ struct BrowseView: View {
     @Query(sort: \InstalledExtensionRecord.name) private var allInstalled: [InstalledExtensionRecord]
     private var installed: [InstalledExtensionRecord] { allInstalled.filter(\.hasFile) }
     @Query(sort: \InstalledNovelPluginRecord.name) private var allNovelPlugins: [InstalledNovelPluginRecord]
-    @AppStorage(Labs.novelsKey) private var novelsOn = false
-    /// Installed novel plugins, shown only while More > Labs > Light novels is on.
+    /// Installed novel plugins.
     private var novelPlugins: [InstalledNovelPluginRecord] {
-        guard novelsOn else { return [] }
-        return allNovelPlugins.filter(\.hasFile).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        allNovelPlugins.filter(\.hasFile).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     @Environment(ProStore.self) private var pro
     @State private var showAddServer = false
