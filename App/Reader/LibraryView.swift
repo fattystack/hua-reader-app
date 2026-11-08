@@ -392,7 +392,7 @@ struct LibraryView: View {
     }
 
     /// v4 card: the cover with its unread pill, then the title under it. The cover and title are the card. The pill is
-    /// gold with the new chapters a refresh found since the series was last opened, else quiet with every unread one.
+    /// pink with the new chapters a refresh found since the series was last opened, else quiet with every unread one.
     @ViewBuilder
     private func gridCard(_ entry: LibraryEntry, display: LibraryDisplay) -> some View {
         let series = entry.series
@@ -490,7 +490,7 @@ struct LibraryView: View {
         .accessibilityHint(hint(entry))
     }
 
-    /// New chapters in a gold pill, as on the grid cover; else the unread count in a raised pill; a faint check once
+    /// New chapters in a pink pill, as on the grid cover; else the unread count in a raised pill; a faint check once
     /// everything is read; nothing when the chapter count is unknown.
     @ViewBuilder
     private func listBadge(_ series: LibrarySeries) -> some View {
@@ -738,7 +738,7 @@ struct LibraryView: View {
         joined(series.title, newLabel(series), series.listStatus, series.onHold ? "On hold" : nil, series.sourceDetail, blocked)
     }
 
-    /// "2 new chapters", read first, as the gold pill is what the card leads with.
+    /// "2 new chapters", read first, as the pink pill is what the card leads with.
     private func newLabel(_ series: LibrarySeries) -> String? {
         guard series.newChapters > 0 else { return nil }
         return "\(series.newChapters) new \(series.newChapters == 1 ? "chapter" : "chapters")"

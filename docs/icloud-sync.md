@@ -4,7 +4,7 @@ The plan for syncing Reader across a person's devices with iCloud: what syncs no
 
 ## Status
 
-The plumbing is in place and is off in every build unless you switch it on (see "Turning it on" below). The SwiftData models are CloudKit-compatible: every attribute has a default, the one relationship is optional with an inverse, and nothing uses `@Attribute(.unique)`. With the build switch on and **More > Labs > iCloud sync** set, the main store mirrors to the private CloudKit database `iCloud.com.fattystack.mangoreader`.
+The plumbing is in place and is off in every build unless you switch it on (see "Turning it on" below). The SwiftData models are CloudKit-compatible: every attribute has a default, the one relationship is optional with an inverse, and nothing uses `@Attribute(.unique)`. With the build switch on and **More > Labs > iCloud sync** set, the main store mirrors to the private CloudKit database `iCloud.com.fattystack.huareader`.
 
 It is **not ready to ship**. The gaps below would show up as broken rows and duplicates on a second device.
 
@@ -13,7 +13,7 @@ It is **not ready to ship**. The gaps below would show up as broken rows and dup
 This needs a paid Apple Developer team. A free Personal Team cannot sign the iCloud entitlement.
 
 1. Use the paid team for the **Reader** target. `scripts/update.sh` saves it to `App/Local.xcconfig`.
-2. In the [developer portal](https://developer.apple.com/account/resources/identifiers/list/cloudContainer), create the iCloud container `iCloud.com.fattystack.mangoreader`. Xcode's automatic signing can also create it the first time it signs with the entitlement.
+2. In the [developer portal](https://developer.apple.com/account/resources/identifiers/list/cloudContainer), create the iCloud container `iCloud.com.fattystack.huareader`. Xcode's automatic signing can also create it the first time it signs with the entitlement.
 3. Add one line to `App/Local.xcconfig`:
 
    ```

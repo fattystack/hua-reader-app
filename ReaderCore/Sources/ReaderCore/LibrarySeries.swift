@@ -277,7 +277,7 @@ public struct LibrarySeries: Equatable, Sendable, Identifiable {
     /// Chapter number shown as "Ch. X of Y". 0 when the series has not been opened.
     public var read: Int
     public var finishedChapters: Int
-    /// Chapters a refresh found since the series was last opened, still unread: the gold badge (`NewChapters`).
+    /// Chapters a refresh found since the series was last opened, still unread: the pink badge (`NewChapters`).
     public var newChapters: Int
     public var onHold: Bool
     public var chapterIDs: [String]

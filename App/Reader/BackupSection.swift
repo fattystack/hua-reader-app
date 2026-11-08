@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let readerBackup = UTType(exportedAs: "com.fattystack.mangoreader.backup")
+    static let readerBackup = UTType(exportedAs: "com.fattystack.huareader.backup")
 }
 
 struct BackupSection: View {
@@ -95,7 +95,7 @@ struct BackupSection: View {
     }
 
     private enum ImportKind {
-        /// Reader's own backup (.mangobk, or .mrbackup from before the rename).
+        /// Reader's own backup (.huabk, or .mangobk and .mrbackup from before the renames).
         case reader
         case mihon
         case lnreader
@@ -111,7 +111,7 @@ struct BackupSection: View {
     }
 
     private var footer: String {
-        "\(Self.whereBackupsGo) A backup (.mangobk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
+        "\(Self.whereBackupsGo) A backup (.huabk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
     }
 
     /// The restore summary, then each repository the backup lists with its address and signing key, so the user sees

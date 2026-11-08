@@ -3,6 +3,16 @@
     {
       "filename" : "Logo.svg",
       "idiom" : "universal"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "Logo-Dark.svg",
+      "idiom" : "universal"
     }
   ],
   "info" : {

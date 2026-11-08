@@ -26,7 +26,7 @@ import Testing
     }
 
     @Test func theFirstCountAndAShorterListAreNotNew() {
-        // 0 is an unknown count: a series' first answer must not turn every chapter gold.
+        // 0 is an unknown count: a series' first answer must not turn every chapter pink.
         #expect(NewChapters.baseline(nil, refreshedFrom: 0, to: 40) == nil)
         #expect(NewChapters.baseline(nil, refreshedFrom: 40, to: 38) == nil)
         #expect(NewChapters.baseline(nil, refreshedFrom: 40, to: 40) == nil)

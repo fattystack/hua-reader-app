@@ -190,8 +190,8 @@ extension BackupError: LocalizedError {
     }
 }
 
-/// A `.mangobk` is a ZIP holding `backup.json` and `covers/<comic id>`. Backups made before the rename end in `.mrbackup`
-/// and are the same file.
+/// A `.huabk` is a ZIP holding `backup.json` and `covers/<comic id>`. Backups made before the renames end in `.mangobk` or
+/// `.mrbackup` and are the same file.
 public enum BackupArchive {
     public static let maxJSONBytes: UInt64 = 32 * 1024 * 1024
     public static let maxCoverBytes: UInt64 = 20 * 1024 * 1024
@@ -283,11 +283,11 @@ extension BackupArchive {
     public static let folderName = "Backups"
 
     /// The extension Create backup gives its files.
-    public static let fileExtension = "mangobk"
-    /// The extension backups had before `fileExtension`. Restore still opens them.
-    public static let legacyFileExtension = "mrbackup"
+    public static let fileExtension = "huabk"
+    /// The extensions backups had before `fileExtension`, newest first. Restore still opens them.
+    public static let legacyFileExtensions = ["mangobk", "mrbackup"]
 
-    /// "Reader 2026-11-05.mangobk" for the day of `date`, then "Reader 2026-11-05 2.mangobk" and on while `isTaken`
+    /// "Reader 2026-11-05.huabk" for the day of `date`, then "Reader 2026-11-05 2.huabk" and on while `isTaken`
     /// says a name is used, so a second backup on the same day never replaces the first. Gregorian whatever the device
     /// calendar, so a Japanese or Buddhist calendar doesn't put an era year in the name; the day is still the local one.
     /// `prefix` and `fileExtension` name other files saved beside backups, such as an LNReader export.

@@ -64,14 +64,14 @@ targets:
           [[ $want == "$have" ]] || { echo "error: Engine out of date: run scripts/update.sh"; exit 1; }
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.huareader
         PRODUCT_NAME: Reader
         # Both empty unless App/Local.xcconfig sets READER_ICLOUD = YES (see Signing.xcconfig).
         CODE_SIGN_ENTITLEMENTS: $(READER_ICLOUD_ENTITLEMENTS_$(READER_ICLOUD))
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(READER_ICLOUD_CONDITION_$(READER_ICLOUD))
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Reader/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Reader
+        INFOPLIST_KEY_CFBundleDisplayName: Hua Reader
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -92,7 +92,7 @@ targets:
         product: ReaderCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.huareader.tests
         GENERATE_INFOPLIST_FILE: YES
   ReaderUITests:
     type: bundle.ui-testing
@@ -103,7 +103,7 @@ targets:
       - target: Reader
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.mangoreader.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.fattystack.huareader.uitests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   Reader:

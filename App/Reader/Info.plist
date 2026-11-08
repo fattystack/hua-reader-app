@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.fattystack.mangoreader.chapter-refresh</string>
+		<string>com.fattystack.huareader.chapter-refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
@@ -25,7 +25,7 @@
 	</dict>
 	<key>NSUbiquitousContainers</key>
 	<dict>
-		<key>iCloud.com.fattystack.mangoreader</key>
+		<key>iCloud.com.fattystack.huareader</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
@@ -43,7 +43,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.fattystack.mangoreader.backup</string>
+			<string>com.fattystack.huareader.backup</string>
 			<key>UTTypeDescription</key>
 			<string>Reader backup</string>
 			<key>UTTypeConformsTo</key>
@@ -55,6 +55,7 @@
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
+					<string>huabk</string>
 					<string>mangobk</string>
 					<string>mrbackup</string>
 				</array>
@@ -65,7 +66,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.fattystack.mangoreader.tachibk</string>
+			<string>com.fattystack.huareader.tachibk</string>
 			<key>UTTypeDescription</key>
 			<string>Mihon backup</string>
 			<key>UTTypeConformsTo</key>
@@ -82,7 +83,7 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.fattystack.mangoreader.cbz</string>
+			<string>com.fattystack.huareader.cbz</string>
 			<key>UTTypeDescription</key>
 			<string>Comic book archive</string>
 			<key>UTTypeConformsTo</key>
@@ -113,7 +114,7 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.fattystack.mangoreader.cbz</string>
+				<string>com.fattystack.huareader.cbz</string>
 				<string>public.zip-archive</string>
 				<string>com.adobe.pdf</string>
 			</array>
