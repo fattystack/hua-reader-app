@@ -115,7 +115,7 @@ private struct WelcomePage: View {
                 .accessibilityHidden(true)
             if textShown {
                 VStack(spacing: 10) {
-                    Text("Welcome to Reader")
+                    Text("Welcome to Hua Reader")
                         .font(.largeTitle.weight(.bold))
                     Text("Read the comics and manga you already have. A few screens to get you set up.")
                         .font(.body)

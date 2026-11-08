@@ -100,7 +100,7 @@ final class AppearanceTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Fixture Volume 1, Unread"].waitForExistence(timeout: 10))
         expectDark(dark, "Series page")
         if dark {
-            // The page takes its accent from the cover, so Continue is the cover's coral, not the app's amber.
+            // The page takes its accent from the cover, so Continue is the cover's coral, not the app's pink.
             let resume = app.buttons.matching(NSPredicate(
                 format: "label BEGINSWITH 'Start reading' OR label BEGINSWITH 'Continue' OR label BEGINSWITH 'Read again'"
             )).firstMatch

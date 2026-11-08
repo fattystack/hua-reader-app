@@ -35,7 +35,7 @@ struct LaunchSplash: View {
         // The Appearance setting, from the first frame: Dark shows the grey page even when the system is Light.
         .environment(\.colorScheme, AppearancePreference(rawValue: appearanceRaw)?.colorScheme ?? systemScheme)
         .accessibilityElement()
-        .accessibilityLabel("Reader")
+        .accessibilityLabel("Hua Reader")
         // VoiceOver stays on the splash rather than reaching the Library behind it.
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("launch-splash")

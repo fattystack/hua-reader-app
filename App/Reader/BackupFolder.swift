@@ -14,7 +14,7 @@ enum BackupFolder {
         var folder: URL { file.deletingLastPathComponent() }
     }
 
-    /// Moves a finished backup from `temporary` into the folder, named for the day ("Reader 2026-11-05.mangobk").
+    /// Moves a finished backup from `temporary` into the folder, named for the day ("Reader 2026-11-05.huabk").
     /// `prefix` and `fileExtension` name other files kept beside the backups, such as an LNReader export. Looking up
     /// and writing to iCloud can block, so call this off the main actor.
     static func save(

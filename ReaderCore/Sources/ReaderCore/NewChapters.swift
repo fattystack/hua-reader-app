@@ -1,11 +1,11 @@
 import Foundation
 
-/// The gold badge on a Library cover: chapters a refresh found since the series was last looked at, still unread.
+/// The pink badge on a Library cover: chapters a refresh found since the series was last looked at, still unread.
 ///
 /// A series keeps one number for it, its baseline: the chapter count from before a refresh added chapters. Nil means
 /// caught up, nothing new. Opening the series page or reading it clears the baseline; a refresh that adds chapters to
 /// a caught-up series sets it to the count from before them. Stores written before the baseline existed have none, so
-/// no series turns gold on the first launch after an update.
+/// no series turns pink on the first launch after an update.
 public enum NewChapters {
     /// How many chapters the badge counts: those past the baseline, never more than are unread (chapters marked read
     /// from a series' page or another device leave it).

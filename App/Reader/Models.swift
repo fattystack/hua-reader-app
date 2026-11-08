@@ -206,7 +206,7 @@ final class SavedSeries {
     /// An extension series' chapters opened and not finished, with the page and page count each was left on
     /// (`ChapterReadLog.storedPages`). Kept apart from `readChapterIDs` so a page turn does not rewrite the read list.
     var chapterPagesData: Data?
-    /// The chapter count from before a refresh added chapters, for the gold badge on the Library cover; nil once the
+    /// The chapter count from before a refresh added chapters, for the pink badge on the Library cover; nil once the
     /// series page or its reader has shown them (`NewChapters`). Optional so stores migrate with every series caught up.
     var newChaptersBaseline: Int?
 

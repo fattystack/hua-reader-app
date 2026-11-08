@@ -40,7 +40,7 @@ struct LibrarySectionTitle: View {
 }
 
 /// Hangs from the Library's title in place of a system menu: a card on the app's own surfaces with a row for Manga and
-/// one for Novels, each with how many series it holds. The side showing sits on the raised surface with an amber icon and
+/// one for Novels, each with how many series it holds. The side showing sits on the raised surface with an accent icon and
 /// check, the way the category pills mark theirs. A tap on a row switches sides; a tap anywhere else closes it.
 ///
 /// Lay it over the whole NavigationStack, so the card draws over the bar and the content and the tap that closes it can

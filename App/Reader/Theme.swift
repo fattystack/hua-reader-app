@@ -26,14 +26,16 @@ enum Theme {
     static let bodyText = adaptive(dark: 0xD2D2D6, light: 0x3A3A3C)
     static let chevron = adaptive(dark: 0x68686C, light: 0xC7C7CC)
     /// One primary action per screen, progress, unread dots. Keep it in step with the AccentColor asset.
-    /// Amber; the light value keeps 4.5:1 against a white page and against black `onAccent` text.
+    /// Blossom pink from the app icon: Dark is the icon's dark ring, #DA6186 (4.9:1 on the grey page, 6:1 under black).
+    /// Light is the icon's light ring, #C64163, lifted a hair to #C84768 so it keeps 4.5:1 against a white page and
+    /// against black `onAccent` text at once; the ring itself reads at 4.3:1 under black.
     /// A series page swaps in its cover's colour through `seriesAccent`.
-    static let accent = adaptive(dark: 0xFFB547, light: 0xA86500)
+    static let accent = adaptive(dark: 0xDA6186, light: 0xC84768)
     /// Text and glyphs on the accent: the page colour in Dark, black in Light.
     static let onAccent = adaptive(dark: darkPageHex, light: 0x000000)
     /// The dark-appearance accent as a fixed colour, for chrome that always sits on black: the chapter-end ring and the tap-zone hint.
-    static let accentFixed = fixed(0xFFB547)
-    /// Text on `accentFixed`: the new-chapters pill on a Library cover, gold whatever the appearance.
+    static let accentFixed = fixed(0xDA6186)
+    /// Text on `accentFixed`: the new-chapters pill on a Library cover, pink whatever the appearance.
     static let onAccentFixed = fixed(0x000000)
 
     static let tabBarFill = adaptive(dark: 0x343436, light: 0xFFFFFF, alpha: 0.82)
