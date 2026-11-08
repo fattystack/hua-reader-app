@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 
 extension UTType {
     static let readerBackup = UTType(exportedAs: "com.fattystack.huareader.backup")
+    /// Backups from before the rename to Hua Reader (.mangobk, .mrbackup). Imported, not exported, so a Mango Reader
+    /// build still on the device can own the type: whichever declaration iOS picks, the file has this identifier.
+    static let legacyReaderBackup = UTType(importedAs: "com.fattystack.mangoreader.backup")
 }
 
 struct BackupSection: View {
@@ -102,9 +105,9 @@ struct BackupSection: View {
 
         var contentTypes: [UTType] {
             switch self {
-            case .reader: [.readerBackup]
+            case .reader: [.readerBackup, .legacyReaderBackup]
             // Older Tachiyomi backups end in .proto.gz.
-            case .mihon: [.mihonBackup, .gzip]
+            case .mihon: [.mihonBackup, .gzip] + [UTType.legacyMihonBackup].compactMap { $0 }
             case .lnreader: [.zip]
             }
         }

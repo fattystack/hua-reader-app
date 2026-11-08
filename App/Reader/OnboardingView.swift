@@ -115,8 +115,11 @@ private struct WelcomePage: View {
                 .accessibilityHidden(true)
             if textShown {
                 VStack(spacing: 10) {
-                    Text("Welcome to Hua Reader")
+                    // Broken before the name, so it sits inside the side margins as two even lines rather than
+                    // running edge to edge or leaving "Reader" alone on a second line.
+                    Text("Welcome to\nHua Reader")
                         .font(.largeTitle.weight(.bold))
+                        .accessibilityLabel("Welcome to Hua Reader")
                     Text("Read the comics and manga you already have. A few screens to get you set up.")
                         .font(.body)
                         // Tertiary, not secondary: body text keeps 4.5:1 on the page in both appearances.
