@@ -37,7 +37,7 @@ public struct DependencyCredit: Equatable, Sendable {
 public enum Credits {
     public static let noCodeStatement =
         "Mango Reader's design and feature set were inspired by Mihon and Komikku. No code from those " +
-        "projects is included: Reader is a separate iOS app, written from scratch. It uses none of " +
+        "projects is included: Mango Reader is a separate iOS app, written from scratch. It uses none of " +
         "their source code, assets, names, or logos, and they are not affiliated with it."
 
     /// Neither upstream repository ships a NOTICE file; the copyright lines come from their READMEs.

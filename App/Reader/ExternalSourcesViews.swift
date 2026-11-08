@@ -446,7 +446,7 @@ struct AddRepositoryView: View {
                     } header: {
                         Text("Found")
                     } footer: {
-                        Text("Novel sources are scripts. Each runs in a sandbox and can reach the web only through Reader.")
+                        Text("Novel sources are scripts. Each runs in a sandbox and can reach the web only through Mango Reader.")
                     }
                 }
                 if let found {

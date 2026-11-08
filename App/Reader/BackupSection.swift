@@ -212,7 +212,7 @@ struct BackupSection: View {
 
     /// The folder as the Files app names it.
     private static func place(inICloud: Bool) -> String {
-        inICloud ? "iCloud Drive › Reader › Backups" : "\(onMyDevice) › Reader › Backups"
+        inICloud ? "iCloud Drive › Mango Reader › Backups" : "\(onMyDevice) › Mango Reader › Backups"
     }
 
     private static var onMyDevice: String {
@@ -221,8 +221,8 @@ struct BackupSection: View {
 
     private static var whereBackupsGo: String {
         CloudSync.isAvailable
-            ? "Create backup saves to iCloud Drive › Reader › Backups, or to \(onMyDevice) › Reader › Backups when iCloud Drive is off."
-            : "Create backup saves to \(onMyDevice) › Reader › Backups in the Files app."
+            ? "Create backup saves to iCloud Drive › Mango Reader › Backups, or to \(onMyDevice) › Mango Reader › Backups when iCloud Drive is off."
+            : "Create backup saves to \(onMyDevice) › Mango Reader › Backups in the Files app."
     }
 
     private func restore(from source: URL) async {

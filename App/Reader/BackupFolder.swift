@@ -1,8 +1,8 @@
 import Foundation
 import ReaderCore
 
-/// Where Create backup saves, without asking: Backups in Reader's iCloud Drive folder when this build has iCloud and
-/// the device is signed in to iCloud Drive, otherwise Backups in Reader's On My iPhone folder (Documents is shown in
+/// Where Create backup saves, without asking: Backups in Mango Reader's iCloud Drive folder when this build has iCloud and
+/// the device is signed in to iCloud Drive, otherwise Backups in Mango Reader's On My iPhone folder (Documents is shown in
 /// Files through `UIFileSharingEnabled`). Both are folders the user can open in the Files app.
 enum BackupFolder {
     struct Saved: Sendable {
