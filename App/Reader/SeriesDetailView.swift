@@ -248,8 +248,9 @@ struct SeriesDetailView: View {
     private var pageList: some View {
         let anchor = zoomAnchor
         let actions = chapterActions
+        let shown = shownChapters
         // Every page redraw lands the newest items here, so a row that was not redrawn still acts on them.
-        actions.items = chapters
+        actions.items = shown
         return List {
             Group {
                 header
@@ -266,8 +267,10 @@ struct SeriesDetailView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             if showsChapters {
-                ForEach(shownChapters) { chapter in
-                    SeriesChapterRow(item: chapter, zoom: zoom, isZoomSource: anchor == .chapter(chapter.id), actions: actions) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { position, chapter in
+                    SeriesChapterRow(
+                        item: chapter, position: position, zoom: zoom, isZoomSource: anchor == .chapter(chapter.id), actions: actions
+                    ) {
                         zoomOrigin = .chapter(chapter.id)
                     }
                     .equatable()
@@ -750,28 +753,32 @@ private struct SeriesDownloadPanel: View {
     }
 }
 
-/// The page's newest chapter items. A reference, so a row that was not redrawn still runs the current actions: a row is
-/// redrawn only when what it shows changes, and its actions (which capture the chapter's place in the list) are looked
-/// up here by id when one is used.
+/// The page's newest chapter items, in the order the list shows them. A reference, so a row that was not redrawn still
+/// runs the current actions: a row is redrawn only when what it shows changes (its position included), and its actions
+/// (which capture the chapter's place in the list) are looked up here when one is used.
 @MainActor
 private final class SeriesChapterActions {
     var items: [SeriesChapterItem] = []
 
-    func item(_ id: String) -> SeriesChapterItem? { items.first { $0.id == id } }
-
-    func open(_ id: String) { item(id)?.open() }
-
-    func download(_ id: String) {
-        if case .ready(let start) = item(id)?.download { start() }
+    /// The row at `key.position`. By position rather than id, since a source can list the same chapter id twice.
+    func item(_ key: SeriesChapterRowLook.Key) -> SeriesChapterItem? {
+        if items.indices.contains(key.position), items[key.position].id == key.id { return items[key.position] }
+        return items.first { $0.id == key.id }
     }
 
-    func openDownloaded(_ id: String) {
-        if case .done(let open?) = item(id)?.download { open() }
+    func open(_ key: SeriesChapterRowLook.Key) { item(key)?.open() }
+
+    func download(_ key: SeriesChapterRowLook.Key) {
+        if case .ready(let start) = item(key)?.download { start() }
     }
 
-    func markRead(_ id: String) { item(id)?.markRead?() }
+    func openDownloaded(_ key: SeriesChapterRowLook.Key) {
+        if case .done(let open?) = item(key)?.download { open() }
+    }
 
-    func markPreviousRead(_ id: String) { item(id)?.markPreviousRead?() }
+    func markRead(_ key: SeriesChapterRowLook.Key) { item(key)?.markRead?() }
+
+    func markPreviousRead(_ key: SeriesChapterRowLook.Key) { item(key)?.markPreviousRead?() }
 }
 
 /// What a chapter row shows, without its actions, so rows can be compared.
@@ -784,7 +791,14 @@ private struct SeriesChapterRowLook: Equatable, Sendable {
         case done(canOpen: Bool)
     }
 
-    var id: String
+    /// Which row: the chapter's id and where the list shows it.
+    struct Key: Equatable, Sendable {
+        var id: String
+        var position: Int
+    }
+
+    var key: Key
+    var id: String { key.id }
     var title: String
     var subtitle: String?
     var read: SeriesReadState
@@ -797,8 +811,8 @@ private struct SeriesChapterRowLook: Equatable, Sendable {
     var canMarkPreviousRead: Bool
     var isZoomSource: Bool
 
-    init(_ item: SeriesChapterItem, isZoomSource: Bool) {
-        id = item.id
+    init(_ item: SeriesChapterItem, position: Int, isZoomSource: Bool) {
+        key = Key(id: item.id, position: position)
         title = item.title
         subtitle = item.subtitle
         read = item.read
@@ -829,9 +843,12 @@ private struct SeriesChapterRow: View, Equatable {
     private let onOpen: () -> Void
     @Environment(\.seriesAccent) private var accent
 
-    /// `isZoomSource`: the reader zooms out of, or back into, this row.
-    init(item: SeriesChapterItem, zoom: Namespace.ID?, isZoomSource: Bool, actions: SeriesChapterActions, onOpen: @escaping () -> Void) {
-        self.item = SeriesChapterRowLook(item, isZoomSource: isZoomSource)
+    /// `position`: where the list shows the row. `isZoomSource`: the reader zooms out of, or back into, this row.
+    init(
+        item: SeriesChapterItem, position: Int, zoom: Namespace.ID?, isZoomSource: Bool, actions: SeriesChapterActions,
+        onOpen: @escaping () -> Void
+    ) {
+        self.item = SeriesChapterRowLook(item, position: position, isZoomSource: isZoomSource)
         self.zoom = zoom
         self.actions = actions
         self.onOpen = onOpen
@@ -871,10 +888,11 @@ private struct SeriesChapterRow: View, Equatable {
 
     var body: some View {
         let id = item.id
+        let key = item.key
         HStack(spacing: 4) {
             Button {
                 onOpen()
-                actions.open(id)
+                actions.open(key)
             } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -908,16 +926,16 @@ private struct SeriesChapterRow: View, Equatable {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
             .accessibilityAddTraits(.isButton)
-            SeriesChapterDownloadButton(title: item.title, download: item.download, start: { actions.download(id) }, open: { actions.openDownloaded(id) })
+            SeriesChapterDownloadButton(title: item.title, download: item.download, start: { actions.download(key) }, open: { actions.openDownloaded(key) })
         }
         .readerZoomSource(in: zoom, id: "chapter:" + id, isActive: item.isZoomSource)
         .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if case .ready = item.download {
-                Button("Download", systemImage: "arrow.down.to.line") { actions.download(id) }.tint(Theme.secondary)
+                Button("Download", systemImage: "arrow.down.to.line") { actions.download(key) }.tint(Theme.secondary)
             }
             if item.canMarkRead {
-                Button("Mark as read", systemImage: "checkmark") { actions.markRead(id) }.tint(accent)
+                Button("Mark as read", systemImage: "checkmark") { actions.markRead(key) }.tint(accent)
             }
         }
         .modifier(ChapterContextMenu(item: item, actions: actions, enabled: hasMenu))
@@ -973,21 +991,21 @@ private struct ChapterContextMenu: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled {
-            let id = item.id
+            let key = item.key
             content.contextMenu {
                 switch item.download {
                 case .ready:
-                    Button("Download", systemImage: "arrow.down.to.line") { actions.download(id) }
+                    Button("Download", systemImage: "arrow.down.to.line") { actions.download(key) }
                 case .done(true):
-                    Button("Open downloaded copy", systemImage: "checkmark.circle") { actions.openDownloaded(id) }
+                    Button("Open downloaded copy", systemImage: "checkmark.circle") { actions.openDownloaded(key) }
                 default:
                     EmptyView()
                 }
                 if item.canMarkRead {
-                    Button("Mark as read", systemImage: "checkmark") { actions.markRead(id) }
+                    Button("Mark as read", systemImage: "checkmark") { actions.markRead(key) }
                 }
                 if item.canMarkPreviousRead {
-                    Button("Mark previous as read", systemImage: "text.badge.checkmark") { actions.markPreviousRead(id) }
+                    Button("Mark previous as read", systemImage: "text.badge.checkmark") { actions.markPreviousRead(key) }
                 }
             }
         } else {
