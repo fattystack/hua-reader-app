@@ -21,7 +21,7 @@ final class TabBarTests: ReaderUITestCase {
     }
 
     func testBarSitsOnTheEdgeGapAndClearsPushedPages() {
-        launch(.seededWithHistory, extraArguments: ["-UITestOPDSFixture", "-UITestFree"])
+        launch(.seededWithHistory, extraArguments: ["-UITestOPDSFixture"])
         let floating = app.buttons["tab-Browse"]
         tab("Browse").tap()
         if floating.exists { // the 52pt item sits 6pt inside the bar, the bar 34pt above the screen edge

@@ -4,7 +4,7 @@ import ReaderCore
 import SwiftData
 import UserNotifications
 
-/// New-chapter alerts (Pro): a background refresh checks the user's servers and posts local notifications.
+/// New-chapter alerts: a background refresh checks the user's servers and posts local notifications.
 /// Every series on a saved server counts as followed. Komga: the server's latest books. OPDS: the entries of each
 /// first-level sub-catalog, one series per sub-catalog.
 enum ChapterAlerts {
@@ -21,13 +21,12 @@ enum ChapterAlerts {
         var source: ServerSource
     }
 
-    static func register(container: ModelContainer, pro: ProStore) {
+    static func register(container: ModelContainer) {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             nonisolated(unsafe) let task = task
             let work = Task { @MainActor in
                 schedule()
-                await pro.refresh()
-                guard pro.isPro, UserDefaults.standard.bool(forKey: enabledKey) else {
+                guard UserDefaults.standard.bool(forKey: enabledKey) else {
                     task.setTaskCompleted(success: true)
                     return
                 }

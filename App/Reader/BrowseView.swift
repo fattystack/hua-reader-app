@@ -34,9 +34,7 @@ struct BrowseView: View {
     private var novelPlugins: [InstalledNovelPluginRecord] {
         allNovelPlugins.filter(\.hasFile).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
-    @Environment(ProStore.self) private var pro
     @State private var showAddServer = false
-    @State private var showPaywall = false
     @State private var path = NavigationPath()
     @State private var query = ""
     @State private var results: [SearchGroup<BrowseHit>]?
@@ -75,7 +73,6 @@ struct BrowseView: View {
             }
             #endif
             .sheet(isPresented: $showAddServer) { AddServerView() }
-            .sheet(isPresented: $showPaywall) { PaywallView() }
             .inAppBrowser($browser) { Task { await search() } }
             .externalLibraryDialogs(library)
         }
@@ -386,11 +383,7 @@ struct BrowseView: View {
 
     private func addServerRow(hairline: Bool) -> some View {
         Button {
-            if ProAccess.canAddServer(currentCount: servers.count, isPro: pro.isPro) {
-                showAddServer = true
-            } else {
-                showPaywall = true
-            }
+            showAddServer = true
         } label: {
             SourceLine(name: "Add server", detail: "Komga, Kavita, or an OPDS catalog", showsChevron: false) {
                 Image(systemName: "plus")

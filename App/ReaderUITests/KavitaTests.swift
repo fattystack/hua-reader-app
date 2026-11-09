@@ -3,7 +3,7 @@ import XCTest
 @MainActor
 final class KavitaTests: ReaderUITestCase {
     func testAddBrowseReadAndSyncProgress() {
-        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-UITestPro", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait
         app.launch()
 
@@ -49,7 +49,7 @@ final class KavitaTests: ReaderUITestCase {
     }
 
     func testMissingKeyRowStaysVisibleAndDeletable() {
-        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-UITestPro", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-UITestReset", "-UITestOPDSFixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         tab("Browse").tap()
         app.buttons["Add server"].tap()
@@ -63,7 +63,7 @@ final class KavitaTests: ReaderUITestCase {
 
         // Relaunch without a reset or the fixture (which reseeds servers), with the key gone: the row stays, says why, and Source settings deletes it.
         app.terminate()
-        app.launchArguments = ["-UITestPro", "-UITestDropKavitaKey", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-UITestDropKavitaKey", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         tab("Browse").tap()
         // Servers from earlier tests persist, so the row may be below the fold.

@@ -3,18 +3,14 @@ import SwiftUI
 
 /// More > Labs. Switches for features that are built but not finished. Each is off until the reader turns it on.
 struct LabsView: View {
-    @Environment(ProStore.self) private var pro
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
-    @State private var showPaywall = false
 
     var body: some View {
         ThemedList {
             Section {
-                Toggle("iCloud sync (Pro)", isOn: Binding(
+                Toggle(CloudSync.isAvailable ? "iCloud sync" : "iCloud sync (Unavailable)", isOn: Binding(
                     get: { CloudSync.isAvailable && iCloudSync },
-                    set: { on in
-                        if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
-                    }
+                    set: { iCloudSync = $0 }
                 ))
                 .disabled(!CloudSync.isAvailable)
                 .accessibilityIdentifier("labs-icloud")
@@ -29,12 +25,12 @@ struct LabsView: View {
         }
         .navigationTitle("Labs")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 
     private var iCloudFooter: String {
         guard CloudSync.isAvailable else {
-            return "Syncs your library, categories and reading progress across your devices. This build isn’t signed for iCloud, so it can’t be turned on here. It needs a paid Apple Developer team: see docs/icloud-sync.md."
+            // Builds without the iCloud entitlement (READER_ICLOUD, see docs/icloud-sync.md) can’t turn it on.
+            return "iCloud sync isn’t available in this version of Reader. Your library and reading progress stay on this device."
         }
         if iCloudSync, let failure = CloudSync.startFailure {
             return "iCloud couldn’t start, so your library is on this device only for now. \(failure)"

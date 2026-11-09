@@ -27,7 +27,7 @@ This needs a paid Apple Developer team. A free Personal Team cannot sign the iCl
 
 If the CloudKit store fails to open (a missing entitlement, a container the team does not own, a schema CloudKit rejects), the app opens the same store file without CloudKit and the iCloud footer says why (`CloudSync.startFailure`). Before this change it fell back to an empty in-memory library.
 
-Without the build switch the Labs row still shows, off and greyed out, with a footer that says the build isn't signed for iCloud. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
+Without the build switch the Labs row still shows as **iCloud sync (Unavailable)**, off and greyed out, with a footer that says sync isn't available in this version. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
 
 The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the Labs switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
 
@@ -76,10 +76,6 @@ Each row is one kind of user data, where it lives, and what happens to it with s
 
 These are comic pages, covers and manifests (`Documents/Library/<id>`), EPUBs, downloaded novel chapters, extension APKs, novel-plugin scripts, and the offline cache.
 
-### Purchases
-
-Pro already follows the Apple ID through StoreKit and needs no work. The iCloud toggle is Pro-gated.
-
 ## Risks to fix before shipping
 
 In order of how badly they show up:
@@ -122,4 +118,3 @@ In order of how badly they show up:
    - (b) *Files in iCloud Drive* (the app's ubiquity container). Everything follows the user, but large libraries fill iCloud quotas, and the app has to handle evicted and still-downloading files.
    - (c) *Hide* rows whose files are not on this device. Simplest, but then sync only carries progress.
 2. **Server passwords through iCloud Keychain?** It is convenient. It also means a password leaves the device, which today's code deliberately prevents.
-3. **Should iCloud sync stay a Pro feature?** It is today, and the paywall lists it as "soon".

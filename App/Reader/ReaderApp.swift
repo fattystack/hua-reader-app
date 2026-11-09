@@ -5,7 +5,6 @@ import SwiftUI
 @main
 struct ReaderApp: App {
     private let container: ModelContainer
-    @State private var pro: ProStore
     @Environment(\.scenePhase) private var scenePhase
     /// App-level state lives as long as the process, so the logo plays on a cold start and not on a return from the
     /// background.
@@ -18,9 +17,7 @@ struct ReaderApp: App {
         UINavigationBar.appearance().layoutMargins.left = Theme.margin
         UINavigationBar.appearance().layoutMargins.right = Theme.margin
         container = Self.makeContainer()
-        let store = ProStore()
-        _pro = State(initialValue: store)
-        ChapterAlerts.register(container: container, pro: store)
+        ChapterAlerts.register(container: container)
         // A series page sorts its alternative titles by language. Loading the recognizer in the background now keeps
         // that cost out of the first series opened.
         Task.detached(priority: .utility) { TitleLanguage.warmUp() }
@@ -35,7 +32,6 @@ struct ReaderApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
-                .environment(pro)
                 .overlay {
                     if showSplash { LaunchSplash { showSplash = false } }
                 }
