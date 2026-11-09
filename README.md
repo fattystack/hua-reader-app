@@ -22,7 +22,7 @@ You need Xcode 16 or later (Swift 6, iOS 17 SDK) and a free Apple ID.
    ```
 
 2. Open `App/Reader.xcodeproj` in Xcode.
-3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. You only do this once: the next `scripts/update.sh` saves it to `App/Local.xcconfig` (not committed), and every regenerated project reads it from there. You can also write `DEVELOPMENT_TEAM = YOURTEAMID` in that file yourself. If the bundle id `com.fattystack.huareader` is already taken, change it to something unique.
+3. Select the **Reader** target, open **Signing & Capabilities**, and set **Team** to your Personal Team. You only do this once: the next `scripts/update.sh` saves it to `App/Local.xcconfig` (not committed), and every regenerated project reads it from there. You can also write `DEVELOPMENT_TEAM = YOURTEAMID` in that file yourself. If the bundle id `com.fattystack.mangoreader` is already taken, change it to something unique.
 4. Connect your iPhone, choose it as the run destination, and press Run.
 5. If the phone says the developer is untrusted, open **Settings → General → VPN & Device Management** and trust your certificate.
 6. In Reader, open **Browse** and tap **Files** under Manga sources, or tap **Import** when the Library is empty. Pick CBZ, ZIP, or images from Files or iCloud Drive.
