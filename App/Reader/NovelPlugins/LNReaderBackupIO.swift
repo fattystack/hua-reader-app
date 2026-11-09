@@ -15,9 +15,80 @@ enum LNReaderBackupIO {
         try await Task.detached(priority: .userInitiated) { try LNReaderBackup.read(from: url) }.value
     }
 
+    /// A plugin to install for the backup's novels, and the link of the novel plugin repository that lists it. The link,
+    /// not the record: the repository can be removed while earlier installs download.
+    struct PlannedInstall {
+        let item: NovelPluginItem
+        let repoURL: String
+    }
+
+    /// The plugins that library novels need and that aren't installed, with their ids.
+    static func wantedPlugins(_ backup: LNReaderBackup, context: ModelContext) -> Set<String> {
+        let installed = Set(((try? context.fetch(FetchDescriptor<InstalledNovelPluginRecord>())) ?? []).filter(\.hasFile).map(\.pluginID))
+        return Set(backup.importItems().filter(\.inLibrary).map(\.pluginID)).subtracting(installed)
+    }
+
+    /// The plugins with `ids`, from the novel plugin repositories added here, and how many repositories couldn't be
+    /// read. Each list is read again, as an update does; the first repository (oldest first) listing a plugin wins.
+    static func plan(
+        _ ids: Set<String>, context: ModelContext, progress: (Int, Int) -> Void
+    ) async -> (plans: [PlannedInstall], unreachable: Int) {
+        guard !ids.isEmpty else { return ([], 0) }
+        let links = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
+            .filter(\.isNovelPlugins)
+            .sorted { $0.addedAt < $1.addedAt }
+            .map(\.url)
+        var found: [String: PlannedInstall] = [:]
+        var unreachable = 0
+        for (done, link) in links.enumerated() {
+            progress(done, links.count)
+            guard let url = URL(string: link), let items = try? await NovelPlugins.loadRepo(url) else {
+                unreachable += 1
+                continue
+            }
+            // Fetched again: the repository can be removed while its list loads.
+            guard let record = repoRecord(link, context: context) else { continue }
+            record.apply(novelPlugins: items)
+            for item in items where ids.contains(item.id) && found[item.id] == nil {
+                found[item.id] = PlannedInstall(item: item, repoURL: link)
+            }
+        }
+        progress(links.count, links.count)
+        try? context.save()
+        let plans = found.values.sorted { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        return (plans, unreachable)
+    }
+
+    /// Installs each planned plugin in turn, as its Install button would. Returns the names installed and the names
+    /// that failed (a download that didn't finish, a script that didn't load, or a repository removed meanwhile).
+    static func install(
+        _ plans: [PlannedInstall], context: ModelContext, progress: (Int, Int) -> Void
+    ) async -> (installed: [String], failed: [String]) {
+        var installed: [String] = [], failed: [String] = []
+        for (done, plan) in plans.enumerated() {
+            progress(done, plans.count)
+            do {
+                // Fetched now: an earlier install's download leaves time for the repository to be removed.
+                guard let repo = repoRecord(plan.repoURL, context: context) else { throw ExternalInstallError.repositoryRemoved }
+                try await NovelPlugins.install(plan.item, from: repo, in: context)
+                installed.append(plan.item.name)
+            } catch {
+                failed.append(plan.item.name)
+            }
+        }
+        progress(plans.count, plans.count)
+        return (installed, failed)
+    }
+
+    /// The novel plugin repository added under `url`, if it is still there.
+    private static func repoRecord(_ url: String, context: ModelContext) -> ExternalRepoRecord? {
+        let descriptor = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == url })
+        return ((try? context.fetch(descriptor)) ?? []).first(where: \.isNovelPlugins)
+    }
+
     /// Writes the backup's novels into the Library. A novel already here keeps what it has: it joins the Library if the
     /// backup had it there, and takes the backup's place in it only when that was read more recently. A novel whose
-    /// plugin isn't installed is counted by plugin name, so it can be installed and the backup imported again.
+    /// plugin still isn't installed (no repository here lists it, or its install failed) is counted by plugin name.
     static func apply(
         _ backup: LNReaderBackup, context: ModelContext, progress: (Int, Int) -> Void
     ) async throws -> LNReaderImportSummary {

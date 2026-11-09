@@ -123,7 +123,7 @@ struct BackupSection: View {
     }
 
     private var footer: String {
-        "\(Self.whereBackupsGo) A backup (.huabk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series, with the chapters you read, the chapter you read last and their categories. Extensions its series need that aren’t installed are installed first from the repositories added here, and the backup offers its own repositories before that. Series whose extension no repository lists are named so you can add one and import again.\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
+        "\(Self.whereBackupsGo) A backup (.huabk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series, with the chapters you read, the chapter you read last and their categories. Extensions its series need that aren’t installed are installed first from the repositories added here, and the backup offers its own repositories before that. Series whose extension no repository lists are named so you can add one and import again.\n\nAn LNReader backup (.zip) adds its library novels, with the chapter you read last and their categories. Novel sources they need that aren’t installed are installed first from the novel repositories added here. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
     }
 
     /// The restore summary, then each repository the backup lists with its address and signing key, so the user sees
@@ -345,11 +345,11 @@ struct BackupSection: View {
         }
     }
 
-    /// Imports an LNReader backup's novels from plugins installed here.
+    /// Imports an LNReader backup's novels, installing the novel sources they need from the repositories added here.
     private func importLNReader(from source: URL) async {
         working = "Reading backup"
         progress = nil
-        let scoped = source.startAccessingSecurityScopedResource()
+        var scoped = source.startAccessingSecurityScopedResource()
         defer {
             if scoped { source.stopAccessingSecurityScopedResource() }
             working = nil
@@ -357,10 +357,30 @@ struct BackupSection: View {
         }
         do {
             let backup = try await LNReaderBackupIO.read(source)
-            working = "Adding novel"
-            let summary = try await LNReaderBackupIO.apply(backup, context: context) { done, total in
-                progress = (done, total)
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            scoped = false
+            let report: (Int, Int) -> Void = { done, total in progress = (done, total) }
+            // Plugins the library novels need are installed first, from the novel plugin repositories added here.
+            var installed: [String] = [], failed: [String] = []
+            var unreachable = 0
+            let wanted = LNReaderBackupIO.wantedPlugins(backup, context: context)
+            if !wanted.isEmpty {
+                working = "Checking repository"
+                progress = nil
+                let planned = await LNReaderBackupIO.plan(wanted, context: context, progress: report)
+                unreachable = planned.unreachable
+                if !planned.plans.isEmpty {
+                    working = "Installing novel source"
+                    progress = nil
+                    (installed, failed) = await LNReaderBackupIO.install(planned.plans, context: context, progress: report)
+                }
             }
+            working = "Adding novel"
+            progress = nil
+            var summary = try await LNReaderBackupIO.apply(backup, context: context, progress: report)
+            summary.installed = installed
+            summary.notInstalled = failed
+            summary.unreachableRepos = unreachable
             message = summary.text
         } catch {
             message = error.localizedDescription

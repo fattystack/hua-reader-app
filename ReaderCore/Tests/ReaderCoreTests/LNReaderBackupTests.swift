@@ -154,7 +154,24 @@ import ZIPFoundation
         #expect(summary.text == "Added 2 novels to the Library. "
             + "1 novel imported into LNReader as files was left out: their files aren’t in the backup. "
             + "3 novels need a novel source that isn’t installed: BoxNovel (3). "
-            + "Install those sources under Browse › Extensions, then import the backup again to add them.")
+            + "No novel repository added here lists those sources. Add one that does under Browse › Extensions, then import the backup again to add them.")
+    }
+
+    @Test func summaryNamesThePluginsItInstalledAndWhyOthersAreMissing() {
+        var summary = LNReaderImportSummary()
+        summary.installed = ["BoxNovel", "NovelBin"]
+        summary.notInstalled = ["Wuxia World"]
+        summary.added = 40
+        summary.missing = ["Wuxia World": 2]
+        #expect(summary.text == "Installed 2 novel sources for this backup: BoxNovel, NovelBin. Added 40 novels to the Library. "
+            + "2 novels need a novel source that isn’t installed: Wuxia World (2). "
+            + "Couldn’t install Wuxia World. Check your connection and repositories under Browse › Extensions, then import the backup again to add them.")
+
+        var offline = LNReaderImportSummary()
+        offline.unreachableRepos = 1
+        offline.missing = ["BoxNovel": 1]
+        #expect(offline.text == "No novels were added to the Library. 1 novel needs a novel source that isn’t installed: BoxNovel (1). "
+            + "Couldn’t reach 1 repository to look for those sources. Check your connection, then import the backup again to add them.")
     }
 
     // MARK: Export
