@@ -531,7 +531,9 @@ enum NovelPageScript {
         setStyle: function (css, isPaged, isSpread) {
           // The place is read before anything changes: after the new style (or the other axis, on a switch between
           // pages and scroll) the same offset points at other text, and reading it then kept the pixels, not the place.
-          var place = progression();
+          // A chapter whose text fits on one screen has no length to be through: `progression()` calls that 1, and a
+          // restyle that made it longer would then land on its new end.
+          var place = textLength() > 0 ? progression() : 0;
           paged = !!isPaged;
           spread = !!isSpread;
           style.textContent = css;
