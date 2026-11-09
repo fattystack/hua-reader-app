@@ -298,6 +298,12 @@ import Testing
             + "2 series need a source that isn’t installed: MangaHub (2). "
             + "Couldn’t install MangaHub. Check your connection and repositories under Browse, then import the backup again to add them.")
 
+        var offline = MihonImportSummary()
+        offline.unreachableRepos = 2
+        offline.missing = ["Manhwa18.cc": 3]
+        #expect(offline.text == "No series were added to the Library. 3 series need a source that isn’t installed: Manhwa18.cc (3). "
+            + "Couldn’t reach 2 repositories to look for those extensions. Check your connection, then import the backup again to add them.")
+
         var one = MihonImportSummary()
         one.installed = ["Manhwa18.cc"]
         one.added = 1

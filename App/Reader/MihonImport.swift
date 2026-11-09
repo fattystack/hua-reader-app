@@ -12,7 +12,8 @@ extension UTType {
 
 /// Imports a Mihon or Tachiyomi backup. Each series is matched to an installed extension by its source id, and goes
 /// into the Library as a series from that extension, with the chapters marked read, the chapter read last and its
-/// category. Nothing is downloaded and nothing already here is overwritten: reading progress only moves forward.
+/// category. Extensions the series need are installed first from the repositories added here; no chapters or pages are
+/// downloaded, and nothing already here is overwritten: reading progress only moves forward.
 @MainActor
 enum MihonImport {
     /// Reads and decodes the file, and works out what it adds, off the main actor. `url` must already be open for
@@ -59,48 +60,63 @@ enum MihonImport {
         return MihonSourceMatch.match(ids, names: names, installed: installed)
     }
 
-    /// An extension to install for the backup's series, and the repository that lists it.
+    /// An extension to install for the backup's series, and the link of the repository that lists it. The link, not
+    /// the record: the repository can be removed while earlier installs download.
     struct PlannedInstall {
         let source: ExternalSource
-        let repo: ExternalRepoRecord
+        let repoURL: String
     }
 
-    /// The extensions that provide `ids`, from the extension repositories added here. Each repository is read again
-    /// (as an update does), and one whose signing key changed or that can't be reached is passed over. A package
-    /// that is installed already is left out: its sources were asked for and none was the one wanted.
+    /// The extensions that provide `ids`, from the extension repositories added here, and how many repositories
+    /// couldn't be read. Each repository is read again (as an update does), and one whose signing key changed is
+    /// passed over. A package that is installed already is left out: its sources were asked for and none was the one
+    /// wanted.
     static func plan(
         _ ids: Set<Int64>, names: [Int64: String], context: ModelContext, progress: (Int, Int) -> Void
-    ) async -> [PlannedInstall] {
-        guard !ids.isEmpty else { return [] }
-        let records = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
+    ) async -> (plans: [PlannedInstall], unreachable: Int) {
+        guard !ids.isEmpty else { return ([], 0) }
+        let links = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
             .filter { !$0.isNovelPlugins && !$0.signingKeyChanged }
             .sorted { $0.addedAt < $1.addedAt }
-        var loaded: [(record: ExternalRepoRecord, repo: ExternalRepo)] = []
-        for (done, record) in records.enumerated() {
-            progress(done, records.count)
-            guard let url = URL(string: record.url), let repo = try? await ExternalSources.load(url) else { continue }
-            // The repository can be removed while its listing loads.
-            guard !record.isDeleted else { continue }
+            .map(\.url)
+        var loaded: [(url: String, repo: ExternalRepo)] = []
+        var unreachable = 0
+        for (done, link) in links.enumerated() {
+            progress(done, links.count)
+            guard let url = URL(string: link), let repo = try? await ExternalSources.load(url) else {
+                unreachable += 1
+                continue
+            }
+            // Fetched again: the repository can be removed while its listing loads.
+            guard let record = repoRecord(link, context: context) else { continue }
             record.apply(repo)
-            if !record.signingKeyChanged { loaded.append((record, repo)) }
+            if !record.signingKeyChanged { loaded.append((link, repo)) }
         }
-        progress(records.count, records.count)
+        progress(links.count, links.count)
         try? context.save()
 
         let installed = Set(((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).filter(\.hasFile).map(\.pkg))
         let found = MihonRepoMatch.packages(for: ids, names: names, repos: loaded.map { $0.repo.sources })
         var seen = Set<String>()
-        return found.values
+        let plans = found.values
             .sorted { $0.source.name.localizedStandardCompare($1.source.name) == .orderedAscending }
-            .compactMap { package in
+            .compactMap { package -> PlannedInstall? in
                 let pkg = package.source.packageName
                 guard !installed.contains(pkg), seen.insert(pkg).inserted else { return nil }
-                return PlannedInstall(source: package.source, repo: loaded[package.repo].record)
+                return PlannedInstall(source: package.source, repoURL: loaded[package.repo].url)
             }
+        return (plans, unreachable)
+    }
+
+    /// The extension repository added under `url`, if it is still there.
+    private static func repoRecord(_ url: String, context: ModelContext) -> ExternalRepoRecord? {
+        let descriptor = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == url })
+        return ((try? context.fetch(descriptor)) ?? []).first { !$0.isNovelPlugins }
     }
 
     /// Installs each planned extension in turn, as its Install button would. Returns the names installed and the
-    /// names that failed (a download that didn't finish, or a package installed from another repository).
+    /// names that failed (a download that didn't finish, a package installed from another repository, or a repository
+    /// removed meanwhile).
     static func install(
         _ plans: [PlannedInstall], context: ModelContext, progress: (Int, Int) -> Void
     ) async -> (installed: [String], failed: [String]) {
@@ -109,7 +125,9 @@ enum MihonImport {
             progress(done, plans.count)
             let name = displayName(plan.source.name)
             do {
-                try await ExternalSources.install(plan.source, from: plan.repo, in: context)
+                // Fetched now: an earlier install's download leaves time for the repository to be removed.
+                guard let repo = repoRecord(plan.repoURL, context: context) else { throw ExternalInstallError.repositoryRemoved }
+                try await ExternalSources.install(plan.source, from: repo, in: context)
                 installed.append(name)
             } catch {
                 failed.append(name)

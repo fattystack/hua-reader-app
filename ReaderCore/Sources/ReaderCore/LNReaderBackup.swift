@@ -495,11 +495,21 @@ public struct LNReaderImportSummary: Equatable, Sendable {
     public var local = 0
     /// Library novels whose plugin isn't installed, by plugin name.
     public var missing: [String: Int] = [:]
+    /// Plugins the import installed for its novels, by name.
+    public var installed: [String] = []
+    /// Plugins a repository lists for the novels that couldn't be installed, by name.
+    public var notInstalled: [String] = []
+    /// Novel plugin repositories that couldn't be read while looking for the novels' plugins.
+    public var unreachableRepos = 0
 
     public init() {}
 
     public var text: String {
         var lines: [String] = []
+        if !installed.isEmpty {
+            let count = installed.count == 1 ? "1 novel source" : "\(installed.count) novel sources"
+            lines.append("Installed \(count) for this backup: \(Self.list(installed)).")
+        }
         lines.append(added > 0 ? "Added \(Self.novels(added)) to the Library." : "No novels were added to the Library.")
         if updated > 0 { lines.append("Brought reading progress forward on \(Self.novels(updated)).") }
         if unchanged > 0 { lines.append("\(Self.novels(unchanged).capitalizedFirst) already here had nothing newer.") }
@@ -517,10 +527,30 @@ public struct LNReaderImportSummary: Equatable, Sendable {
             if sorted.count > 6 { names.append("\(sorted.count - 6) more") }
             lines.append(
                 "\(Self.novels(missingCount).capitalizedFirst) \(missingCount == 1 ? "needs" : "need") a novel source that isn’t installed: \(names.joined(separator: ", ")). "
-                    + "Install those sources under Browse › Extensions, then import the backup again to add them."
+                    + advice
             )
         }
         return lines.joined(separator: " ")
+    }
+
+    /// What to do about the novels still missing a source: why their plugins weren't installed comes first.
+    private var advice: String {
+        let again = "then import the backup again to add them."
+        if !notInstalled.isEmpty {
+            return "Couldn’t install \(Self.list(notInstalled)). Check your connection and repositories under Browse › Extensions, \(again)"
+        }
+        if unreachableRepos > 0 {
+            let repos = unreachableRepos == 1 ? "1 repository" : "\(unreachableRepos) repositories"
+            return "Couldn’t reach \(repos) to look for those sources. Check your connection, \(again)"
+        }
+        return "No novel repository added here lists those sources. Add one that does under Browse › Extensions, \(again)"
+    }
+
+    /// Up to six names, then how many more.
+    private static func list(_ names: [String]) -> String {
+        var shown = Array(names.prefix(6))
+        if names.count > 6 { shown.append("\(names.count - 6) more") }
+        return shown.joined(separator: ", ")
     }
 
     private static func novels(_ count: Int) -> String { count == 1 ? "1 novel" : "\(count) novels" }

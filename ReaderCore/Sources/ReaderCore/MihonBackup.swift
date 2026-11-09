@@ -658,6 +658,8 @@ public struct MihonImportSummary: Equatable, Sendable {
     public var installed: [String] = []
     /// Extensions a repository lists for the series that couldn't be installed, by name.
     public var notInstalled: [String] = []
+    /// Extension repositories that couldn't be read while looking for the series' extensions.
+    public var unreachableRepos = 0
 
     public init() {}
 
@@ -683,12 +685,23 @@ public struct MihonImportSummary: Equatable, Sendable {
             if sorted.count > 6 { names.append("\(sorted.count - 6) more") }
             lines.append(
                 "\(Self.series(missingCount).capitalizedFirst) \(missingCount == 1 ? "needs" : "need") a source that isn’t installed: \(names.joined(separator: ", ")). "
-                    + (notInstalled.isEmpty
-                        ? "No repository added here lists those extensions. Add one that does under Browse, then import the backup again to add them."
-                        : "Couldn’t install \(Self.list(notInstalled)). Check your connection and repositories under Browse, then import the backup again to add them.")
+                    + advice
             )
         }
         return lines.joined(separator: " ")
+    }
+
+    /// What to do about the series still missing a source: why their extensions weren't installed comes first.
+    private var advice: String {
+        let again = "then import the backup again to add them."
+        if !notInstalled.isEmpty {
+            return "Couldn’t install \(Self.list(notInstalled)). Check your connection and repositories under Browse, \(again)"
+        }
+        if unreachableRepos > 0 {
+            let repos = unreachableRepos == 1 ? "1 repository" : "\(unreachableRepos) repositories"
+            return "Couldn’t reach \(repos) to look for those extensions. Check your connection, \(again)"
+        }
+        return "No repository added here lists those extensions. Add one that does under Browse, \(again)"
     }
 
     /// Up to six names, then how many more.
