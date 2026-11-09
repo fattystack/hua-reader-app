@@ -135,6 +135,8 @@ struct VerticalReader: View {
                 }
                 .onChange(of: pages, initial: true) { _, new in adopt(new, viewport: geo.size.height) }
                 .onChange(of: page, initial: true) { _, current in decodeAhead(of: current, size: geo.size) }
+                // Streamed pages arrive after the strip opens or jumps; the ones just ahead are decoded as they land.
+                .onChange(of: urls) { _, _ in decodeAhead(of: page, size: geo.size) }
                 .task(id: seekToken) {
                     proxy.scrollTo(page, anchor: .top)
                     // A page the strip can't bring to the top (the last ones, when they are shorter than the screen) never

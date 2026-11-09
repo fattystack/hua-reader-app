@@ -601,7 +601,8 @@ struct RemoteReaderView: View {
     let save: (Int) async throws -> Void
     /// Called each time the reader reaches the last page.
     let finished: () -> Void
-    /// Called with the 0-based page on open and on each page turn.
+    /// Called with the 0-based page on open, at the end of the chapter, on close or a chapter swap, and when the app
+    /// leaves the foreground: not on each turn, since a save redraws every list behind the reader.
     let visit: (Int) -> Void
     let errorTitle: String
     /// Shown in the title capsule as "series / chapter"; nothing when nil.
@@ -802,7 +803,7 @@ struct RemoteReaderView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             brightness.save()
             // A chapter swap replaces this view before the delayed progress push runs.
-            // Reaching the end already saved the last page, so don't overwrite it with an earlier tracked page.
+            // Reaching the end hands the last page to `visit` there, so an earlier page paged back to doesn't replace it.
             // A chevron jump leaves notedFinish false, and the page the reader left is what gets saved.
             syncTask?.cancel()
             syncTask = nil
@@ -856,6 +857,8 @@ struct RemoteReaderView: View {
             // Hands the page to the server once the pages settle.
             scheduleSync()
             if new == urls.count - 1 {
+                // `notedFinish` makes close and backgrounding skip the visit, so the end is handed over here.
+                recordVisit()
                 notedFinish = true
                 finished()
             }
