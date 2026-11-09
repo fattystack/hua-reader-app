@@ -68,7 +68,8 @@ struct ReaderView: View {
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
     /// Read so the pages redraw when the Custom color changes.
     @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
-    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    /// Not `@AppStorage`: the slider moves it many times a second, and only the dimming should redraw for that.
+    private let brightness = ReaderBrightness.shared
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
@@ -199,10 +200,7 @@ struct ReaderView: View {
                         .onAppear { preloadBox = box; preload() }
                         .onChange(of: box) { _, new in preloadBox = new; preload() }
                         .ignoresSafeArea()
-                    Color.black.opacity(1 - display.brightness)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    ReaderDimming(brightness: brightness)
                     if chrome {
                         chromeOverlay(safeArea: geo.safeAreaInsets, size: geo.size)
                             .transition(.opacity)
@@ -220,12 +218,15 @@ struct ReaderView: View {
         }
         .statusBarHidden(!chrome)
         .task { load() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = display.keepAwake
+            brightness.reload()
+        }
         .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .sheet(isPresented: $showDisplay) {
             ReaderSettingsSheet(
                 mode: Binding(get: { current.mode }, set: setMode),
-                brightness: $brightness,
+                brightness: brightness.binding,
                 scale: readerEnumBinding(
                     readerOverrideBinding($settings, scope: scope, keyPath: \.scale, fallback: scaleRaw), fallback: ReaderScale.fitScreen
                 ),
@@ -270,6 +271,7 @@ struct ReaderView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            brightness.save()
             pendingSave?.cancel()
             writeProgress()
             writeBookmarks()
@@ -278,6 +280,7 @@ struct ReaderView: View {
         // Leaving the app skips onDisappear, and a force quit from the app switcher would lose what is held back.
         .onChange(of: scenePhase) { _, phase in
             guard phase != .active else { return }
+            brightness.save()
             pendingSave?.cancel()
             writeProgress()
             writeBookmarks()
@@ -290,7 +293,8 @@ struct ReaderView: View {
     /// Brightness and night light are app-wide.
     private var display: ReaderDisplaySettings {
         settings.sheetChoices.display(
-            background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
+            // The dimming reads `brightness` itself; reading it here would redraw the whole reader on every slider step.
+            background: backgroundRaw, brightness: 1, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
     }

@@ -76,7 +76,8 @@ struct NovelBookReader: View {
     let load: @MainActor () async throws -> NovelBook
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
-    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    /// Not `@AppStorage`: the slider moves it many times a second, and only the dimming should redraw for that.
+    private let brightness = ReaderBrightness.shared
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreadsOn = true
     /// Two text pages per screen, as the manga reader shows two pages: the open foldable or an iPad in landscape.
@@ -149,10 +150,7 @@ struct NovelBookReader: View {
                         content: book.content, chapterPath: book.chapters[chapter].path, loadToken: loadToken,
                         paged: settings.paged, background: UIColor(background), controller: controller, onEvent: handle
                     )
-                    Color.black.opacity(1 - min(1, max(0.2, brightness)))
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    ReaderDimming(brightness: brightness)
                     if chrome {
                         chromeOverlay(book, safeArea: geo.safeAreaInsets).transition(.opacity)
                     } else {
@@ -171,15 +169,20 @@ struct NovelBookReader: View {
         .animation(.easeInOut(duration: 0.2), value: chrome)
         .statusBarHidden(!chrome)
         .task { await start() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
+            brightness.reload()
+        }
         .onChange(of: keepAwake) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            brightness.save()
             flushRecord()
             book?.save()
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase != .active else { return }
+            brightness.save()
             flushRecord()
             book?.save()
         }
@@ -199,7 +202,7 @@ struct NovelBookReader: View {
         }) {
             NovelReadingSheet(
                 settings: $settings,
-                brightness: $brightness,
+                brightness: brightness.binding,
                 keepAwake: $keepAwake,
                 previousTitle: previousTitle,
                 nextTitle: nextTitle,

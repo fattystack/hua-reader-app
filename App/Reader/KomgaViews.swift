@@ -634,7 +634,8 @@ struct RemoteReaderView: View {
     @AppStorage(ReaderDisplaySettings.backgroundKey) private var backgroundRaw = ReaderBackground.black.rawValue
     /// Read so the pages redraw when the Custom color changes.
     @AppStorage(ReaderBackground.customColorKey) private var customBackground = ReaderBackground.defaultCustomHex
-    @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
+    /// Not `@AppStorage`: the slider moves it many times a second, and only the dimming should redraw for that.
+    private let brightness = ReaderBrightness.shared
     @AppStorage(ReaderDisplaySettings.keepAwakeKey) private var keepAwake = true
     @AppStorage(ReaderDisplaySettings.spreadsKey) private var spreads = true
     @AppStorage(NightLight.enabledKey) private var nightLight = false
@@ -741,10 +742,7 @@ struct RemoteReaderView: View {
                         reader(size: geo.size)
                             .chapterArrival(presented: chapterPresented, motion: arrivalMotion, vertical: mode.isVertical, rtl: mode == .rtl)
                             .ignoresSafeArea()
-                        Color.black.opacity(1 - display.brightness)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                        ReaderDimming(brightness: brightness)
                         if chrome {
                             chromeOverlay(safeArea: geo.safeAreaInsets, size: geo.size).transition(.opacity)
                         } else {
@@ -791,10 +789,14 @@ struct RemoteReaderView: View {
         }
         .statusBarHidden(!chrome)
         .task { await open() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = display.keepAwake }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = display.keepAwake
+            brightness.reload()
+        }
         .onChange(of: display.keepAwake) { _, newValue in UIApplication.shared.isIdleTimerDisabled = newValue }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            brightness.save()
             // A chapter swap replaces this view before the delayed progress push runs.
             // Reaching the end already saved the last page, so don't overwrite it with an earlier tracked page.
             // A chevron jump leaves notedFinish false, and the page the reader left is what gets saved.
@@ -807,6 +809,7 @@ struct RemoteReaderView: View {
         }
         // Leaving the app skips onDisappear, and a force quit from the app switcher would lose the page not yet handed over.
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { brightness.save() }
             guard phase != .active, !notedFinish || page >= count - 1 else { return }
             recordVisit()
         }
@@ -819,7 +822,7 @@ struct RemoteReaderView: View {
                     // Only a pick here is kept, so a guessed or default mode still follows the Settings default later.
                     if let modeKey { UserDefaults.standard.set(pick.rawValue, forKey: Self.modeDefaultsKey(modeKey)) }
                 }),
-                brightness: $brightness,
+                brightness: brightness.binding,
                 scale: readerEnumBinding(
                     readerOverrideBinding($settings, scope: modeKey, keyPath: \.scale, fallback: scaleRaw), fallback: ReaderScale.fitScreen
                 ),
@@ -876,7 +879,8 @@ struct RemoteReaderView: View {
     /// Brightness and night light are app-wide.
     private var display: ReaderDisplaySettings {
         settings.sheetChoices.display(
-            background: backgroundRaw, brightness: brightness, keepAwake: keepAwake, spreads: spreads,
+            // The dimming reads `brightness` itself; reading it here would redraw the whole reader on every slider step.
+            background: backgroundRaw, brightness: 1, keepAwake: keepAwake, spreads: spreads,
             nightLight: nightLight, warmth: warmth, scale: scaleRaw, cropBorders: cropDefault
         )
     }
