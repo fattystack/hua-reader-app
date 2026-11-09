@@ -66,65 +66,11 @@ func readerEnumBinding<Value: RawRepresentable>(_ raw: Binding<Value.RawValue>, 
     )
 }
 
-/// The readers' brightness, app-wide. The slider changes `value` many times a second; held here instead of in
-/// `@AppStorage`, a change redraws only `ReaderDimming` rather than the whole reader (its pages or web view, its chrome
-/// and the open sheet), and it reaches the defaults once the slider rests instead of on every step of a drag.
-/// One instance for every reader, so a reader opened (or swapped in for the next chapter) before the save gets the
-/// value just set.
-@MainActor
-@Observable
-final class ReaderBrightness {
-    static let shared = ReaderBrightness()
-
-    var value: Double {
-        didSet { if !reloading { scheduleSave() } }
-    }
-
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var reloading = false
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        value = Self.stored(in: defaults)
-    }
-
-    private static func stored(in defaults: UserDefaults) -> Double {
-        ReaderDisplaySettings.clampedBrightness((defaults.object(forKey: ReaderDisplaySettings.brightnessKey) as? Double) ?? 1)
-    }
-
+extension ReaderBrightness {
     /// For the Reading sheet's slider. Building it reads nothing, so the reader that hands it over does not redraw
     /// when the value changes.
     var binding: Binding<Double> {
         Binding(get: { self.value }, set: { self.value = $0 })
-    }
-
-    /// Picks up a change made in More → Reader while no reader was open. A value still waiting to be saved is newer.
-    func reload() {
-        guard saveTask == nil else { return }
-        let stored = Self.stored(in: defaults)
-        guard stored != value else { return }
-        reloading = true
-        value = stored
-        reloading = false
-    }
-
-    /// Writes the value now. Called when a reader closes or the app leaves the foreground.
-    func save() {
-        saveTask?.cancel()
-        saveTask = nil
-        if defaults.object(forKey: ReaderDisplaySettings.brightnessKey) as? Double != value {
-            defaults.set(value, forKey: ReaderDisplaySettings.brightnessKey)
-        }
-    }
-
-    private func scheduleSave() {
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            self?.save()
-        }
     }
 }
 
