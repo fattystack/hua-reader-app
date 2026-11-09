@@ -344,8 +344,9 @@ struct NovelBookReader: View {
         }
     }
 
-    /// Notes the place. It reaches the book (and the database, which redraws every view watching it) once scrolling
-    /// settles, at most every few seconds while it goes on, and at once on a chapter change, close or backgrounding.
+    /// Notes the place. It reaches the book (and the database, which redraws every view watching it, such as a plugin
+    /// novel's page under the reader listing thousands of chapters) once scrolling settles but no more than every
+    /// `NovelReadingPosition.minInterval`, and at once on a chapter change, close or backgrounding.
     private func record(_ value: Double, atEnd: Bool) {
         guard Privacy.recordsProgress, let book, !chapters.isEmpty else { return }
         let now = Date.now
@@ -361,11 +362,12 @@ struct NovelBookReader: View {
         }
         guard position.flushTask == nil else { return }
         position.flushTask = Task { @MainActor in
+            // Sleeps until the place is due rather than checking a few times a second; scrolling meanwhile moves the
+            // due time, so it is worked out again on waking.
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(400))
-                let now = Date.now
-                if now.timeIntervalSince(position.lastEventAt) >= NovelReadingPosition.settle
-                    || now.timeIntervalSince(position.firstPendingAt) >= NovelReadingPosition.maxDelay { break }
+                let wait = position.flushDue.timeIntervalSinceNow
+                if wait <= 0 { break }
+                try? await Task.sleep(for: .seconds(wait))
             }
             // A cancelled wait was replaced (or flushed) by whoever cancelled it.
             guard !Task.isCancelled else { return }
@@ -381,6 +383,7 @@ struct NovelBookReader: View {
         guard let pending = position.pending else { return }
         position.pending = nil
         guard Privacy.recordsProgress else { return }
+        position.lastFlushAt = .now
         book?.record(pending)
     }
 
@@ -406,7 +409,10 @@ struct NovelBookReader: View {
         pendingProgression = progression
         page = 0
         pages = 1
-        if Privacy.recordsProgress { book?.record(NovelLocation(chapter: index, progression: progression)) }
+        if Privacy.recordsProgress {
+            position.lastFlushAt = .now
+            book?.record(NovelLocation(chapter: index, progression: progression))
+        }
         // Not saved here: a save mid-turn redraws every screen behind the reader while the chapter loads. The
         // context saves on its own, and the reader saves when it closes or the app goes to the background.
         loadToken += 1
@@ -438,14 +444,27 @@ struct NovelBookReader: View {
 final class NovelReadingPosition {
     /// Quiet time after the last scroll before the place is saved.
     static let settle: TimeInterval = 1
+    /// The least time between two saves of the place inside a chapter. Each save redraws every screen watching the
+    /// book, and a plugin novel's page under the reader lists all its chapters (thousands, for a long web novel), so
+    /// the place is not saved at every pause in scrolling. Closing, backgrounding and changing chapter save at once.
+    static let minInterval: TimeInterval = 30
     /// The longest a place waits while scrolling goes on.
-    static let maxDelay: TimeInterval = 8
+    static let maxDelay: TimeInterval = 60
 
     var progression = 0.0
     var pending: NovelLocation?
     var firstPendingAt = Date.distantPast
     var lastEventAt = Date.distantPast
+    /// When the place last reached the book.
+    var lastFlushAt = Date.distantPast
     var flushTask: Task<Void, Never>?
+
+    /// When the noted place is saved: once scrolling has been quiet for `settle`, and not within `minInterval` of the
+    /// last save; while scrolling goes on, `maxDelay` after the place was first noted at the latest.
+    var flushDue: Date {
+        let quiet = max(lastEventAt.addingTimeInterval(Self.settle), lastFlushAt.addingTimeInterval(Self.minInterval))
+        return min(quiet, firstPendingAt.addingTimeInterval(Self.maxDelay))
+    }
 }
 
 /// The table of contents. Search filters it; the open chapter is marked.
