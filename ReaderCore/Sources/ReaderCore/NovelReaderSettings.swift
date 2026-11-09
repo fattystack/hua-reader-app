@@ -284,12 +284,13 @@ public struct NovelReaderSettings: Codable, Equatable, Sendable {
     /// The stylesheet the reader injects into every chapter. Colours and type win over the book's own styles;
     /// relative sizes inside the book (headings, small print) still scale from the body size.
     /// Paged layout turns the document into columns one viewport wide; `--novel-vw` and `--novel-vh` are set by the page script.
+    /// `touch-action: manipulation` keeps WebKit from holding each tap back to see whether a double-tap follows.
     public func css() -> String {
         let margin = spacing.margin
         let theme = colors
         var rules = """
         :root { color-scheme: \(theme.isDark ? "dark" : "light"); --novel-vw: 100vw; --novel-vh: 100vh; }
-        html { background: \(theme.background) !important; -webkit-text-size-adjust: none !important; }
+        html { background: \(theme.background) !important; -webkit-text-size-adjust: none !important; touch-action: manipulation; }
         body { background: \(theme.background) !important; color: \(theme.text) !important; font-family: \(font.cssFamily) !important; font-size: \(size)px !important; line-height: \(spacing.lineHeight) !important; margin: 0 !important; box-sizing: border-box !important; -webkit-tap-highlight-color: transparent; }
         body, body * { color: \(theme.text) !important; background-color: transparent !important; font-family: inherit !important; }
         p, div, span, li, td, th, blockquote, dd, dt { line-height: inherit !important; }

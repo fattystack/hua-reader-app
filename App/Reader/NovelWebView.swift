@@ -417,7 +417,9 @@ enum NovelPageScript {
       });
       // In pages, a swipe past the first or last page turns to the previous or next chapter, as the manga pager does.
       document.addEventListener('touchstart', function (e) {
+        // The reader has the page now: a restore waiting for the load event must not pull it back.
         restoring = null;
+        pendingTarget = null;
         if (!paged || e.touches.length !== 1) { touchStart = null; return; }
         touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, offset: offset() };
       }, { passive: true });
@@ -527,11 +529,23 @@ enum NovelPageScript {
       }
       window.__novel = {
         setStyle: function (css, isPaged, isSpread) {
+          // The place is read before anything changes: after the new style (or the other axis, on a switch between
+          // pages and scroll) the same offset points at other text, and reading it then kept the pixels, not the place.
+          // A reader who has turned past the text to the end card stays at the end, in pages or scroll. A chapter whose text fits on one screen
+          // has no length to be through: `progression()` calls that 1, and a restyle that made it longer would then
+          // land on its new end, so its place is its start.
+          var onEndCard = paged && !!endBox && offset() > textEnd() + 2;
+          var place = textLength() > 0 ? progression() : 0;
           paged = !!isPaged;
           spread = !!isSpread;
           style.textContent = css;
           layout();
-          window.requestAnimationFrame(function () { if (restoring === null) { scrollTo(textStart() + progression() * textLength()); } report(); });
+          window.requestAnimationFrame(function () {
+            if (restoring === null) {
+              if (onEndCard) { scrollTo(length()); } else { scrollTo(textStart() + place * textLength()); }
+            }
+            report();
+          });
         },
         goTo: function (p) {
           layout();
@@ -545,6 +559,7 @@ enum NovelPageScript {
         },
         goToPage: function (index) {
           restoring = null;
+          pendingTarget = null;
           layout();
           var count = pageCount();
           var i = Math.max(0, Math.min(count - 1, index));
@@ -553,6 +568,7 @@ enum NovelPageScript {
         },
         page: function (direction) {
           restoring = null;
+          pendingTarget = null;
           var step = paged ? window.innerWidth : Math.floor(window.innerHeight * 0.85);
           var current = paged && turnTarget !== null ? turnTarget : offset();
           var max = length();
