@@ -159,6 +159,7 @@ struct SeriesDetailView: View {
     @State private var editingCategories: SeriesCategoriesTarget?
     @State private var autoResumed = false
     @State private var moreActions = SeriesMoreActions()
+    @State private var chapterActions = SeriesChapterActions()
     @State private var showingDownloads = false
     @State private var showingQueue = false
     /// Set by the panel's Download queue row; the queue is pushed once the panel has closed.
@@ -246,6 +247,9 @@ struct SeriesDetailView: View {
 
     private var pageList: some View {
         let anchor = zoomAnchor
+        let actions = chapterActions
+        // Every page redraw lands the newest items here, so a row that was not redrawn still acts on them.
+        actions.items = chapters
         return List {
             Group {
                 header
@@ -263,9 +267,10 @@ struct SeriesDetailView: View {
             .listRowBackground(Color.clear)
             if showsChapters {
                 ForEach(shownChapters) { chapter in
-                    SeriesChapterRow(item: chapter, zoom: zoom, isZoomSource: anchor == .chapter(chapter.id)) {
+                    SeriesChapterRow(item: chapter, zoom: zoom, isZoomSource: anchor == .chapter(chapter.id), actions: actions) {
                         zoomOrigin = .chapter(chapter.id)
                     }
+                    .equatable()
                     .listRowInsets(rowInsets)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -745,15 +750,96 @@ private struct SeriesDownloadPanel: View {
     }
 }
 
+/// The page's newest chapter items. A reference, so a row that was not redrawn still runs the current actions: a row is
+/// redrawn only when what it shows changes, and its actions (which capture the chapter's place in the list) are looked
+/// up here by id when one is used.
+@MainActor
+private final class SeriesChapterActions {
+    var items: [SeriesChapterItem] = []
+
+    func item(_ id: String) -> SeriesChapterItem? { items.first { $0.id == id } }
+
+    func open(_ id: String) { item(id)?.open() }
+
+    func download(_ id: String) {
+        if case .ready(let start) = item(id)?.download { start() }
+    }
+
+    func openDownloaded(_ id: String) {
+        if case .done(let open?) = item(id)?.download { open() }
+    }
+
+    func markRead(_ id: String) { item(id)?.markRead?() }
+
+    func markPreviousRead(_ id: String) { item(id)?.markPreviousRead?() }
+}
+
+/// What a chapter row shows, without its actions, so rows can be compared.
+private struct SeriesChapterRowLook: Equatable, Sendable {
+    enum Download: Equatable, Sendable {
+        case unavailable
+        case ready
+        case busy
+        /// `canOpen` is false while the file is still being imported.
+        case done(canOpen: Bool)
+    }
+
+    var id: String
+    var title: String
+    var subtitle: String?
+    var read: SeriesReadState
+    var progress: String?
+    var isNew: Bool
+    var download: Download
+    var enabled: Bool
+    var opening: Bool
+    var canMarkRead: Bool
+    var canMarkPreviousRead: Bool
+    var isZoomSource: Bool
+
+    init(_ item: SeriesChapterItem, isZoomSource: Bool) {
+        id = item.id
+        title = item.title
+        subtitle = item.subtitle
+        read = item.read
+        progress = item.progress
+        isNew = item.isNew
+        switch item.download {
+        case .unavailable: download = .unavailable
+        case .ready: download = .ready
+        case .busy: download = .busy
+        case .done(let open): download = .done(canOpen: open != nil)
+        }
+        enabled = item.enabled
+        opening = item.opening
+        canMarkRead = item.markRead != nil
+        canMarkPreviousRead = item.markPreviousRead != nil
+        self.isZoomSource = isZoomSource
+    }
+}
+
 /// One quiet chapter row with the download control on the right. Download and Mark read are also on the swipe; the long-press adds Mark previous as read.
-private struct SeriesChapterRow: View {
-    let item: SeriesChapterItem
-    let zoom: Namespace.ID?
-    /// The reader zooms out of, or back into, this row.
-    let isZoomSource: Bool
-    /// Runs before `item.open`, so the page knows the reader was opened from this row.
-    let onOpen: () -> Void
+/// Equatable on what it shows: the page redraws for many reasons (a tap, the reader opening or closing, a saved place),
+/// and a long web novel has thousands of rows, each with a menu, swipe actions and a zoom source to rebuild.
+private struct SeriesChapterRow: View, Equatable {
+    private let item: SeriesChapterRowLook
+    private let zoom: Namespace.ID?
+    private let actions: SeriesChapterActions
+    /// Runs before the chapter opens, so the page knows the reader was opened from this row.
+    private let onOpen: () -> Void
     @Environment(\.seriesAccent) private var accent
+
+    /// `isZoomSource`: the reader zooms out of, or back into, this row.
+    init(item: SeriesChapterItem, zoom: Namespace.ID?, isZoomSource: Bool, actions: SeriesChapterActions, onOpen: @escaping () -> Void) {
+        self.item = SeriesChapterRowLook(item, isZoomSource: isZoomSource)
+        self.zoom = zoom
+        self.actions = actions
+        self.onOpen = onOpen
+    }
+
+    nonisolated static func == (lhs: SeriesChapterRow, rhs: SeriesChapterRow) -> Bool {
+        lhs.item == rhs.item && lhs.actions === rhs.actions
+    }
 
     private var accessibilityText: String {
         var parts = [item.title]
@@ -779,15 +865,16 @@ private struct SeriesChapterRow: View {
 
     private var hasMenu: Bool {
         if case .ready = item.download { return true }
-        if case .done(let open) = item.download, open != nil { return true }
-        return item.markRead != nil || item.markPreviousRead != nil
+        if case .done(true) = item.download { return true }
+        return item.canMarkRead || item.canMarkPreviousRead
     }
 
     var body: some View {
+        let id = item.id
         HStack(spacing: 4) {
             Button {
                 onOpen()
-                item.open()
+                actions.open(id)
             } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -821,19 +908,19 @@ private struct SeriesChapterRow: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
             .accessibilityAddTraits(.isButton)
-            SeriesChapterDownloadButton(title: item.title, download: item.download)
+            SeriesChapterDownloadButton(title: item.title, download: item.download, start: { actions.download(id) }, open: { actions.openDownloaded(id) })
         }
-        .readerZoomSource(in: zoom, id: "chapter:" + item.id, isActive: isZoomSource)
+        .readerZoomSource(in: zoom, id: "chapter:" + id, isActive: item.isZoomSource)
         .overlay(alignment: .top) { Rectangle().fill(Theme.separator).frame(height: 0.5) }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if case .ready(let download) = item.download {
-                Button("Download", systemImage: "arrow.down.to.line", action: download).tint(Theme.secondary)
+            if case .ready = item.download {
+                Button("Download", systemImage: "arrow.down.to.line") { actions.download(id) }.tint(Theme.secondary)
             }
-            if let markRead = item.markRead {
-                Button("Mark as read", systemImage: "checkmark", action: markRead).tint(accent)
+            if item.canMarkRead {
+                Button("Mark as read", systemImage: "checkmark") { actions.markRead(id) }.tint(accent)
             }
         }
-        .modifier(ChapterContextMenu(item: item, enabled: hasMenu))
+        .modifier(ChapterContextMenu(item: item, actions: actions, enabled: hasMenu))
     }
 }
 
@@ -841,13 +928,15 @@ private struct SeriesChapterRow: View {
 /// Nothing for a source that cannot download, so those rows keep their full width.
 private struct SeriesChapterDownloadButton: View {
     let title: String
-    let download: SeriesChapterDownload
+    let download: SeriesChapterRowLook.Download
+    let start: () -> Void
+    let open: () -> Void
 
     var body: some View {
         switch download {
         case .unavailable:
             EmptyView()
-        case .ready(let start):
+        case .ready:
             Button(action: start) {
                 glyph("arrow.down.circle", tint: Theme.label)
             }
@@ -857,12 +946,12 @@ private struct SeriesChapterDownloadButton: View {
             ProgressView()
                 .frame(width: 44, height: 44)
                 .accessibilityLabel("Downloading \(title)")
-        case .done(let open):
-            Button { open?() } label: {
+        case .done(let canOpen):
+            Button(action: open) {
                 glyph("checkmark.circle.fill", tint: Theme.secondary)
             }
             .buttonStyle(.plain)
-            .disabled(open == nil)
+            .disabled(!canOpen)
             .accessibilityLabel("Downloaded \(title)")
             .accessibilityHint("Opens the downloaded copy")
         }
@@ -878,25 +967,27 @@ private struct SeriesChapterDownloadButton: View {
 }
 
 private struct ChapterContextMenu: ViewModifier {
-    let item: SeriesChapterItem
+    let item: SeriesChapterRowLook
+    let actions: SeriesChapterActions
     let enabled: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled {
+            let id = item.id
             content.contextMenu {
                 switch item.download {
-                case .ready(let download):
-                    Button("Download", systemImage: "arrow.down.to.line", action: download)
-                case .done(let open?):
-                    Button("Open downloaded copy", systemImage: "checkmark.circle", action: open)
+                case .ready:
+                    Button("Download", systemImage: "arrow.down.to.line") { actions.download(id) }
+                case .done(true):
+                    Button("Open downloaded copy", systemImage: "checkmark.circle") { actions.openDownloaded(id) }
                 default:
                     EmptyView()
                 }
-                if let markRead = item.markRead {
-                    Button("Mark as read", systemImage: "checkmark", action: markRead)
+                if item.canMarkRead {
+                    Button("Mark as read", systemImage: "checkmark") { actions.markRead(id) }
                 }
-                if let markPreviousRead = item.markPreviousRead {
-                    Button("Mark previous as read", systemImage: "text.badge.checkmark", action: markPreviousRead)
+                if item.canMarkPreviousRead {
+                    Button("Mark previous as read", systemImage: "text.badge.checkmark") { actions.markPreviousRead(id) }
                 }
             }
         } else {
