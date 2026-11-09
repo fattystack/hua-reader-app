@@ -36,8 +36,6 @@ Leave these out of the review: they're generated, vendored or binary.
   plugins, or lets a page reach the app beyond the message bridge.
 - `ExternalSources/**`, `App/Reader/External*`: extension code (dexvm running Tachiyomi APKs) is untrusted too. Same
   network rules as plugins. Rust in `dexvm-ffi` must not panic across the FFI boundary.
-- `App/Reader/ProStore.swift`, `PaywallView.swift`, `Reader.storekit`: money. Check that purchases are verified, that
-  restore works, and that a failed or pending transaction never unlocks Pro.
 - Komga, Kavita, OPDS, tracking (`KomgaViews.swift`, `KavitaSession.swift`, `OPDSClient.swift`, `Tracking*`):
   passwords and tokens stay in the Keychain, never in `UserDefaults`, SwiftData, logs or URLs. Plain HTTP is allowed
   only on the local network.

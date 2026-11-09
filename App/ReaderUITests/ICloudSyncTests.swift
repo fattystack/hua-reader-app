@@ -21,6 +21,6 @@ final class ICloudSyncTests: ReaderUITestCase {
         tab("More").tap()
         app.buttons["Backup & restore"].tap()
         XCTAssertTrue(app.buttons["Create backup"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.switches["iCloud sync (Pro)"].exists)
+        XCTAssertFalse(app.switches["iCloud sync"].exists)
     }
 }

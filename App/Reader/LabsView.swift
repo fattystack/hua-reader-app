@@ -3,18 +3,14 @@ import SwiftUI
 
 /// More > Labs. Switches for features that are built but not finished. Each is off until the reader turns it on.
 struct LabsView: View {
-    @Environment(ProStore.self) private var pro
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
-    @State private var showPaywall = false
 
     var body: some View {
         ThemedList {
             Section {
-                Toggle("iCloud sync (Pro)", isOn: Binding(
+                Toggle("iCloud sync", isOn: Binding(
                     get: { CloudSync.isAvailable && iCloudSync },
-                    set: { on in
-                        if on && !pro.isPro { showPaywall = true } else { iCloudSync = on }
-                    }
+                    set: { iCloudSync = $0 }
                 ))
                 .disabled(!CloudSync.isAvailable)
                 .accessibilityIdentifier("labs-icloud")
@@ -29,7 +25,6 @@ struct LabsView: View {
         }
         .navigationTitle("Labs")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 
     private var iCloudFooter: String {

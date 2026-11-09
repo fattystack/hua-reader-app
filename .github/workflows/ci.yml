@@ -186,8 +186,8 @@ jobs:
 
       # A fresh boot every run: the runner once lost most of an hour to a simulator whose automation layer had stopped
       # answering ("Error getting main window", the test runner exiting mid-test). No erase: on a wiped simulator
-      # StoreKit returned no products and the device appearance switch never reached the app (runs 301 and 303), and
-      # both passed on the long-lived simulator CI used before. The UI tests seed their own state at launch. Without an
+      # the device appearance switch never reached the app (runs 301 and 303), and it passed on the long-lived
+      # simulator CI used before. The UI tests seed their own state at launch. Without an
       # erase, a run cut short inside AppearanceTests could leave the device dark, so the step sets it back to light.
       - name: Restart the simulator
         run: |

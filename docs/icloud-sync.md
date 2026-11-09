@@ -76,10 +76,6 @@ Each row is one kind of user data, where it lives, and what happens to it with s
 
 These are comic pages, covers and manifests (`Documents/Library/<id>`), EPUBs, downloaded novel chapters, extension APKs, novel-plugin scripts, and the offline cache.
 
-### Purchases
-
-Pro already follows the Apple ID through StoreKit and needs no work. The iCloud toggle is Pro-gated.
-
 ## Risks to fix before shipping
 
 In order of how badly they show up:
@@ -122,4 +118,3 @@ In order of how badly they show up:
    - (b) *Files in iCloud Drive* (the app's ubiquity container). Everything follows the user, but large libraries fill iCloud quotas, and the app has to handle evicted and still-downloading files.
    - (c) *Hide* rows whose files are not on this device. Simplest, but then sync only carries progress.
 2. **Server passwords through iCloud Keychain?** It is convenient. It also means a password leaves the device, which today's code deliberately prevents.
-3. **Should iCloud sync stay a Pro feature?** It is today, and the paywall lists it as "soon".

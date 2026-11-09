@@ -4,7 +4,7 @@ import XCTest
 /// In Dark every page must be the grey page from `Theme`, not iOS's pure black.
 @MainActor
 final class AppearanceTests: ReaderUITestCase {
-    private let fixtures = ["-UITestOPDSFixture", "-UITestSeedUpdates", "-UITestFree"]
+    private let fixtures = ["-UITestOPDSFixture", "-UITestSeedUpdates"]
     /// `Theme.background` and `Theme.groupedRow` in Dark.
     private let darkPage: UInt32 = 0x1C1C1E
     private let darkRow: UInt32 = 0x2C2C2E
@@ -43,21 +43,16 @@ final class AppearanceTests: ReaderUITestCase {
     func testOpenSheetFollowsAppearance() {
         launch(.seededWithHistory, extraArguments: fixtures)
         openAppearance()
-        openAbout()
-        app.buttons["Reader Pro, Free"].tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        openAddServer()
         expectDark(false, "Sheet with the device in Light")
         XCUIDevice.shared.appearance = .dark // System: the open sheet follows the device live
         expectDark(true, "Sheet with the device in Dark")
-        app.buttons["Close"].tap()
+        app.buttons["Cancel"].tap()
 
         tab("More").tap()
         openAppearance()
         pick("Light") // an explicit pick wins over the device, including inside a sheet
-        tab("More").tap()
-        openAbout()
-        app.buttons["Reader Pro, Free"].tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        openAddServer()
         expectDark(false, "Sheet pinned to Light on a Dark device")
     }
 
@@ -67,11 +62,11 @@ final class AppearanceTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Light"].waitForExistence(timeout: 5))
     }
 
-    private func openAbout() {
-        tab("More").tap()
-        app.buttons["Advanced"].tap()
-        app.staticTexts["About"].tap()
-        XCTAssertTrue(app.buttons["Reader Pro, Free"].waitForExistence(timeout: 5))
+    /// Browse > Add server: a sheet with a themed page behind its form.
+    private func openAddServer() {
+        tab("Browse").tap()
+        app.buttons["Add server"].tap()
+        XCTAssertTrue(app.navigationBars["Add server"].waitForExistence(timeout: 5))
     }
 
     private func pick(_ mode: String) {

@@ -128,8 +128,6 @@ struct BackupRestoreView: View {
 struct ReaderDefaultsView: View {
     @AppStorage(ReaderDisplaySettings.brightnessKey) private var brightness = 1.0
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
-    @Environment(ProStore.self) private var pro
-    @State private var showPaywall = false
     @AppStorage(ChapterAlerts.enabledKey) private var chapterAlerts = false
 
     var body: some View {
@@ -142,11 +140,10 @@ struct ReaderDefaultsView: View {
                     Image(systemName: "sun.max").accessibilityHidden(true)
                 }
                 Toggle("Page-turn haptics", isOn: $hapticsEnabled)
-                Toggle("New-chapter alerts (Pro)", isOn: Binding(
+                Toggle("New-chapter alerts", isOn: Binding(
                     get: { chapterAlerts },
                     set: { on in
                         guard on else { chapterAlerts = false; ChapterAlerts.disable(); return }
-                        guard pro.isPro else { showPaywall = true; return }
                         Task { chapterAlerts = await ChapterAlerts.enable() }
                     }
                 ))
@@ -154,7 +151,6 @@ struct ReaderDefaultsView: View {
                 Text("The reader's brightness slider sets this same value. Mode, scale, background and crop borders picked in the reader are kept for that series.")
             }
         }
-        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 
@@ -312,19 +308,8 @@ struct StorageView: View {
 }
 
 struct AboutView: View {
-    @Environment(ProStore.self) private var pro
-    @State private var showPaywall = false
-
     var body: some View {
         ThemedList {
-            Section {
-                Button {
-                    showPaywall = true
-                } label: {
-                    LabeledContent("Reader Pro", value: pro.isPro ? "Active" : "Free")
-                }
-                .foregroundStyle(Theme.label)
-            }
             Section {
                 LabeledContent("Version", value: info("CFBundleShortVersionString", "1.0"))
                 LabeledContent("Build", value: info("CFBundleVersion", "1"))
@@ -343,7 +328,6 @@ struct AboutView: View {
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 
     private func info(_ key: String, _ fallback: String) -> String {
