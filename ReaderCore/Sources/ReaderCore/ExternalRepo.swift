@@ -1,6 +1,21 @@
 import Compression
 import Foundation
 
+/// One source inside a package, as a repository's index lists it.
+public struct ExternalSourceEntry: Equatable, Sendable {
+    /// The source's Mihon id, when the index gives one. Most ids are also worked out from the name and language
+    /// (`MihonSourceID`); a source that sets its own id is found only by this.
+    public var id: Int64?
+    public var name: String
+    public var lang: String
+
+    public init(id: Int64? = nil, name: String, lang: String) {
+        self.id = id
+        self.name = name
+        self.lang = lang
+    }
+}
+
 /// One entry in a repository's index: a package that provides one or more sources.
 public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var name: String
@@ -17,9 +32,11 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
     public var apk: String
     /// Icon link from the index (absolute or relative to it); "" when it gives none.
     public var icon: String
+    /// The sources the index lists for the package, with their names, languages and ids; empty when it lists none.
+    public var entries: [ExternalSourceEntry]
     public var id: String { packageName }
 
-    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "", icon: String = "", mixedContent: Bool = false) {
+    public init(name: String, packageName: String, languages: [String], versionCode: Int, versionName: String, nsfw: Bool, sourceCount: Int, apk: String = "", icon: String = "", mixedContent: Bool = false, entries: [ExternalSourceEntry] = []) {
         self.name = name
         self.packageName = packageName
         self.languages = languages
@@ -30,6 +47,7 @@ public struct ExternalSource: Equatable, Sendable, Identifiable {
         self.sourceCount = sourceCount
         self.apk = apk
         self.icon = icon
+        self.entries = entries
     }
 
     /// A package's icon, kept beside the repository index as icon/<package>.png.
@@ -260,7 +278,25 @@ public enum ExternalRepoParser {
 
     public static func legacySources(from data: Data) throws -> [ExternalSource] {
         struct Entry: Decodable {
-            struct Item: Decodable { var lang: String? }
+            struct Item: Decodable {
+                var name: String?
+                var lang: String?
+                /// A string in the index (the number is too big for some JSON readers); a number is taken too.
+                var id: Int64?
+
+                enum CodingKeys: String, CodingKey { case name, lang, id }
+
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    name = try? container.decodeIfPresent(String.self, forKey: .name)
+                    lang = try? container.decodeIfPresent(String.self, forKey: .lang)
+                    if let text = try? container.decodeIfPresent(String.self, forKey: .id) {
+                        id = Int64(text)
+                    } else {
+                        id = try? container.decodeIfPresent(Int64.self, forKey: .id)
+                    }
+                }
+            }
             var name: String
             var pkg: String
             var lang: String?
@@ -275,9 +311,13 @@ public enum ExternalRepoParser {
         return entries.map { entry in
             let own = (entry.sources ?? []).compactMap(\.lang)
             let langs = Set(own.isEmpty ? [entry.lang].compactMap { $0 } : own)
+            let entries = (entry.sources ?? []).compactMap { item in
+                item.name.flatMap { $0.isEmpty ? nil : ExternalSourceEntry(id: item.id, name: $0, lang: item.lang ?? entry.lang ?? "") }
+            }
             return ExternalSource(
                 name: entry.name, packageName: entry.pkg, languages: langs.sorted(), versionCode: entry.code ?? 0,
-                versionName: entry.version ?? "", nsfw: entry.nsfw == 1, sourceCount: max(entry.sources?.count ?? 0, 1), apk: entry.apk ?? ""
+                versionName: entry.version ?? "", nsfw: entry.nsfw == 1, sourceCount: max(entry.sources?.count ?? 0, 1), apk: entry.apk ?? "",
+                entries: entries
             )
         }
     }
@@ -330,9 +370,21 @@ public enum ExternalRepoParser {
             case (7, .varint(let v)):
                 item.nsfw = v == 3
                 item.mixedContent = v == 2
+            // A source: 1 its id, 2 its name, 3 its language.
             case (8, .bytes(let b)):
                 item.sourceCount += 1
-                for case (3, .bytes(let l)) in try Protobuf.fields(b) { langs.insert(Protobuf.string(l)) }
+                var entry = ExternalSourceEntry(name: "", lang: "")
+                for (f, v) in try Protobuf.fields(b) {
+                    switch (f, v) {
+                    case (1, .varint(let id)): entry.id = Int64(bitPattern: id)
+                    case (2, .bytes(let n)): entry.name = Protobuf.string(n)
+                    case (3, .bytes(let l)):
+                        entry.lang = Protobuf.string(l)
+                        langs.insert(entry.lang)
+                    default: break
+                    }
+                }
+                if !entry.name.isEmpty { item.entries.append(entry) }
             default: break
             }
         }

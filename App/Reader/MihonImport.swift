@@ -59,6 +59,71 @@ enum MihonImport {
         return MihonSourceMatch.match(ids, names: names, installed: installed)
     }
 
+    /// An extension to install for the backup's series, and the repository that lists it.
+    struct PlannedInstall {
+        let source: ExternalSource
+        let repo: ExternalRepoRecord
+    }
+
+    /// The extensions that provide `ids`, from the extension repositories added here. Each repository is read again
+    /// (as an update does), and one whose signing key changed or that can't be reached is passed over. A package
+    /// that is installed already is left out: its sources were asked for and none was the one wanted.
+    static func plan(
+        _ ids: Set<Int64>, names: [Int64: String], context: ModelContext, progress: (Int, Int) -> Void
+    ) async -> [PlannedInstall] {
+        guard !ids.isEmpty else { return [] }
+        let records = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
+            .filter { !$0.isNovelPlugins && !$0.signingKeyChanged }
+            .sorted { $0.addedAt < $1.addedAt }
+        var loaded: [(record: ExternalRepoRecord, repo: ExternalRepo)] = []
+        for (done, record) in records.enumerated() {
+            progress(done, records.count)
+            guard let url = URL(string: record.url), let repo = try? await ExternalSources.load(url) else { continue }
+            // The repository can be removed while its listing loads.
+            guard !record.isDeleted else { continue }
+            record.apply(repo)
+            if !record.signingKeyChanged { loaded.append((record, repo)) }
+        }
+        progress(records.count, records.count)
+        try? context.save()
+
+        let installed = Set(((try? context.fetch(FetchDescriptor<InstalledExtensionRecord>())) ?? []).filter(\.hasFile).map(\.pkg))
+        let found = MihonRepoMatch.packages(for: ids, names: names, repos: loaded.map { $0.repo.sources })
+        var seen = Set<String>()
+        return found.values
+            .sorted { $0.source.name.localizedStandardCompare($1.source.name) == .orderedAscending }
+            .compactMap { package in
+                let pkg = package.source.packageName
+                guard !installed.contains(pkg), seen.insert(pkg).inserted else { return nil }
+                return PlannedInstall(source: package.source, repo: loaded[package.repo].record)
+            }
+    }
+
+    /// Installs each planned extension in turn, as its Install button would. Returns the names installed and the
+    /// names that failed (a download that didn't finish, or a package installed from another repository).
+    static func install(
+        _ plans: [PlannedInstall], context: ModelContext, progress: (Int, Int) -> Void
+    ) async -> (installed: [String], failed: [String]) {
+        var installed: [String] = [], failed: [String] = []
+        for (done, plan) in plans.enumerated() {
+            progress(done, plans.count)
+            let name = displayName(plan.source.name)
+            do {
+                try await ExternalSources.install(plan.source, from: plan.repo, in: context)
+                installed.append(name)
+            } catch {
+                failed.append(name)
+            }
+        }
+        progress(plans.count, plans.count)
+        return (installed, failed)
+    }
+
+    /// "Tachiyomi: Asura Scans" as "Asura Scans".
+    private static func displayName(_ name: String) -> String {
+        name.hasPrefix("Tachiyomi: ") ? String(name.dropFirst("Tachiyomi: ".count)) : name
+    }
+
     /// Writes the series into the Library. A series already here keeps what it has: it joins the Library if the
     /// backup had it there, gains the chapters the backup marks read, and takes the backup's last read chapter only
     /// when that is newer than its own.

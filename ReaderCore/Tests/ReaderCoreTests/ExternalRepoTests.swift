@@ -66,6 +66,25 @@ import Testing
         #expect(repo.sources[1].shortLanguage == "Multi" && repo.sources[0].shortLanguage == "EN")
     }
 
+    @Test func protobufIndexListsEachSourceWithItsID() throws {
+        let list = try ExternalRepoParser.parseExtensionList(Data(Self.ext("Sample Source B", "fixture.b", nsfw: 1, langs: ["en", "fr"])))
+        #expect(list[0].entries == [
+            ExternalSourceEntry(id: 7, name: "Sample Source B 0", lang: "en"),
+            ExternalSourceEntry(id: 7, name: "Sample Source B 1", lang: "fr"),
+        ])
+    }
+
+    @Test func minJSONListsEachSourceWithItsID() throws {
+        let json = Data(#"[{"name":"Tachiyomi: A","pkg":"p.a","lang":"all","code":1,"version":"1","nsfw":0,"sources":[{"name":"A","lang":"en","id":"6247824327199706550"},{"name":"A","lang":"fr","id":12},{"name":"A","lang":"de"},{"lang":"es"}]}]"#.utf8)
+        let sources = try ExternalRepoParser.legacySources(from: json)
+        #expect(sources[0].entries == [
+            ExternalSourceEntry(id: 6_247_824_327_199_706_550, name: "A", lang: "en"),
+            ExternalSourceEntry(id: 12, name: "A", lang: "fr"),
+            ExternalSourceEntry(id: nil, name: "A", lang: "de"),
+        ], "a source without a name is left out")
+        #expect(sources[0].sourceCount == 4)
+    }
+
     @Test func directIndexLinkWorksAndUsesIndexSigningKey() async throws {
         let url = URL(string: "https://fixture.test/index.pb")!
         let repo = try await ExternalRepoParser.load(from: url, fetch: Self.fetcher(["index.pb": Self.index]))

@@ -422,6 +422,61 @@ public enum MihonSourceMatch {
     ]
 }
 
+/// A package a repository lists that provides a backup's source: what an import installs when that source isn't here.
+public struct MihonRepoPackage: Equatable, Sendable {
+    /// Where the repository is in the list `MihonRepoMatch.packages` was given.
+    public var repo: Int
+    public var source: ExternalSource
+
+    public init(repo: Int, source: ExternalSource) {
+        self.repo = repo
+        self.source = source
+    }
+}
+
+public enum MihonRepoMatch {
+    /// The package that provides each of `ids`, from the repositories' listings. An id the index gives decides first;
+    /// then the id worked out from a listed source's name and language, and a name only one listed source has, as for
+    /// installed sources (`MihonSourceMatch`). A package listing no sources stands for one source named after it, in each
+    /// of its languages. The first repository wins when two list the same source. Ids no package provides are left out.
+    public static func packages(
+        for ids: Set<Int64>, names: [Int64: String], repos: [[ExternalSource]]
+    ) -> [Int64: MihonRepoPackage] {
+        guard !ids.isEmpty else { return [:] }
+        var packages: [MihonRepoPackage] = []
+        var byGivenID: [Int64: Int] = [:]
+        var listed: [MihonInstalledSource] = []
+        for (repo, sources) in repos.enumerated() {
+            for source in sources {
+                let at = packages.count
+                packages.append(MihonRepoPackage(repo: repo, source: source))
+                for entry in entries(of: source) {
+                    if let id = entry.id, byGivenID[id] == nil { byGivenID[id] = at }
+                    // The package's place stands in for its name, so a match leads back to it.
+                    listed.append(MihonInstalledSource(pkg: String(at), index: 0, name: entry.name, lang: entry.lang))
+                }
+            }
+        }
+        var out: [Int64: MihonRepoPackage] = [:]
+        var rest = Set<Int64>()
+        for id in ids {
+            if let at = byGivenID[id] { out[id] = packages[at] } else { rest.insert(id) }
+        }
+        for (id, match) in MihonSourceMatch.match(rest, names: names, installed: listed) {
+            if let at = Int(match.pkg) { out[id] = packages[at] }
+        }
+        return out
+    }
+
+    /// The sources a package lists, or one named after the package ("Tachiyomi: " dropped) in each of its languages.
+    static func entries(of source: ExternalSource) -> [ExternalSourceEntry] {
+        guard source.entries.isEmpty else { return source.entries }
+        var name = source.name
+        if name.hasPrefix("Tachiyomi: ") { name.removeFirst("Tachiyomi: ".count) }
+        return (source.languages.isEmpty ? [""] : source.languages).map { ExternalSourceEntry(name: name, lang: $0) }
+    }
+}
+
 // MARK: - What an import adds
 
 /// A series from the backup, reduced to what Reader keeps for a series from an extension.
@@ -599,6 +654,10 @@ public struct MihonImportSummary: Equatable, Sendable {
     public var moreCategories = 0
     /// Library series whose source isn't installed, by source name.
     public var missing: [String: Int] = [:]
+    /// Extensions the import installed for its series, by name.
+    public var installed: [String] = []
+    /// Extensions a repository lists for the series that couldn't be installed, by name.
+    public var notInstalled: [String] = []
 
     public init() {}
 
@@ -606,6 +665,10 @@ public struct MihonImportSummary: Equatable, Sendable {
 
     public var text: String {
         var lines: [String] = []
+        if !installed.isEmpty {
+            let count = installed.count == 1 ? "1 extension" : "\(installed.count) extensions"
+            lines.append("Installed \(count) for this backup: \(Self.list(installed)).")
+        }
         lines.append(added > 0 ? "Added \(Self.series(added)) to the Library." : "No series were added to the Library.")
         if updated > 0 { lines.append("Brought reading progress forward on \(Self.series(updated)).") }
         if unchanged > 0 { lines.append("\(Self.series(unchanged).capitalizedFirst) already here had nothing newer.") }
@@ -620,10 +683,19 @@ public struct MihonImportSummary: Equatable, Sendable {
             if sorted.count > 6 { names.append("\(sorted.count - 6) more") }
             lines.append(
                 "\(Self.series(missingCount).capitalizedFirst) \(missingCount == 1 ? "needs" : "need") a source that isn’t installed: \(names.joined(separator: ", ")). "
-                    + "Install those extensions under Browse, then import the backup again to add them."
+                    + (notInstalled.isEmpty
+                        ? "No repository added here lists those extensions. Add one that does under Browse, then import the backup again to add them."
+                        : "Couldn’t install \(Self.list(notInstalled)). Check your connection and repositories under Browse, then import the backup again to add them.")
             )
         }
         return lines.joined(separator: " ")
+    }
+
+    /// Up to six names, then how many more.
+    private static func list(_ names: [String]) -> String {
+        var shown = Array(names.prefix(6))
+        if names.count > 6 { shown.append("\(names.count - 6) more") }
+        return shown.joined(separator: ", ")
     }
 
     private static func series(_ count: Int) -> String { "\(count) series" }

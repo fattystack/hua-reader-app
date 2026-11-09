@@ -92,6 +92,43 @@ import Testing
         #expect(matched[ownID] == english)
     }
 
+    // MARK: packages in repositories
+
+    private static func package(_ name: String, _ pkg: String, langs: [String] = ["en"], entries: [ExternalSourceEntry] = []) -> ExternalSource {
+        ExternalSource(name: name, packageName: pkg, languages: langs, versionCode: 1, versionName: "1", nsfw: false, sourceCount: 1, entries: entries)
+    }
+
+    @Test func repoPackagesMatchByGivenIDThenWorkedOutIDThenUniqueName() {
+        let own: Int64 = 4_242
+        let mangadex = Self.package("Tachiyomi: MangaDex", "ext.mangadex", langs: ["en", "fr"], entries: [
+            ExternalSourceEntry(name: "MangaDex", lang: "en"), ExternalSourceEntry(name: "MangaDex", lang: "fr"),
+        ])
+        let custom = Self.package("Tachiyomi: Custom", "ext.custom", entries: [ExternalSourceEntry(id: own, name: "Custom", lang: "en")])
+        let renamed = Self.package("Tachiyomi: New Name", "ext.renamed", entries: [ExternalSourceEntry(name: "New Name", lang: "en")])
+        let bare = Self.package("Tachiyomi: Asura Scans", "ext.asura")  // lists no sources
+        let frID = MihonSourceID.make(name: "MangaDex", lang: "fr")
+        let asuraID = MihonSourceID.make(name: "Asura Scans", lang: "en")
+        let names: [Int64: String] = [111: "New Name", 333: "Gone"]
+
+        let found = MihonRepoMatch.packages(
+            for: [Self.sourceID, frID, own, asuraID, 111, 333], names: names, repos: [[mangadex, custom], [renamed, bare]]
+        )
+        #expect(found[Self.sourceID] == MihonRepoPackage(repo: 0, source: mangadex))
+        #expect(found[frID]?.source.packageName == "ext.mangadex")
+        #expect(found[own] == MihonRepoPackage(repo: 0, source: custom), "an id the index gives is found though no name makes it")
+        #expect(found[asuraID] == MihonRepoPackage(repo: 1, source: bare), "a package listing no sources is named after itself")
+        #expect(found[111]?.source.packageName == "ext.renamed", "a unique name matches as for installed sources")
+        #expect(found[333] == nil)
+    }
+
+    @Test func theFirstRepositoryListingASourceWins() {
+        let first = Self.package("A", "ext.a.one", entries: [ExternalSourceEntry(name: "A", lang: "en")])
+        let second = Self.package("A", "ext.a.two", entries: [ExternalSourceEntry(name: "A", lang: "en")])
+        let id = MihonSourceID.make(name: "A", lang: "en")
+        #expect(MihonRepoMatch.packages(for: [id], names: [:], repos: [[first], [second]])[id]?.repo == 0)
+        #expect(MihonRepoMatch.packages(for: [], names: [:], repos: [[first]]).isEmpty)
+    }
+
     // MARK: decoding
 
     @Test func decodesTheLibrary() throws {
@@ -241,14 +278,30 @@ import Testing
             + "Kept reading history for 2 series outside the Library. "
             + "Reader keeps one category per series, so 1 series went into the first of theirs. "
             + "5 series need a source that isn’t installed: MangaDex (4), Asura Scans (1). "
-            + "Install those extensions under Browse, then import the backup again to add them.")
+            + "No repository added here lists those extensions. Add one that does under Browse, then import the backup again to add them.")
 
         var none = MihonImportSummary()
         none.unchanged = 2
         none.missing = ["X": 1]
         #expect(none.text == "No series were added to the Library. 2 series already here had nothing newer. "
             + "1 series needs a source that isn’t installed: X (1). "
-            + "Install those extensions under Browse, then import the backup again to add them.")
+            + "No repository added here lists those extensions. Add one that does under Browse, then import the backup again to add them.")
+    }
+
+    @Test func summaryNamesTheExtensionsItInstalledAndTheOnesItCouldNot() {
+        var summary = MihonImportSummary()
+        summary.installed = ["Manhwa18.cc", "Mangahasu"]
+        summary.notInstalled = ["MangaHub"]
+        summary.added = 832
+        summary.missing = ["MangaHub": 2]
+        #expect(summary.text == "Installed 2 extensions for this backup: Manhwa18.cc, Mangahasu. Added 832 series to the Library. "
+            + "2 series need a source that isn’t installed: MangaHub (2). "
+            + "Couldn’t install MangaHub. Check your connection and repositories under Browse, then import the backup again to add them.")
+
+        var one = MihonImportSummary()
+        one.installed = ["Manhwa18.cc"]
+        one.added = 1
+        #expect(one.text == "Installed 1 extension for this backup: Manhwa18.cc. Added 1 series to the Library.")
     }
 
     @Test func summaryListsSixSourcesAtMost() {
