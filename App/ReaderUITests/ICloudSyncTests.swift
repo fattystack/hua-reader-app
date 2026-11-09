@@ -13,6 +13,7 @@ final class ICloudSyncTests: ReaderUITestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(toggle.isEnabled)
+        XCTAssertEqual(toggle.label, "iCloud sync (Unavailable)")
         snap("70-labs-icloud-sync")
     }
 

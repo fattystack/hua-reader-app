@@ -8,7 +8,7 @@ struct LabsView: View {
     var body: some View {
         ThemedList {
             Section {
-                Toggle("iCloud sync", isOn: Binding(
+                Toggle(CloudSync.isAvailable ? "iCloud sync" : "iCloud sync (Unavailable)", isOn: Binding(
                     get: { CloudSync.isAvailable && iCloudSync },
                     set: { iCloudSync = $0 }
                 ))
@@ -29,7 +29,8 @@ struct LabsView: View {
 
     private var iCloudFooter: String {
         guard CloudSync.isAvailable else {
-            return "Syncs your library, categories and reading progress across your devices. This build isn’t signed for iCloud, so it can’t be turned on here. It needs a paid Apple Developer team: see docs/icloud-sync.md."
+            // Builds without the iCloud entitlement (READER_ICLOUD, see docs/icloud-sync.md) can’t turn it on.
+            return "iCloud sync isn’t available in this version of Reader. Your library and reading progress stay on this device."
         }
         if iCloudSync, let failure = CloudSync.startFailure {
             return "iCloud couldn’t start, so your library is on this device only for now. \(failure)"

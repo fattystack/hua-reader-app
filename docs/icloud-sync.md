@@ -27,7 +27,7 @@ This needs a paid Apple Developer team. A free Personal Team cannot sign the iCl
 
 If the CloudKit store fails to open (a missing entitlement, a container the team does not own, a schema CloudKit rejects), the app opens the same store file without CloudKit and the iCloud footer says why (`CloudSync.startFailure`). Before this change it fell back to an empty in-memory library.
 
-Without the build switch the Labs row still shows, off and greyed out, with a footer that says the build isn't signed for iCloud. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
+Without the build switch the Labs row still shows as **iCloud sync (Unavailable)**, off and greyed out, with a footer that says sync isn't available in this version. A runtime switch can't add an entitlement, so this is as far as a Labs flag can go.
 
 The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the Labs switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
 
