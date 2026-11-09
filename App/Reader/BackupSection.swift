@@ -315,10 +315,13 @@ struct BackupSection: View {
             // Only library series bring an extension in; history alone doesn't.
             let wanted = Set(items.filter(\.inLibrary).map(\.sourceID)).subtracting(matches.keys)
             var installed: [String] = [], failed: [String] = []
+            var unreachable = 0
             if !wanted.isEmpty {
                 working = "Checking repository"
                 progress = nil
-                let plans = await MihonImport.plan(wanted, names: names, context: context, progress: report)
+                let planned = await MihonImport.plan(wanted, names: names, context: context, progress: report)
+                let plans = planned.plans
+                unreachable = planned.unreachable
                 if !plans.isEmpty {
                     working = "Installing extension"
                     progress = nil
@@ -335,6 +338,7 @@ struct BackupSection: View {
             var summary = try await MihonImport.apply(items, matches: matches, names: names, context: context, progress: report)
             summary.installed = installed
             summary.notInstalled = failed
+            summary.unreachableRepos = unreachable
             message = summary.text
         } catch {
             message = error.localizedDescription
