@@ -113,14 +113,46 @@ struct AppearanceSettingsView: View {
     }
 }
 
-/// More > Backup & restore. The iCloud sync switch is in Labs.
+/// More > Backup & restore: backups and imports, then the iCloud sync switch.
 struct BackupRestoreView: View {
     var body: some View {
         ThemedList {
             BackupSection()
+            ICloudSyncSection()
         }
         .navigationTitle("Backup & restore")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The iCloud sync switch. Off and greyed out in builds without the iCloud entitlement (READER_ICLOUD, see
+/// docs/icloud-sync.md), which is every build from the repo.
+private struct ICloudSyncSection: View {
+    @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
+
+    var body: some View {
+        Section {
+            Toggle(CloudSync.isAvailable ? "iCloud sync" : "iCloud sync (Unavailable)", isOn: Binding(
+                get: { CloudSync.isAvailable && iCloudSync },
+                set: { iCloudSync = $0 }
+            ))
+            .disabled(!CloudSync.isAvailable)
+            .accessibilityIdentifier("icloud-sync")
+        } header: {
+            Text("iCloud")
+        } footer: {
+            Text(footer)
+        }
+    }
+
+    private var footer: String {
+        guard CloudSync.isAvailable else {
+            return "iCloud sync isn’t available in this version of Reader. Your library and reading progress stay on this device."
+        }
+        if iCloudSync, let failure = CloudSync.startFailure {
+            return "iCloud couldn’t start, so your library is on this device only for now. \(failure)"
+        }
+        return "Syncs your library, categories and reading progress across your devices. Comic files stay on each device, and a second device can show duplicates for now. Takes effect the next time you open Reader."
     }
 }
 

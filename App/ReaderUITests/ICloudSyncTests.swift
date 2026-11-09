@@ -2,26 +2,25 @@ import XCTest
 
 @MainActor
 final class ICloudSyncTests: ReaderUITestCase {
-    /// Test builds aren't signed for iCloud, so the Labs switch is there but off and can't be turned on.
-    func testLabsShowsICloudSyncOffWithoutTheEntitlement() {
+    /// Test builds aren't signed for iCloud, so the switch on Backup & restore is there but off and can't be turned on.
+    func testBackupAndRestoreShowsICloudSyncUnavailable() {
         launch(.seeded)
         tab("More").tap()
-        let labs = app.buttons["Labs"]
-        XCTAssertTrue(labs.waitForExistence(timeout: 5))
-        labs.tap()
-        let toggle = app.switches["labs-icloud"]
+        app.buttons["Backup & restore"].tap()
+        XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
+        let toggle = app.switches["icloud-sync"]
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(toggle.isEnabled)
         XCTAssertEqual(toggle.label, "iCloud sync (Unavailable)")
-        snap("70-labs-icloud-sync")
+        snap("70-backup-icloud-sync")
     }
 
-    func testBackupAndRestoreNoLongerHasTheSwitch() {
+    func testMoreHasNoLabsRow() {
         launch(.seeded)
         tab("More").tap()
-        app.buttons["Backup & restore"].tap()
-        XCTAssertTrue(app.buttons["Create backup"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.switches["iCloud sync"].exists)
+        XCTAssertTrue(app.buttons["Backup & restore"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Labs"].exists)
     }
 }
