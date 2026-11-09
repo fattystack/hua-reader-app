@@ -9,7 +9,7 @@
       "localizations" : [
         { "description" : "Unlock Reader Pro forever.", "displayName" : "Reader Pro Lifetime", "locale" : "en_US" }
       ],
-      "productID" : "com.fattystack.huareader.pro.lifetime",
+      "productID" : "com.fattystack.mangoreader.pro.lifetime",
       "referenceName" : "Pro Lifetime",
       "type" : "NonConsumable"
     }
@@ -36,7 +36,7 @@
           "localizations" : [
             { "description" : "Reader Pro, billed monthly.", "displayName" : "Reader Pro Monthly", "locale" : "en_US" }
           ],
-          "productID" : "com.fattystack.huareader.pro.monthly",
+          "productID" : "com.fattystack.mangoreader.pro.monthly",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Pro Monthly",
           "subscriptionGroupID" : "21400001",
@@ -58,7 +58,7 @@
           "localizations" : [
             { "description" : "Reader Pro, billed yearly.", "displayName" : "Reader Pro Yearly", "locale" : "en_US" }
           ],
-          "productID" : "com.fattystack.huareader.pro.yearly",
+          "productID" : "com.fattystack.mangoreader.pro.yearly",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "Pro Yearly",
           "subscriptionGroupID" : "21400001",

@@ -5,7 +5,7 @@ import Foundation
 enum CloudSync {
     static let enabledKey = "iCloudSyncEnabled"
     /// Must match Reader/Reader.entitlements.
-    static let containerID = "iCloud.com.fattystack.huareader"
+    static let containerID = "iCloud.com.fattystack.mangoreader"
 
     /// True only in builds signed with the iCloud entitlement: App/Local.xcconfig sets `READER_ICLOUD = YES`, which
     /// defines ICLOUD_SYNC (App/Signing.xcconfig). A free Personal Team cannot sign that entitlement, so it stays off.
