@@ -27,6 +27,9 @@ struct BackupSection: View {
     @State private var askRepos = false
     /// What the restore did, shown with the repository question.
     @State private var restoreSummary = ""
+    /// A Mihon backup read and waiting on the repository question: it goes on once the user answers, so extensions
+    /// from repositories they add can be installed for it.
+    @State private var pendingMihon: (backup: MihonBackup, items: [MihonImportItem])?
 
     var body: some View {
         Section {
@@ -90,8 +93,14 @@ struct BackupSection: View {
         }
         // A plain flag, not one derived from offeredRepos: the Add button still reads the list after the alert closes.
         .alert("Add repositories from this backup?", isPresented: $askRepos) {
-            Button(offeredRepos.count == 1 ? "Add Repository" : "Add Repositories") { addOfferedRepos() }
-            Button("Don’t Add", role: .cancel) { offeredRepos = [] }
+            Button(offeredRepos.count == 1 ? "Add Repository" : "Add Repositories") {
+                addOfferedRepos()
+                continueMihon()
+            }
+            Button("Don’t Add", role: .cancel) {
+                offeredRepos = []
+                continueMihon()
+            }
         } message: {
             Text(repoQuestion)
         }
@@ -114,7 +123,7 @@ struct BackupSection: View {
     }
 
     private var footer: String {
-        "\(Self.whereBackupsGo) A backup (.huabk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series from extensions installed here, with the chapters you read, the chapter you read last and their categories. Series from other extensions are listed so you can install them and import again.\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
+        "\(Self.whereBackupsGo) A backup (.huabk) saves your library list, saved series, repositories, reading progress, categories and covers. It does not include the pages themselves. Restoring adds comics whose pages are still on this device and moves reading progress forward, and asks before adding any repositories. Nothing is overwritten.\n\nA Mihon or Tachiyomi backup (.tachibk or .proto.gz) adds its library series, with the chapters you read, the chapter you read last and their categories. Extensions its series need that aren’t installed are installed first from the repositories added here, and the backup offers its own repositories before that. Series whose extension no repository lists are named so you can add one and import again.\n\nAn LNReader backup (.zip) adds its library novels from novel sources installed here, with the chapter you read last and their categories. Export for LNReader saves your novels from novel sources as a .zip beside your backups, for LNReader 2.1 or later to restore (More › Backup › Restore backup there). LNReader adds them to the library it has, and novels it already has stay as they are. Each export also puts its novels in a category named for it, such as From Reader 2026-11-07 14:05:09, so they show even when a category of the same name is already there. EPUBs and files imported into LNReader stay where they are."
     }
 
     /// The restore summary, then each repository the backup lists with its address and signing key, so the user sees
@@ -252,36 +261,81 @@ struct BackupSection: View {
         }
     }
 
-    /// Imports a Mihon or Tachiyomi backup, then offers the repositories it lists, as a restore does.
+    /// Imports a Mihon or Tachiyomi backup. The repositories it lists are offered first, as a restore offers them, so
+    /// the extensions its series need can come from them too; the import goes on whatever the answer.
     private func importMihon(from source: URL) async {
         working = "Reading backup"
         progress = nil
         let scoped = source.startAccessingSecurityScopedResource()
-        defer {
+        let read: (backup: MihonBackup, items: [MihonImportItem])
+        do {
+            read = try await MihonImport.read(source)
             if scoped { source.stopAccessingSecurityScopedResource() }
+        } catch {
+            if scoped { source.stopAccessingSecurityScopedResource() }
+            working = nil
+            message = error.localizedDescription
+            return
+        }
+        let known = Set(((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? []).map(\.url))
+        let offered = read.backup.offeredRepos(known: known)
+        guard !offered.isEmpty else {
+            await finishMihon(read.backup, items: read.items)
+            return
+        }
+        // Held at "Reading backup" while the question is up, so nothing else starts.
+        let library = read.items.filter(\.inLibrary).count
+        restoreSummary = "This backup has \(library) series in its library. Extensions they need that aren’t installed are "
+            + "installed from your repositories, and from these if you add them, before the series are added."
+        pendingMihon = read
+        offeredRepos = offered
+        askRepos = true
+    }
+
+    /// Goes on with the Mihon import that waited on the repository question.
+    private func continueMihon() {
+        guard let pending = pendingMihon else { return }
+        pendingMihon = nil
+        Task { await finishMihon(pending.backup, items: pending.items) }
+    }
+
+    /// Installs the extensions the backup's library series need, then adds the series with their categories.
+    private func finishMihon(_ backup: MihonBackup, items: [MihonImportItem]) async {
+        defer {
             working = nil
             progress = nil
         }
         do {
-            let (backup, items) = try await MihonImport.read(source)
             let names = backup.sourceNames
+            let ids = Set(items.map(\.sourceID))
+            let report: (Int, Int) -> Void = { done, total in progress = (done, total) }
             working = "Checking extension"
-            let matches = await MihonImport.match(Set(items.map(\.sourceID)), names: names, context: context) { done, total in
-                progress = (done, total)
+            progress = nil
+            var matches = await MihonImport.match(ids, names: names, context: context, progress: report)
+            // Only library series bring an extension in; history alone doesn't.
+            let wanted = Set(items.filter(\.inLibrary).map(\.sourceID)).subtracting(matches.keys)
+            var installed: [String] = [], failed: [String] = []
+            if !wanted.isEmpty {
+                working = "Checking repository"
+                progress = nil
+                let plans = await MihonImport.plan(wanted, names: names, context: context, progress: report)
+                if !plans.isEmpty {
+                    working = "Installing extension"
+                    progress = nil
+                    (installed, failed) = await MihonImport.install(plans, context: context, progress: report)
+                }
+                if !installed.isEmpty {
+                    working = "Checking extension"
+                    progress = nil
+                    matches = await MihonImport.match(ids, names: names, context: context, progress: report)
+                }
             }
             working = "Adding series"
-            let summary = try await MihonImport.apply(items, matches: matches, names: names, context: context) { done, total in
-                progress = (done, total)
-            }
-            let known = Set(try context.fetch(FetchDescriptor<ExternalRepoRecord>()).map(\.url))
-            let offered = backup.offeredRepos(known: known)
-            if offered.isEmpty {
-                message = summary.text
-            } else {
-                restoreSummary = summary.text
-                offeredRepos = offered
-                askRepos = true
-            }
+            progress = nil
+            var summary = try await MihonImport.apply(items, matches: matches, names: names, context: context, progress: report)
+            summary.installed = installed
+            summary.notInstalled = failed
+            message = summary.text
         } catch {
             message = error.localizedDescription
         }
