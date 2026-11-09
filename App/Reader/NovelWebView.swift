@@ -531,7 +531,7 @@ enum NovelPageScript {
         setStyle: function (css, isPaged, isSpread) {
           // The place is read before anything changes: after the new style (or the other axis, on a switch between
           // pages and scroll) the same offset points at other text, and reading it then kept the pixels, not the place.
-          // A reader who has turned past the text to the end card stays on it. A chapter whose text fits on one screen
+          // A reader who has turned past the text to the end card stays at the end, in pages or scroll. A chapter whose text fits on one screen
           // has no length to be through: `progression()` calls that 1, and a restyle that made it longer would then
           // land on its new end, so its place is its start.
           var onEndCard = paged && !!endBox && offset() > textEnd() + 2;
@@ -542,7 +542,7 @@ enum NovelPageScript {
           layout();
           window.requestAnimationFrame(function () {
             if (restoring === null) {
-              if (onEndCard && paged && endBox) { scrollTo(length()); } else { scrollTo(textStart() + place * textLength()); }
+              if (onEndCard) { scrollTo(length()); } else { scrollTo(textStart() + place * textLength()); }
             }
             report();
           });
