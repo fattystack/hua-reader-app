@@ -625,24 +625,28 @@ struct OPDSThumbnail: View {
     var fills = false
     @State private var image: UIImage?
 
+    private static func key(_ url: URL) -> String { "server:\(url.absoluteString)" }
+
     var body: some View {
-        thumbnail
+        // A cover in memory draws on the first frame, so one scrolled back into a list doesn't flash its placeholder.
+        let shown = image ?? url.flatMap { RemoteCoverCache.image(for: Self.key($0)) }
+        thumbnail(shown)
         // Downsampled off the main thread and kept in memory, so long catalog lists scroll without decoding on the main thread.
         // The bytes are kept on disk too, so a cover seen before shows without asking the server.
         .task(id: url) {
             image = nil // a reused row must not keep the previous entry's thumbnail
             guard let url else { return }
-            let key = "server:\(url.absoluteString)"
+            let key = Self.key(url)
             if let cached = RemoteCoverCache.image(for: key) { image = cached; return }
             guard let data = try? await ServerClient.data(url, source: source, cache: .reuse),
                   let loaded = await RemoteCoverCache.decode(data, key: key) else { return }
             image = loaded
         }
-        .publishesCover(image)
+        .publishesCover(shown)
         .accessibilityHidden(true)
     }
 
-    private var thumbnail: some View {
+    private func thumbnail(_ image: UIImage?) -> some View {
         let tile = ZStack {
             Rectangle().fill(.quaternary)
             if let image {

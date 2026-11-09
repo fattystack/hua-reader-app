@@ -388,8 +388,14 @@ private struct NewChaptersSegment: View {
         .accessibilityLabel("Refresh")
     }
 
-    /// Visiting New chapters is what clears the Library badge.
-    private func markSeen() { updatesSeenAt = Date.now.timeIntervalSince1970 }
+    /// Visiting New chapters is what clears the Library badge. Written only when there is something to clear: the
+    /// Library reads this value, and each write rebuilds it, which on every push and pop of this screen landed in the
+    /// middle of the navigation animation.
+    private func markSeen() {
+        let seen = updatesSeenAt > 0 ? Date(timeIntervalSince1970: updatesSeenAt) : nil
+        guard UpdateFeed.hasUnseen(newestFoundAt: updates.first?.foundAt, seenAt: seen) else { return }
+        updatesSeenAt = Date.now.timeIntervalSince1970
+    }
 
     private func refresh() async {
         guard !refreshing else { return }

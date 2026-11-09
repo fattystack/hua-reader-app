@@ -8,6 +8,10 @@ struct FileImage: View {
     /// Where the image is drawn, in pixels. Overrides `maxPixel` so a page decodes at the size it is shown.
     var box: DecodeBox? = nil
     var contentMode: ContentMode = .fill
+    /// Lets go of the decoded image when the view leaves the screen. For the webtoon strip: a lazy stack keeps the
+    /// state of every row it has made, so a long chapter would otherwise hold each full-width page it scrolled past,
+    /// outside the cache's limit. Back on screen it draws from the cache, or decodes again.
+    var releasesOffscreen = false
 
     @State private var image: UIImage?
 
@@ -30,6 +34,7 @@ struct FileImage: View {
             }
         }
         .publishesCover(shown)
+        .onDisappear { if releasesOffscreen { image = nil } }
         .task(id: "\(url?.path ?? "")|\(decodeBox.key)") {
             guard let url else {
                 image = nil

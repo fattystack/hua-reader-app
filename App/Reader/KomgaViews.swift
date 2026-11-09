@@ -194,7 +194,9 @@ struct KomgaBooksView: View {
     @State private var chapterShift: ChapterMotion?
     /// The 0-based page the reader last saved per book. `books` keeps the series screen's progress until the next
     /// reload, so a chapter reopened with ‹ › reads this first. Dropped once `load` brings fresh progress.
-    @State private var lastPage: [String: Int] = [:]
+    /// A plain class: it is written each time the reader syncs a page, and only read when a reader opens, so writing
+    /// it must not redraw this screen (and the reader on top of it) every second while reading.
+    @State private var lastPage = KomgaLastPages()
     @Namespace private var zoom
     @State private var reload = 0
     @State private var similar: [KomgaSeries] = []
@@ -333,10 +335,10 @@ struct KomgaBooksView: View {
         .fullScreenCover(item: $reading, onDismiss: { reload += 1; readingChapter = nil; chapterShift = nil }) { original in
             let book = readingChapter ?? original
             RemoteReaderView(
-                cache: server.api.cacheKey(book: book.id).map { "komga/" + $0 }, count: book.media.pagesCount, start: lastPage[book.id] ?? book.startIndex, source: server.source,
+                cache: server.api.cacheKey(book: book.id).map { "komga/" + $0 }, count: book.media.pagesCount, start: lastPage.pages[book.id] ?? book.startIndex, source: server.source,
                 pageURL: { [api = server.api, id = book.id] in api.page(book: id, number: $0 + 1) },
                 save: { [api = server.api, id = book.id, count = book.media.pagesCount, source = server.source] index in
-                    lastPage[id] = index
+                    lastPage.pages[id] = index
                     guard let url = api.readProgress(book: id) else { return }
                     try await ServerClient.send(
                         url, method: "PATCH",
@@ -533,7 +535,7 @@ struct KomgaBooksView: View {
             parsed = Self.parse(series)
             let all = try await komgaBooks(route)
             books = all
-            lastPage = [:]
+            lastPage.pages = [:]
             // A Library row carries no metadata; without the server's answer the stored titles stay as they are.
             if let saved, series.metadata != nil, saved.alternativeTitles != about.alternativeTitles {
                 saved.alternativeTitles = about.alternativeTitles
@@ -666,7 +668,9 @@ struct RemoteReaderView: View {
     @State private var page = 0
     @State private var sent = -1
     /// The page last handed to `visit`. Callers save it to the store, and a save redraws every list behind the reader
-    /// (a series page walks its whole chapter list), so turns are handed over once the pages settle, not one by one.
+    /// (a series page walks its whole chapter list, and the reader is rebuilt from it). So the place is handed over on
+    /// opening, at the end of the chapter, on close or a chapter swap, and when the app leaves the foreground; the
+    /// server alone hears about each page once the pages settle.
     @State private var visited = -1
     @State private var syncTask: Task<Void, Never>?
     @State private var errorMessage: String?
@@ -849,7 +853,7 @@ struct RemoteReaderView: View {
                 have.insert(arrived.index)
             }
             guard edge == nil else { return }
-            // Hands the page to `visit` and the server once the pages settle.
+            // Hands the page to the server once the pages settle.
             scheduleSync()
             if new == urls.count - 1 {
                 notedFinish = true
@@ -1232,7 +1236,6 @@ struct RemoteReaderView: View {
         syncTask = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            recordVisit()
             await push()
         }
     }
@@ -1260,6 +1263,12 @@ struct RemoteReaderView: View {
             dismiss()
         }
     }
+}
+
+/// The page the Komga reader last synced per book, until the series screen next loads progress from the server.
+@MainActor
+private final class KomgaLastPages {
+    var pages: [String: Int] = [:]
 }
 
 /// The pages of a `RemoteReaderView` download run that are downloading, and those downloaded but not yet shown because

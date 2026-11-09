@@ -344,40 +344,24 @@ struct NovelBookReader: View {
         }
     }
 
-    /// Notes the place. It reaches the book (and the database, which redraws every view watching it) once scrolling
-    /// settles, at most every few seconds while it goes on, and at once on a chapter change, close or backgrounding.
+    /// Notes the place. It reaches the book only on a chapter change, at the end of the book, on close and when the
+    /// app leaves the foreground. Each write to the record redraws every view watching it, and the novel's page stays
+    /// alive under the reader: for a web novel that is thousands of chapter rows rebuilt on the main thread, which the
+    /// web view's scrolling and the tap-to-turn round trip wait on. Written while reading, it made turning pages hitch
+    /// about a second after each one.
     private func record(_ value: Double, atEnd: Bool) {
         guard Privacy.recordsProgress, let book, !chapters.isEmpty else { return }
-        let now = Date.now
-        if position.pending == nil { position.firstPendingAt = now }
         position.pending = NovelLocation(chapter: chapter, progression: atEnd ? 1 : value)
-        position.lastEventAt = now
         if atEnd, chapter == chapters.count - 1, !notedFinish {
             notedFinish = true
             flushRecord()
             book.save()
             book.finished()
-            return
-        }
-        guard position.flushTask == nil else { return }
-        position.flushTask = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(400))
-                let now = Date.now
-                if now.timeIntervalSince(position.lastEventAt) >= NovelReadingPosition.settle
-                    || now.timeIntervalSince(position.firstPendingAt) >= NovelReadingPosition.maxDelay { break }
-            }
-            // A cancelled wait was replaced (or flushed) by whoever cancelled it.
-            guard !Task.isCancelled else { return }
-            position.flushTask = nil
-            flushRecord()
         }
     }
 
     /// Hands the noted place to the book now.
     private func flushRecord() {
-        position.flushTask?.cancel()
-        position.flushTask = nil
         guard let pending = position.pending else { return }
         position.pending = nil
         guard Privacy.recordsProgress else { return }
@@ -436,16 +420,8 @@ struct NovelBookReader: View {
 /// The reader's place between saves. A plain class, so writing it does not redraw anything.
 @MainActor
 final class NovelReadingPosition {
-    /// Quiet time after the last scroll before the place is saved.
-    static let settle: TimeInterval = 1
-    /// The longest a place waits while scrolling goes on.
-    static let maxDelay: TimeInterval = 8
-
     var progression = 0.0
     var pending: NovelLocation?
-    var firstPendingAt = Date.distantPast
-    var lastEventAt = Date.distantPast
-    var flushTask: Task<Void, Never>?
 }
 
 /// The table of contents. Search filters it; the open chapter is marked.

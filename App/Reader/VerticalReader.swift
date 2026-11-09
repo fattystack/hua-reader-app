@@ -58,6 +58,16 @@ struct VerticalReader: View {
 
     private var shown: [StoredPage] { laidOut.count == pages.count ? laidOut : pages }
 
+    /// Starts decoding the next few pages, at the box each will be drawn with, so a fling lands on pages that are
+    /// ready instead of placeholders. The lazy stack only starts a page's decode once it builds the row.
+    private func decodeAhead(of current: Int, size: CGSize) {
+        let width = size.width * (1 - CGFloat(sidePadding) / 50)
+        let box = DecodeBox(width: Double(width * displayScale), height: paged ? Double(size.height * displayScale) : nil)
+        let ahead = urls.indices.filter { $0 > current && $0 <= current + 3 }.compactMap { urls[$0] }
+        guard !ahead.isEmpty else { return }
+        PageImageCache.shared.preload(ahead, box: box)
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollViewReader { proxy in
@@ -74,7 +84,8 @@ struct VerticalReader: View {
                                     width: Double(width * displayScale),
                                     height: paged ? Double(height * displayScale) : nil
                                 ),
-                                contentMode: .fit
+                                contentMode: .fit,
+                                releasesOffscreen: true
                             )
                                 .frame(width: width, height: height)
                                 .overlay { NightLightOverlay(enabled: nightLight, warmth: warmth) }
@@ -123,6 +134,7 @@ struct VerticalReader: View {
                     if current != page { page = current }
                 }
                 .onChange(of: pages, initial: true) { _, new in adopt(new, viewport: geo.size.height) }
+                .onChange(of: page, initial: true) { _, current in decodeAhead(of: current, size: geo.size) }
                 .task(id: seekToken) {
                     proxy.scrollTo(page, anchor: .top)
                     // A page the strip can't bring to the top (the last ones, when they are shorter than the screen) never
