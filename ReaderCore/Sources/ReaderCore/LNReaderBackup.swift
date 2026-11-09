@@ -501,6 +501,8 @@ public struct LNReaderImportSummary: Equatable, Sendable {
     public var notInstalled: [String] = []
     /// Novel plugin repositories that couldn't be read while looking for the novels' plugins.
     public var unreachableRepos = 0
+    /// Plugins the novels need that no repository read lists, by plugin name. Empty when the import didn't say.
+    public var notListed: [String] = []
 
     public init() {}
 
@@ -533,17 +535,31 @@ public struct LNReaderImportSummary: Equatable, Sendable {
         return lines.joined(separator: " ")
     }
 
-    /// What to do about the novels still missing a source: why their plugins weren't installed comes first.
+    /// Why sources are still missing, each reason that applies, then what to do about it.
     private var advice: String {
         let again = "then import the backup again to add them."
-        if !notInstalled.isEmpty {
-            return "Couldn’t install \(Self.list(notInstalled)). Check your connection and repositories under Browse › Extensions, \(again)"
+        // Some weren't found in any repository read: all of them when nothing failed to install and the import
+        // didn't say which were found.
+        let unfound = !notListed.isEmpty || notInstalled.isEmpty
+        let which = notListed.isEmpty ? "those sources" : Self.list(notListed)
+        var reasons: [String] = []
+        if !notInstalled.isEmpty { reasons.append("Couldn’t install \(Self.list(notInstalled)).") }
+        if unfound {
+            if unreachableRepos > 0 {
+                let repos = unreachableRepos == 1 ? "1 repository" : "\(unreachableRepos) repositories"
+                reasons.append("Couldn’t reach \(repos) to look for \(which).")
+            } else {
+                reasons.append("No novel repository added here lists \(which).")
+            }
         }
-        if unreachableRepos > 0 {
-            let repos = unreachableRepos == 1 ? "1 repository" : "\(unreachableRepos) repositories"
-            return "Couldn’t reach \(repos) to look for those sources. Check your connection, \(again)"
+        let fix: String
+        switch (notInstalled.isEmpty, unfound && unreachableRepos == 0) {
+        case (true, true): fix = "Add one that does under Browse › Extensions, \(again)"
+        case (true, false): fix = "Check your connection, \(again)"
+        case (false, false): fix = "Check your connection and repositories under Browse › Extensions, \(again)"
+        case (false, true): fix = "Check your connection, and add a repository that lists the rest under Browse › Extensions, \(again)"
         }
-        return "No novel repository added here lists those sources. Add one that does under Browse › Extensions, \(again)"
+        return (reasons + [fix]).joined(separator: " ")
     }
 
     /// Up to six names, then how many more.

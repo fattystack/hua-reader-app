@@ -314,7 +314,7 @@ struct BackupSection: View {
             var matches = await MihonImport.match(ids, names: names, context: context, progress: report)
             // Only library series bring an extension in; history alone doesn't.
             let wanted = Set(items.filter(\.inLibrary).map(\.sourceID)).subtracting(matches.keys)
-            var installed: [String] = [], failed: [String] = []
+            var installed: [String] = [], failed: [String] = [], unlisted: [String] = []
             var unreachable = 0
             if !wanted.isEmpty {
                 working = "Checking repository"
@@ -322,6 +322,7 @@ struct BackupSection: View {
                 let planned = await MihonImport.plan(wanted, names: names, context: context, progress: report)
                 let plans = planned.plans
                 unreachable = planned.unreachable
+                unlisted = Set(planned.unlisted.map { names[$0] ?? MihonImportSummary.unknownSource }).sorted()
                 if !plans.isEmpty {
                     working = "Installing extension"
                     progress = nil
@@ -339,6 +340,7 @@ struct BackupSection: View {
             summary.installed = installed
             summary.notInstalled = failed
             summary.unreachableRepos = unreachable
+            summary.notListed = unlisted
             message = summary.text
         } catch {
             message = error.localizedDescription
@@ -361,7 +363,7 @@ struct BackupSection: View {
             scoped = false
             let report: (Int, Int) -> Void = { done, total in progress = (done, total) }
             // Plugins the library novels need are installed first, from the novel plugin repositories added here.
-            var installed: [String] = [], failed: [String] = []
+            var installed: [String] = [], failed: [String] = [], unlisted: [String] = []
             var unreachable = 0
             let wanted = LNReaderBackupIO.wantedPlugins(backup, context: context)
             if !wanted.isEmpty {
@@ -369,6 +371,7 @@ struct BackupSection: View {
                 progress = nil
                 let planned = await LNReaderBackupIO.plan(wanted, context: context, progress: report)
                 unreachable = planned.unreachable
+                unlisted = Set(planned.unlisted.map(backup.pluginName)).sorted()
                 if !planned.plans.isEmpty {
                     working = "Installing novel source"
                     progress = nil
@@ -381,6 +384,7 @@ struct BackupSection: View {
             summary.installed = installed
             summary.notInstalled = failed
             summary.unreachableRepos = unreachable
+            summary.notListed = unlisted
             message = summary.text
         } catch {
             message = error.localizedDescription

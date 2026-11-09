@@ -67,14 +67,14 @@ enum MihonImport {
         let repoURL: String
     }
 
-    /// The extensions that provide `ids`, from the extension repositories added here, and how many repositories
-    /// couldn't be read. Each repository is read again (as an update does), and one whose signing key changed is
+    /// The extensions that provide `ids`, from the extension repositories added here; the ids no repository read
+    /// lists; and how many repositories couldn't be read. Each repository is read again (as an update does), and one whose signing key changed is
     /// passed over. A package that is installed already is left out: its sources were asked for and none was the one
     /// wanted.
     static func plan(
         _ ids: Set<Int64>, names: [Int64: String], context: ModelContext, progress: (Int, Int) -> Void
-    ) async -> (plans: [PlannedInstall], unreachable: Int) {
-        guard !ids.isEmpty else { return ([], 0) }
+    ) async -> (plans: [PlannedInstall], unlisted: Set<Int64>, unreachable: Int) {
+        guard !ids.isEmpty else { return ([], [], 0) }
         let links = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
             .filter { !$0.isNovelPlugins && !$0.signingKeyChanged }
             .sorted { $0.addedAt < $1.addedAt }
@@ -88,7 +88,7 @@ enum MihonImport {
                 continue
             }
             // Fetched again: the repository can be removed while its listing loads.
-            guard let record = repoRecord(link, context: context) else { continue }
+            guard let record = ExternalRepoRecord.added(link, novelPlugins: false, in: context) else { continue }
             record.apply(repo)
             if !record.signingKeyChanged { loaded.append((link, repo)) }
         }
@@ -105,13 +105,7 @@ enum MihonImport {
                 guard !installed.contains(pkg), seen.insert(pkg).inserted else { return nil }
                 return PlannedInstall(source: package.source, repoURL: loaded[package.repo].url)
             }
-        return (plans, unreachable)
-    }
-
-    /// The extension repository added under `url`, if it is still there.
-    private static func repoRecord(_ url: String, context: ModelContext) -> ExternalRepoRecord? {
-        let descriptor = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == url })
-        return ((try? context.fetch(descriptor)) ?? []).first { !$0.isNovelPlugins }
+        return (plans, ids.subtracting(found.keys), unreachable)
     }
 
     /// Installs each planned extension in turn, as its Install button would. Returns the names installed and the
@@ -126,7 +120,7 @@ enum MihonImport {
             let name = displayName(plan.source.name)
             do {
                 // Fetched now: an earlier install's download leaves time for the repository to be removed.
-                guard let repo = repoRecord(plan.repoURL, context: context) else { throw ExternalInstallError.repositoryRemoved }
+                guard let repo = ExternalRepoRecord.added(plan.repoURL, novelPlugins: false, in: context) else { throw ExternalInstallError.repositoryRemoved }
                 try await ExternalSources.install(plan.source, from: repo, in: context)
                 installed.append(name)
             } catch {

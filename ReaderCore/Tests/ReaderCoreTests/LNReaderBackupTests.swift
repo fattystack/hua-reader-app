@@ -167,6 +167,16 @@ import ZIPFoundation
             + "2 novels need a novel source that isn’t installed: Wuxia World (2). "
             + "Couldn’t install Wuxia World. Check your connection and repositories under Browse › Extensions, then import the backup again to add them.")
 
+        var mixed = LNReaderImportSummary()
+        mixed.notInstalled = ["BoxNovel"]
+        mixed.notListed = ["NovelBin"]
+        mixed.missing = ["BoxNovel": 2, "NovelBin": 3]
+        #expect(mixed.text.hasSuffix("Couldn’t install BoxNovel. No novel repository added here lists NovelBin. "
+            + "Check your connection, and add a repository that lists the rest under Browse › Extensions, then import the backup again to add them."))
+        mixed.unreachableRepos = 1
+        #expect(mixed.text.hasSuffix("Couldn’t install BoxNovel. Couldn’t reach 1 repository to look for NovelBin. "
+            + "Check your connection and repositories under Browse › Extensions, then import the backup again to add them."))
+
         var offline = LNReaderImportSummary()
         offline.unreachableRepos = 1
         offline.missing = ["BoxNovel": 1]

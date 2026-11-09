@@ -304,6 +304,13 @@ import Testing
         #expect(offline.text == "No series were added to the Library. 3 series need a source that isn’t installed: Manhwa18.cc (3). "
             + "Couldn’t reach 2 repositories to look for those extensions. Check your connection, then import the backup again to add them.")
 
+        var mixed = MihonImportSummary()
+        mixed.notInstalled = ["MangaHub"]
+        mixed.notListed = ["LikeManga"]
+        mixed.missing = ["MangaHub": 2, "LikeManga": 1]
+        #expect(mixed.text.hasSuffix("Couldn’t install MangaHub. No repository added here lists LikeManga. "
+            + "Check your connection, and add a repository that lists the rest under Browse, then import the backup again to add them."))
+
         var one = MihonImportSummary()
         one.installed = ["Manhwa18.cc"]
         one.added = 1

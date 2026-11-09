@@ -28,12 +28,13 @@ enum LNReaderBackupIO {
         return Set(backup.importItems().filter(\.inLibrary).map(\.pluginID)).subtracting(installed)
     }
 
-    /// The plugins with `ids`, from the novel plugin repositories added here, and how many repositories couldn't be
-    /// read. Each list is read again, as an update does; the first repository (oldest first) listing a plugin wins.
+    /// The plugins with `ids`, from the novel plugin repositories added here; the ids no repository read lists; and how
+    /// many repositories couldn't be read. Lists are read again, as an update does, oldest repository first, until
+    /// every plugin is found; the first repository listing a plugin wins.
     static func plan(
         _ ids: Set<String>, context: ModelContext, progress: (Int, Int) -> Void
-    ) async -> (plans: [PlannedInstall], unreachable: Int) {
-        guard !ids.isEmpty else { return ([], 0) }
+    ) async -> (plans: [PlannedInstall], unlisted: Set<String>, unreachable: Int) {
+        guard !ids.isEmpty else { return ([], [], 0) }
         let links = ((try? context.fetch(FetchDescriptor<ExternalRepoRecord>())) ?? [])
             .filter(\.isNovelPlugins)
             .sorted { $0.addedAt < $1.addedAt }
@@ -47,16 +48,18 @@ enum LNReaderBackupIO {
                 continue
             }
             // Fetched again: the repository can be removed while its list loads.
-            guard let record = repoRecord(link, context: context) else { continue }
+            guard let record = ExternalRepoRecord.added(link, novelPlugins: true, in: context) else { continue }
             record.apply(novelPlugins: items)
             for item in items where ids.contains(item.id) && found[item.id] == nil {
                 found[item.id] = PlannedInstall(item: item, repoURL: link)
             }
+            // Ids match exactly and the first listing wins, so the rest can't change the plan.
+            if found.count == ids.count { break }
         }
         progress(links.count, links.count)
         try? context.save()
         let plans = found.values.sorted { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
-        return (plans, unreachable)
+        return (plans, ids.subtracting(found.keys), unreachable)
     }
 
     /// Installs each planned plugin in turn, as its Install button would. Returns the names installed and the names
@@ -69,7 +72,7 @@ enum LNReaderBackupIO {
             progress(done, plans.count)
             do {
                 // Fetched now: an earlier install's download leaves time for the repository to be removed.
-                guard let repo = repoRecord(plan.repoURL, context: context) else { throw ExternalInstallError.repositoryRemoved }
+                guard let repo = ExternalRepoRecord.added(plan.repoURL, novelPlugins: true, in: context) else { throw ExternalInstallError.repositoryRemoved }
                 try await NovelPlugins.install(plan.item, from: repo, in: context)
                 installed.append(plan.item.name)
             } catch {
@@ -78,12 +81,6 @@ enum LNReaderBackupIO {
         }
         progress(plans.count, plans.count)
         return (installed, failed)
-    }
-
-    /// The novel plugin repository added under `url`, if it is still there.
-    private static func repoRecord(_ url: String, context: ModelContext) -> ExternalRepoRecord? {
-        let descriptor = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == url })
-        return ((try? context.fetch(descriptor)) ?? []).first(where: \.isNovelPlugins)
     }
 
     /// Writes the backup's novels into the Library. A novel already here keeps what it has: it joins the Library if the

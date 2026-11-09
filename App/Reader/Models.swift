@@ -312,6 +312,14 @@ final class ExternalRepoRecord {
 
     var isNovelPlugins: Bool { kindRaw == Self.novelPluginsKind }
 
+    /// The repository added under `url`, of the kind asked for, if it is still there. Fetched again after a wait, so
+    /// work that outlasts a removal never writes to the removed record.
+    @MainActor
+    static func added(_ url: String, novelPlugins: Bool, in context: ModelContext) -> ExternalRepoRecord? {
+        let descriptor = FetchDescriptor<ExternalRepoRecord>(predicate: #Predicate { $0.url == url })
+        return ((try? context.fetch(descriptor)) ?? []).first { $0.isNovelPlugins == novelPlugins }
+    }
+
     init(repo: ExternalRepo) {
         url = repo.url.absoluteString
         apply(repo)
