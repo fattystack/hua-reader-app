@@ -60,6 +60,11 @@ final class TrackingController {
     }
 
     var isSignedIn: Bool { token != nil }
+
+    /// MAL holds a refresh token, so a missing access token (it ran out while MAL couldn't be reached) can be renewed.
+    private var canRefresh: Bool {
+        service == .mal && stub == nil && !(Keychain.password(for: TrackingService.malRefreshKey) ?? "").isEmpty
+    }
     /// The client for the signed-in user.
     var client: (any Tracker)? {
         stub ?? token.map { service == .aniList ? AniList(token: $0) as any Tracker : MyAnimeList(token: $0) }
@@ -202,10 +207,11 @@ final class TrackingController {
         return adopted
     }
 
-    /// Queues a finished chapter when the series is linked, then pushes the queue.
+    /// Queues a finished chapter when the series is linked, then pushes the queue. A MAL token that ran out while MAL
+    /// couldn't be reached still queues it, for the refresh to send.
     /// Nothing is sent while incognito or when the title carries no chapter number.
     func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
-        guard Privacy.recordsProgress, let link = links[series], tracker ?? client != nil,
+        guard Privacy.recordsProgress, let link = links[series], tracker ?? client != nil || canRefresh,
               let key = SeriesMigration.chapterKey(title), key.unit == .chapter,
               let chapter = Int(exactly: key.number.rounded(.down)), chapter < 100_000,
               // A bare number such as "Mob Psycho 100" past the known chapter count is a title, not progress.
@@ -218,7 +224,16 @@ final class TrackingController {
     /// an expired token signs out and keeps the queue for the next sign-in. MAL first trades its refresh token for a new
     /// one, since its access token runs out after a month and the app can be open when it does.
     func retryPending(using given: (any Tracker)? = nil, refreshed: Bool = false) async {
-        guard Privacy.recordsProgress, let tracker = given ?? client else { return }
+        guard Privacy.recordsProgress else { return }
+        // The access token ran out while MAL couldn't be reached (offline at launch, say): renew it before pushing.
+        if given == nil, client == nil, !pending.isEmpty, canRefresh {
+            switch await refresh() {
+            case .refreshed: break
+            case .unreachable: return
+            case .rejected: signOut(); return
+            }
+        }
+        guard let tracker = given ?? client else { return }
         let usedToken = token
         for (series, chapter) in pending {
             guard let id = links[series]?.id else { pending[series] = nil; continue }
