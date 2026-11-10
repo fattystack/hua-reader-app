@@ -12,8 +12,9 @@ extension UTType {
 
 /// Imports a Mihon or Tachiyomi backup. Each series is matched to an installed extension by its source id, and goes
 /// into the Library as a series from that extension, with the chapters marked read, the chapter read last and its
-/// category. Extensions the series need are installed first from the repositories added here; no chapters or pages are
-/// downloaded, and nothing already here is overwritten: reading progress only moves forward.
+/// category, and its MyAnimeList and AniList links. Extensions the series need are installed first from the repositories
+/// added here; no chapters or pages are downloaded, and nothing already here is overwritten: reading progress only moves
+/// forward, and a series linked here keeps its link.
 @MainActor
 enum MihonImport {
     /// Reads and decodes the file, and works out what it adds, off the main actor. `url` must already be open for
@@ -148,10 +149,10 @@ enum MihonImport {
 
     /// Writes the series into the Library. A series already here keeps what it has: it joins the Library if the
     /// backup had it there, gains the chapters the backup marks read, and takes the backup's last read chapter only
-    /// when that is newer than its own.
+    /// when that is newer than its own. Its tracking links go to `trackers` under the title its series page links by.
     static func apply(
         _ items: [MihonImportItem], matches: [Int64: MihonInstalledSource], names: [Int64: String],
-        context: ModelContext, progress: (Int, Int) -> Void
+        context: ModelContext, trackers: Trackers?, progress: (Int, Int) -> Void
     ) async throws -> MihonImportSummary {
         let stored = try context.fetch(FetchDescriptor<SavedSeries>(predicate: #Predicate { $0.externalPkg != nil }))
         var byKey = Dictionary(stored.compactMap { entry in entry.externalKey.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
@@ -167,6 +168,7 @@ enum MihonImport {
         }
 
         var summary = MihonImportSummary()
+        var tracked: [String: [MihonTrackerLink]] = [:]
         for (index, item) in items.enumerated() {
             if index % 100 == 0 {
                 progress(index, items.count)
@@ -201,6 +203,10 @@ enum MihonImport {
                     genre: item.genre, status: item.status, thumbnail_url: item.thumbnailURL, url: item.url
                 )
                 entry.refreshExternal(series, chapterCount: item.chapterCount)
+            }
+            if !item.tracking.isEmpty {
+                // The series page links by the title of the series it opens, which is the stored copy's.
+                tracked[entry.externalRoute?.series.title ?? item.title, default: []] += item.tracking
             }
 
             let joins = item.inLibrary && !entry.inLibrary
@@ -237,6 +243,7 @@ enum MihonImport {
         }
         progress(items.count, items.count)
         try context.save()
+        if let trackers { summary.tracked = trackers.adopt(tracked) }
         return summary
     }
 

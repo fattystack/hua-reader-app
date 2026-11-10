@@ -34,7 +34,14 @@ import Testing
         + chapter("/c/1", "Chapter 1", read: true, order: 2)
     private static let filed: [UInt8] = long(17, 5) + long(17, 2)
     private static let read: [UInt8] = history("/c/1", at: 1_700_000_100_000) + history("/c/2", at: 1_700_000_200_000)
-    private static let tracking: [UInt8] = PB.msg(18, PB.num(1, 2) + PB.str(2, "tracker"))  // tracking is skipped
+    // AniList (2) and MyAnimeList (1), a second AniList entry, Kitsu (3), and one naming no series.
+    private static let aniListBody: [UInt8] = PB.num(1, 2) + long(2, 900) + PB.str(5, "One (AniList)")
+    private static let aniListRest: [UInt8] = PB.num(7, 120) + [0x35, 0, 0, 0x20, 0x41] + long(100, 30_002)  // field 6 is a fixed32 float
+    private static let aniListTrack: [UInt8] = PB.msg(18, aniListBody + aniListRest)
+    private static let malTrack: [UInt8] = PB.msg(18, PB.num(1, 1) + long(2, 0) + PB.num(3, 2) + PB.str(5, ""))  // id in old field 3
+    private static let otherTracks: [UInt8] = PB.msg(18, PB.num(1, 2) + long(100, 99)) + PB.msg(18, PB.num(1, 3) + long(100, 5))
+        + PB.msg(18, PB.num(1, 1) + PB.str(5, "No id"))
+    private static let tracking: [UInt8] = aniListTrack + malTrack + otherTracks
     private static let first: [UInt8] = manga("/title/1", title: "One", extra: details + genres + cover + chapters + filed + read + tracking)
     private static let readOnce: [UInt8] = PB.num(100, 0) + chapter("/c/x", "X", read: true) + history("/c/x", at: 1_700_000_300_000)
     private static let others: [UInt8] = manga("/title/2", title: "Read once", extra: readOnce)
@@ -156,6 +163,13 @@ import Testing
             MihonBackup.History(url: "/c/1", lastRead: Date(timeIntervalSince1970: 1_700_000_100)),
             MihonBackup.History(url: "/c/2", lastRead: Date(timeIntervalSince1970: 1_700_000_200)),
         ])
+        #expect(one.tracking == [
+            MihonBackup.Track(syncID: 2, mediaID: 30_002, title: "One (AniList)", totalChapters: 120),
+            MihonBackup.Track(syncID: 1, mediaID: 2),
+            MihonBackup.Track(syncID: 2, mediaID: 99),
+            MihonBackup.Track(syncID: 3, mediaID: 5),
+        ], "an entry naming no series is dropped")
+        #expect(backup.manga[1].tracking.isEmpty)
         #expect(!backup.manga[1].favorite)
         #expect(backup.categories == [.init(name: "Later", order: 5), .init(name: "Reading", order: 2)])
         #expect(backup.sources == [.init(id: Self.sourceID, name: "MangaDex")])
@@ -210,6 +224,10 @@ import Testing
         #expect(one.readChapterURLs == ["/c/1"])
         #expect(one.chapterCount == 3)
         #expect(one.addedAt == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(one.tracking == [
+            MihonTrackerLink(service: .aniList, id: 30_002, title: "One (AniList)", totalChapters: 120),
+            MihonTrackerLink(service: .myAnimeList, id: 2, title: "One"),
+        ], "the first entry for each service Reader syncs to; Kitsu is left out; a missing title is the series'")
         // Chapter 2 was opened last. It is second from the top of the source's list, so second in reading order.
         #expect(one.lastRead == MihonImportItem.LastRead(
             chapterTitle: "Chapter 2", position: 2, page: 7, finished: false, at: Date(timeIntervalSince1970: 1_700_000_200)
@@ -222,6 +240,18 @@ import Testing
             chapterTitle: "X", position: 1, page: 0, finished: true, at: Date(timeIntervalSince1970: 1_700_000_300)
         ))
         #expect(two.categoryName == nil)
+        #expect(two.tracking.isEmpty)
+    }
+
+    @Test func trackerLinksKeepOnlyIDsTheServicesTake() {
+        let tracks = [
+            MihonBackup.Track(syncID: 1, mediaID: Int64(Int32.max) + 1),
+            MihonBackup.Track(syncID: 1, mediaID: 21, totalChapters: 0),
+            MihonBackup.Track(syncID: 7, mediaID: 4),  // MangaUpdates
+        ]
+        #expect(MihonTrackerLink.links(tracks, seriesTitle: "S") == [MihonTrackerLink(service: .myAnimeList, id: 21, title: "S")])
+        #expect(MihonTrackerLink.Service(mihonSyncID: 2) == .aniList)
+        #expect(MihonTrackerLink.Service(mihonSyncID: 3) == nil)
     }
 
     @Test func importItemsTakeEachSeriesOnce() throws {
@@ -273,9 +303,11 @@ import Testing
         summary.updated = 1
         summary.history = 2
         summary.moreCategories = 1
+        summary.tracked = 2
         summary.missing = ["MangaDex": 4, "Asura Scans": 1]
         #expect(summary.text == "Added 3 series to the Library. Brought reading progress forward on 1 series. "
             + "Kept reading history for 2 series outside the Library. "
+            + "Linked 2 series to MyAnimeList or AniList, as in the backup. "
             + "Reader keeps one category per series, so 1 series went into the first of theirs. "
             + "5 series need a source that isn’t installed: MangaDex (4), Asura Scans (1). "
             + "No repository added here lists those extensions. Add one that does under Browse, then import the backup again to add them.")

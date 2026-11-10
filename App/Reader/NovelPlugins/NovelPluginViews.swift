@@ -460,6 +460,11 @@ private final class EntryCache {
     init(_ entry: SavedSeries?) { self.entry = entry }
 }
 
+/// The chapters one reading session finished, kept across the reader's position updates.
+private final class FinishLog {
+    var finishes = NovelChapterFinishes()
+}
+
 /// Where the reader opens: a chapter and how far into it.
 private struct NovelPluginReading: Identifiable {
     let location: NovelLocation
@@ -479,9 +484,11 @@ struct NovelPluginNovelView: View {
     /// The page drawn from the copy saved last time, while the source is asked again.
     @State private var showingCached = false
     @State private var library = ExternalLibraryController()
+    @State private var showingTracking = false
     @Namespace private var zoom
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
+    @Environment(Trackers.self) private var trackers
     /// This novel's stored entries, not every saved series from every source.
     @Query private var savedPlugins: [SavedSeries]
 
@@ -554,7 +561,8 @@ struct NovelPluginNovelView: View {
                 longPress: addToLibrary,
                 remove: { entry?.removeFromLibrary(modelContext) }
             ),
-            tracking: nil,
+            // Linked by the novel's name, which finished chapters are sent under; the search looks for light novels.
+            tracking: SeriesTrackingControl(linked: trackers.isLinked(series: novel.name)) { showingTracking = true },
             // While the list loads the button stays, with nothing to pick, so the row does not jump when it arrives.
             download: chapters.isEmpty
                 ? (failure == nil ? SeriesDownloadControl(rows: [:], download: { _ in }, showsQueue: false) : nil)
@@ -579,6 +587,7 @@ struct NovelPluginNovelView: View {
         )
         .navigationTitle(novel.name)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingTracking) { TrackingSheet(series: novel.name, novel: true) }
         .externalLibraryDialogs(library)
         .onAppear { downloads.load(novelKey: novelKey) }
         .fullScreenCover(item: $reading) { start in
@@ -722,6 +731,14 @@ struct NovelPluginNovelView: View {
         let pluginID = route.pluginID
         let novel = novel
         let context = modelContext
+        let trackers = trackers
+        let names = chapters.map(\.name)
+        let log = FinishLog()
+        // A finished chapter goes to the trackers the novel is linked to, by the number in its name.
+        let track: @MainActor (NovelLocation) -> Void = { location in
+            guard let done = log.finishes.finished(at: location), names.indices.contains(done) else { return }
+            Task { await trackers.recordFinished(title: names[done], series: novel.name) }
+        }
         return NovelBook(
             title: novel.name,
             chapters: chapters.enumerated().map { NovelChapter(path: PluginNovelContent.path(forChapter: $0.offset), title: $0.element.name) },
@@ -733,7 +750,9 @@ struct NovelPluginNovelView: View {
                 let saved = cache.entry ?? SavedSeries.novelPluginEntry(context, pluginID: pluginID, novel: novel)
                 cache.entry = saved
                 saved.recordNovelPlugin(chapters: chapters, location: location)
+                track(location)
             },
+            finished: { track(NovelLocation(chapter: names.count - 1, progression: 1)) },
             save: { try? context.save() }
         )
     }

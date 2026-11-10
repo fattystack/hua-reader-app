@@ -306,6 +306,29 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertTrue(page(1, of: 3).waitForExistence(timeout: 15))
     }
 
+    /// An extension series links to AniList or MyAnimeList from its page, as a Komga series does.
+    func testLinkExtensionSeriesToATracker() {
+        openFixtureRepo(["-UITestTracking"])
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        openBrowseTab("sources")
+        app.buttons["external-source-fixture.a"].tap()
+        app.buttons["Fixture Popular One"].tap()
+        let tracking = app.buttons["Tracking"]
+        XCTAssertTrue(tracking.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(tracking.value as? String, "Linked")
+        tracking.tap()
+
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ashen Tide: Lighthouse Days")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        XCTAssertTrue(app.buttons["Unlink"].waitForExistence(timeout: 5))
+        snap("109-external-tracking-linked")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(tracking.waitForExistence(timeout: 5))
+        XCTAssertEqual(tracking.value as? String, "Linked")
+    }
+
     private func openFixtureChapter(_ extra: [String]) {
         openFixtureRepo(extra)
         app.buttons["install-fixture.a"].tap()

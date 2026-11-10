@@ -84,7 +84,7 @@ final class TrackingController {
         if expiry.map({ $0 > .now }) ?? true {
             token = Keychain.password(for: service.tokenKey)
         } else if service == .mal {
-            Task { await refresh() }
+            Task { if await refresh() { await retryPending() } }
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
@@ -127,13 +127,14 @@ final class TrackingController {
         store(token: parsed.accessToken, expiresIn: parsed.expiresIn)
     }
 
-    /// Swaps the stored MAL refresh token for a new access token; any failure leaves the user signed out.
-    private func refresh() async {
-        guard let refreshToken = Keychain.password(for: TrackingService.malRefreshKey) else { return }
+    /// Swaps the stored MAL refresh token for a new access token. False when there is none or MAL refuses it.
+    private func refresh() async -> Bool {
+        guard service == .mal, let refreshToken = Keychain.password(for: TrackingService.malRefreshKey), !refreshToken.isEmpty
+        else { return false }
         let request = MALAuth.refreshRequest(clientID: TrackingService.malClientID, refreshToken: refreshToken)
-        guard let (data, _) = try? await URLSession.shared.data(for: request), let parsed = MALAuth.parseToken(data) else { return }
+        guard let (data, _) = try? await URLSession.shared.data(for: request), let parsed = MALAuth.parseToken(data) else { return false }
         store(mal: parsed)
-        await retryPending()
+        return true
     }
 
     func signOut() {
@@ -150,6 +151,19 @@ final class TrackingController {
         links[series] = entry.map { TrackerLink(id: $0.id, title: $0.title, coverURL: $0.coverURL, totalChapters: $0.totalChapters) }
     }
 
+    /// Links the series not linked yet, in one write. A series linked already keeps its link. Returns the series linked.
+    @discardableResult
+    func adopt(_ entries: [String: TrackerEntry]) -> Set<String> {
+        var updated = links
+        var adopted = Set<String>()
+        for (series, entry) in entries where !series.isEmpty && updated[series] == nil {
+            updated[series] = TrackerLink(id: entry.id, title: entry.title, coverURL: entry.coverURL, totalChapters: entry.totalChapters)
+            adopted.insert(series)
+        }
+        if !adopted.isEmpty { links = updated }
+        return adopted
+    }
+
     /// Queues a finished chapter when the series is linked, then pushes the queue.
     /// Nothing is sent while incognito or when the title carries no chapter number.
     func recordFinished(title: String, series: String, using tracker: (any Tracker)? = nil) async {
@@ -163,9 +177,10 @@ final class TrackingController {
     }
 
     /// Pushes every queued chapter that is ahead of the remote progress. A failed push keeps the rest queued;
-    /// an expired token signs out and keeps the queue for the next sign-in.
-    func retryPending(using tracker: (any Tracker)? = nil) async {
-        guard Privacy.recordsProgress, let tracker = tracker ?? client else { return }
+    /// an expired token signs out and keeps the queue for the next sign-in. MAL first trades its refresh token for a new
+    /// one, since its access token runs out after a month and the app can be open when it does.
+    func retryPending(using given: (any Tracker)? = nil, refreshed: Bool = false) async {
+        guard Privacy.recordsProgress, let tracker = given ?? client else { return }
         for (series, chapter) in pending {
             guard let id = links[series]?.id else { pending[series] = nil; continue }
             do {
@@ -174,7 +189,12 @@ final class TrackingController {
                 }
                 if pending[series].map({ $0 <= chapter }) ?? false { pending[series] = nil }
             } catch TrackerError.unauthorized {
-                signOut()
+                // A tracker handed in (tests, the UI-test stub) has no token to refresh.
+                if given == nil, stub == nil, !refreshed, await refresh() {
+                    await retryPending(refreshed: true)
+                } else {
+                    signOut()
+                }
                 return
             } catch {
                 return
@@ -204,6 +224,20 @@ final class Trackers {
     }
 
     func isLinked(series: String) -> Bool { all.contains { $0.link(series: series) != nil } }
+
+    /// Links from a backup, by series name. Each service links only the series not linked to it yet, so a link made
+    /// here is never replaced. Returns how many series gained a link.
+    @discardableResult
+    func adopt(_ links: [String: [MihonTrackerLink]]) -> Int {
+        var byService: [MihonTrackerLink.Service: [String: TrackerEntry]] = [:]
+        for (series, entries) in links {
+            for link in entries {
+                byService[link.service, default: [:]][series] = TrackerEntry(id: link.id, title: link.title, totalChapters: link.totalChapters)
+            }
+        }
+        let linked = aniList.adopt(byService[.aniList] ?? [:]).union(mal.adopt(byService[.myAnimeList] ?? [:]))
+        return linked.count
+    }
 
     func recordFinished(title: String, series: String) async {
         for controller in all { await controller.recordFinished(title: title, series: series) }
