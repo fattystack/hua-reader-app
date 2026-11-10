@@ -874,7 +874,11 @@ private struct ExternalSeriesDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingTracking) { TrackingSheet(series: series.title, novel: false) }
         // Downloads are filed under the source's title, so the downloaded-chapters query follows it.
-        .onChange(of: series.title) { _, title in retitle(title) }
+        // Links go by title too (a Mihon backup's are under the title it had then), so they follow a new one.
+        .onChange(of: series.title) { old, title in
+            trackers.copyLinks(from: old, to: title)
+            retitle(title)
+        }
         .externalLibraryDialogs(library)
         .modifier(ReaderCover(comicID: $openComic))
         .onChange(of: openComic) { closed, now in
