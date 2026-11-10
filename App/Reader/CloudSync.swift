@@ -35,8 +35,9 @@ enum CloudSync {
     /// Why the iCloud store did not open at this launch, when sync was on; the library then opened on this device only.
     @MainActor static var startFailure: String?
 
-    /// A UI test launch (`-UITest…` arguments), or the app hosting the unit tests.
-    private static let underTest: Bool = {
+    /// A UI test launch (`-UITest…` arguments), or the app hosting the unit tests. Such launches also open their own
+    /// store file (`ReaderApp.openStore`), never the one a CloudKit mirror may export from.
+    static let underTest: Bool = {
         #if DEBUG
         let process = ProcessInfo.processInfo
         return process.arguments.contains { $0.hasPrefix("-UITest") } || process.environment["XCTestConfigurationFilePath"] != nil

@@ -20,7 +20,7 @@ This needs a paid Apple Developer team. A free Personal Team cannot sign the iCl
    READER_ICLOUD = YES
    ```
 
-   This line attaches `App/Reader/Reader.entitlements` (CloudKit, iCloud Documents for the backup folder, and push for silent change notifications) and defines `ICLOUD_SYNC`, which turns `CloudSync.isAvailable` on. `App/Signing.xcconfig` holds the wiring.
+   This line attaches `App/Reader/Reader.entitlements` (CloudKit, iCloud Documents for the backup folder, and push for silent change notifications) and defines `ICLOUD_SYNC`, which turns `CloudSync.isBuiltIn` on. `App/Signing.xcconfig` holds the wiring.
 4. Run `scripts/update.sh` (or `xcodegen generate --spec App/project.yml`), then build to a device signed into iCloud.
 5. Turn on **More > Backup & restore > iCloud sync** and relaunch. The toggle takes effect on the next launch.
 6. Before the first App Store build, open the [CloudKit Console](https://icloud.developer.apple.com/) and deploy the Development schema to Production. After that the schema can only grow. See "Schema rules".
@@ -39,7 +39,7 @@ Backups to iCloud Drive need the same build switch as sync (steps 1 to 4 above),
 2. On a second device (or after deleting and reinstalling the app), tap **Restore backup** and pick the file from iCloud Drive › Reader › Backups. The file does not need to be downloaded first: restore reads it through `NSFileCoordinator` (`BackupFolder.read`), which downloads it. Mihon and LNReader imports read the same way.
 3. Turn iCloud Drive off for Reader (Settings › your name › iCloud › iCloud Drive) and create a backup again. It should go to **On My iPhone › Reader › Backups**.
 
-Tests never touch iCloud, whatever the build: under a UI test launch (`-UITest…` arguments) or the app hosting the unit tests, `CloudSync.isAvailable` and `CloudSync.backupsUseICloud` are false. That keeps UI-test seeding, which deletes the library, away from a CloudKit store, and keeps test runs from filling iCloud Drive with backups. The one exception is `BackupTests.testCreateBackupSavesToICloudDrive`, which launches with `-UITestICloudBackup` to save one real backup to iCloud Drive. It skips on a build or device without iCloud.
+Tests never touch iCloud, whatever the build: under a UI test launch (`-UITest…` arguments) or the app hosting the unit tests, `CloudSync.isAvailable` and `CloudSync.backupsUseICloud` are false. Those launches also open their own store file (`Application Support/TestStore`), never the real one: UI-test seeding deletes the library, and deletes made in the real file while CloudKit was off would still be exported the next time the app opens it with sync on. Test runs also don't fill iCloud Drive with backups. The one exception is `BackupTests.testCreateBackupSavesToICloudDrive`, which launches with `-UITestICloudBackup` to save one real backup to iCloud Drive. It skips on a build or device without iCloud.
 
 Background modes include `remote-notification` in every build, so CloudKit's silent pushes can wake the app to import changes. Without the `aps-environment` entitlement nothing is delivered, and the mode does nothing.
 
