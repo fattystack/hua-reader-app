@@ -29,6 +29,19 @@ import Testing
         var fresh = NovelChapterFinishes()
         #expect(fresh.finished(at: NovelLocation(chapter: 7, progression: 1)) == nil, "opening at an end finishes nothing")
         #expect(fresh.furthest == nil)
+
+        var backAndOn = NovelChapterFinishes()
+        #expect(backAndOn.finished(at: NovelLocation(chapter: 50, progression: 0)) == nil)
+        #expect(backAndOn.finished(at: NovelLocation(chapter: 49, progression: 1)) == nil, "Previous")
+        #expect(backAndOn.finished(at: NovelLocation(chapter: 50, progression: 0)) == nil, "then Next: 49 was never read")
+        #expect(backAndOn.finished(at: NovelLocation(chapter: 51, progression: 0)) == 50, "50 was")
+    }
+
+    @Test func aChapterReadStraightOnCountsWhateverItsLength() {
+        var finishes = NovelChapterFinishes()
+        #expect(finishes.finished(at: NovelLocation(chapter: 3, progression: 0.5)) == nil)
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 0)) == 3)
+        #expect(finishes.finished(at: NovelLocation(chapter: 5, progression: 0)) == 4, "one screen long, read and left")
     }
 
     @Test func locationClampsAndTotals() {

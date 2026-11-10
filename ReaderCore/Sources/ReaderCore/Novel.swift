@@ -100,18 +100,30 @@ public struct NovelChapterFinishes: Equatable, Sendable {
     /// The furthest chapter counted so far.
     public private(set) var furthest: Int?
     private var last: NovelLocation?
+    /// The reader came into the chapter it is in at that chapter's end, and hasn't been anywhere else in it since: going
+    /// on to the next chapter from there is not having read it.
+    private var arrivedAtEnd = false
 
     public init() {}
 
     /// The chapter `location` shows was just finished, or nil.
     public mutating func finished(at location: NovelLocation) -> Int? {
         defer { last = location }
-        guard let last else { return nil }
-        if location.chapter == last.chapter, location.progression >= Self.end, last.progression < Self.end {
-            return count(location.chapter)
+        let atEnd = location.progression >= Self.end
+        guard let last else {
+            arrivedAtEnd = atEnd
+            return nil
         }
-        if location.chapter == last.chapter + 1 { return count(last.chapter) }
-        return nil
+        if location.chapter != last.chapter {
+            let readOn = location.chapter == last.chapter + 1 && !arrivedAtEnd
+            arrivedAtEnd = atEnd
+            return readOn ? count(last.chapter) : nil
+        }
+        if !atEnd {
+            arrivedAtEnd = false
+            return nil
+        }
+        return last.progression < Self.end ? count(location.chapter) : nil
     }
 
     /// `chapter` as finished, unless it or a later one is counted already: for an end the reader reports itself.
