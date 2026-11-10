@@ -1,9 +1,10 @@
 import Foundation
 import ReaderCore
 
-/// Where Create backup saves, without asking: Backups in Reader's iCloud Drive folder when this build has iCloud and
-/// the device is signed in to iCloud Drive, otherwise Backups in Reader's On My iPhone folder (Documents is shown in
-/// Files through `UIFileSharingEnabled`). Both are folders the user can open in the Files app.
+/// Where Create backup saves, without asking: Backups in Reader's iCloud Drive folder when this build has iCloud
+/// (`CloudSync.backupsUseICloud`) and the device is signed in to iCloud Drive, otherwise Backups in Reader's On My
+/// iPhone folder (Documents is shown in Files through `UIFileSharingEnabled`). Both are folders the user can open in
+/// the Files app.
 enum BackupFolder {
     struct Saved: Sendable {
         let file: URL
@@ -21,7 +22,7 @@ enum BackupFolder {
         _ temporary: URL, date: Date, prefix: String = "Reader", fileExtension: String = BackupArchive.fileExtension
     ) throws -> Saved {
         var iCloudError: String?
-        if CloudSync.isAvailable, let container = FileManager.default.url(forUbiquityContainerIdentifier: CloudSync.containerID) {
+        if CloudSync.backupsUseICloud, let container = FileManager.default.url(forUbiquityContainerIdentifier: CloudSync.containerID) {
             do {
                 let target = try destination(
                     in: container.appendingPathComponent("Documents", isDirectory: true), date: date, prefix: prefix, fileExtension: fileExtension
@@ -47,6 +48,20 @@ enum BackupFolder {
                 || FileManager.default.fileExists(atPath: folder.appendingPathComponent(".\(name).icloud").path)
         }
         return folder.appendingPathComponent(name)
+    }
+
+    /// Runs `body` on a coordinated read of `url`. A backup made on another device can be in iCloud Drive without
+    /// being downloaded here; the coordinated read downloads it first, and waits for a sync in progress to finish
+    /// writing it. Blocks, so call this off the main actor. `url` must already be open for reading (security scope).
+    static func read<T>(_ url: URL, _ body: (URL) throws -> T) throws -> T {
+        var coordinationError: NSError?
+        var result: Result<T, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
+            result = Result { try body(readURL) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
     }
 
     /// Opens the folder in the Files app.

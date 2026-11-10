@@ -27,9 +27,19 @@ This needs a paid Apple Developer team. A free Personal Team cannot sign the iCl
 
 If the CloudKit store fails to open (a missing entitlement, a container the team does not own, a schema CloudKit rejects), the app opens the same store file without CloudKit and the iCloud footer says why (`CloudSync.startFailure`). Before this change it fell back to an empty in-memory library.
 
-Without the build switch the row still shows as **iCloud sync (Unavailable)**, off and greyed out, with a footer that says sync isn't available in this version. A runtime switch can't add an entitlement, so the switch alone can't turn sync on.
+Without the build switch the row still shows as **iCloud sync (Unavailable)**, off and greyed out, with a footer that says sync isn't available in this version. A runtime switch can't add an entitlement, so the switch alone can't turn sync on. UI test launches show the same row in every build (see "Testing iCloud backups").
 
 The same entitlement gives Create backup a folder in iCloud Drive: **iCloud Drive › Reader › Backups** (`BackupFolder.swift`, with `NSUbiquitousContainers` in `Info.plist`). It does not need the iCloud sync switch. Without iCloud, or when the device is signed out of iCloud Drive, backups go to **On My iPhone › Reader › Backups**. The Reader folder can take a build or two to appear in iCloud Drive after the container is first added; raising `CURRENT_PROJECT_VERSION` helps.
+
+## Testing iCloud backups
+
+Backups to iCloud Drive need the same build switch as sync (steps 1 to 4 above), and nothing else: you can leave **iCloud sync** off.
+
+1. On a device signed in to iCloud with iCloud Drive on, open **More > Backup & restore** and tap **Create backup**. The alert should say **iCloud Drive › Reader › Backups**, and **Show in Files** should open that folder. If it says "iCloud Drive couldn’t take it", the reason follows; a container the team does not own is the usual one.
+2. On a second device (or after deleting and reinstalling the app), tap **Restore backup** and pick the file from iCloud Drive › Reader › Backups. The file does not need to be downloaded first: restore reads it through `NSFileCoordinator` (`BackupFolder.read`), which downloads it. Mihon and LNReader imports read the same way.
+3. Turn iCloud Drive off for Reader (Settings › your name › iCloud › iCloud Drive) and create a backup again. It should go to **On My iPhone › Reader › Backups**.
+
+Tests never touch iCloud, whatever the build: under a UI test launch (`-UITest…` arguments) or the app hosting the unit tests, `CloudSync.isAvailable` and `CloudSync.backupsUseICloud` are false. That keeps UI-test seeding, which deletes the library, away from a CloudKit store, and keeps test runs from filling iCloud Drive with backups. The one exception is `BackupTests.testCreateBackupSavesToICloudDrive`, which launches with `-UITestICloudBackup` to save one real backup to iCloud Drive. It skips on a build or device without iCloud.
 
 Background modes include `remote-notification` in every build, so CloudKit's silent pushes can wake the app to import changes. Without the `aps-environment` entitlement nothing is delivered, and the mode does nothing.
 

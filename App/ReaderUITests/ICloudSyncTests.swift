@@ -2,7 +2,8 @@ import XCTest
 
 @MainActor
 final class ICloudSyncTests: ReaderUITestCase {
-    /// Test builds aren't signed for iCloud, so the switch on Backup & restore is there but off and can't be turned on.
+    /// UI test launches keep iCloud sync off even in a build signed for iCloud (`CloudSync.isAvailable`), so seeding
+    /// can't delete a synced library. The switch on Backup & restore is there but off and can't be turned on.
     func testBackupAndRestoreShowsICloudSyncUnavailable() {
         launch(.seeded)
         tab("More").tap()

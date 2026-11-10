@@ -12,7 +12,8 @@ enum LNReaderBackupIO {
 
     /// Reads and checks the file off the main actor. `url` must already be open for reading (security scope).
     nonisolated static func read(_ url: URL) async throws -> LNReaderBackup {
-        try await Task.detached(priority: .userInitiated) { try LNReaderBackup.read(from: url) }.value
+        // Coordinated, so a backup in iCloud Drive that isn't downloaded yet is downloaded first.
+        try await Task.detached(priority: .userInitiated) { try BackupFolder.read(url) { try LNReaderBackup.read(from: $0) } }.value
     }
 
     /// A plugin to install for the backup's novels, and the link of the novel plugin repository that lists it. The link,
