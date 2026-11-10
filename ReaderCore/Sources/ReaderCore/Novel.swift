@@ -93,8 +93,9 @@ public struct NovelLocation: Equatable, Sendable {
     }
 }
 
-/// The chapters a novel reader finishes, for tracking: one whose end it reaches, or one it reads straight on from into
-/// the next. Each chapter at most once, and none before a chapter already counted, so jumping back reports nothing.
+/// The chapters a novel reader finishes, for tracking: one read to its end from earlier in it, or one read straight on
+/// from into the next. Arriving somewhere at a chapter's end (a step back opens the previous chapter there) finishes
+/// nothing. Each chapter at most once, and none before a chapter already counted.
 public struct NovelChapterFinishes: Equatable, Sendable {
     /// The furthest chapter counted so far.
     public private(set) var furthest: Int?
@@ -105,18 +106,22 @@ public struct NovelChapterFinishes: Equatable, Sendable {
     /// The chapter `location` shows was just finished, or nil.
     public mutating func finished(at location: NovelLocation) -> Int? {
         defer { last = location }
-        let done: Int
-        if location.progression >= 0.999 {
-            done = location.chapter
-        } else if let last, location.chapter == last.chapter + 1 {
-            done = last.chapter
-        } else {
-            return nil
+        guard let last else { return nil }
+        if location.chapter == last.chapter, location.progression >= Self.end, last.progression < Self.end {
+            return count(location.chapter)
         }
-        guard done > (furthest ?? -1) else { return nil }
-        furthest = done
-        return done
+        if location.chapter == last.chapter + 1 { return count(last.chapter) }
+        return nil
     }
+
+    /// `chapter` as finished, unless it or a later one is counted already: for an end the reader reports itself.
+    public mutating func count(_ chapter: Int) -> Int? {
+        guard chapter >= 0, chapter > (furthest ?? -1) else { return nil }
+        furthest = chapter
+        return chapter
+    }
+
+    static let end = 0.999
 }
 
 public enum NovelProgress {

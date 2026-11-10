@@ -47,6 +47,17 @@ final class TrackingController {
     private(set) var token: String?
     private let defaults: UserDefaults
     private var stub: (any Tracker)?
+    /// The MAL refresh under way. Every caller that meets an expired token waits on this one: MAL rotates the refresh
+    /// token, so a second refresh with the old one would be refused and sign out the user the first had just renewed.
+    private var refreshing: Task<RefreshResult, Never>?
+
+    enum RefreshResult: Equatable {
+        case refreshed
+        /// MAL refused the refresh token, or there is none: signing in again is the only way back.
+        case rejected
+        /// MAL couldn't be reached. The tokens and the queue are kept for the next try.
+        case unreachable
+    }
 
     var isSignedIn: Bool { token != nil }
     /// The client for the signed-in user.
@@ -84,7 +95,7 @@ final class TrackingController {
         if expiry.map({ $0 > .now }) ?? true {
             token = Keychain.password(for: service.tokenKey)
         } else if service == .mal {
-            Task { if await refresh() { await retryPending() } }
+            Task { if await refresh() == .refreshed { await retryPending() } }
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-UITestTracking") {
@@ -127,14 +138,32 @@ final class TrackingController {
         store(token: parsed.accessToken, expiresIn: parsed.expiresIn)
     }
 
-    /// Swaps the stored MAL refresh token for a new access token. False when there is none or MAL refuses it.
-    private func refresh() async -> Bool {
+    /// Swaps the stored MAL refresh token for a new access token, once at a time.
+    private func refresh() async -> RefreshResult {
+        if let refreshing { return await refreshing.value }
+        let task = Task { await requestRefresh() }
+        refreshing = task
+        let result = await task.value
+        refreshing = nil
+        return result
+    }
+
+    private func requestRefresh() async -> RefreshResult {
         guard service == .mal, let refreshToken = Keychain.password(for: TrackingService.malRefreshKey), !refreshToken.isEmpty
-        else { return false }
+        else { return .rejected }
         let request = MALAuth.refreshRequest(clientID: TrackingService.malClientID, refreshToken: refreshToken)
-        guard let (data, _) = try? await URLSession.shared.data(for: request), let parsed = MALAuth.parseToken(data) else { return false }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: request) } catch { return .unreachable }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard let parsed = MALAuth.parseToken(data) else { return Self.refreshFailure(status: status) }
         store(mal: parsed)
-        return true
+        return .refreshed
+    }
+
+    /// A refresh MAL answered without a token: a 4xx is MAL refusing it (`invalid_grant`, a revoked app); anything else
+    /// (a 5xx, a captive portal's page) says nothing about the token, so it is tried again later.
+    nonisolated static func refreshFailure(status: Int) -> RefreshResult {
+        (400..<500).contains(status) && status != 429 ? .rejected : .unreachable
     }
 
     func signOut() {
@@ -149,6 +178,15 @@ final class TrackingController {
 
     func setLink(series: String, entry: TrackerEntry?) {
         links[series] = entry.map { TrackerLink(id: $0.id, title: $0.title, coverURL: $0.coverURL, totalChapters: $0.totalChapters) }
+    }
+
+    /// Gives `new` the link `old` has, when `new` has none. `old` keeps it: another series (a downloaded copy, say)
+    /// can go by that title.
+    @discardableResult
+    func copyLink(from old: String, to new: String) -> Bool {
+        guard old != new, !new.isEmpty, let link = links[old], links[new] == nil else { return false }
+        links[new] = link
+        return true
     }
 
     /// Links the series not linked yet, in one write. A series linked already keeps its link. Returns the series linked.
@@ -181,6 +219,7 @@ final class TrackingController {
     /// one, since its access token runs out after a month and the app can be open when it does.
     func retryPending(using given: (any Tracker)? = nil, refreshed: Bool = false) async {
         guard Privacy.recordsProgress, let tracker = given ?? client else { return }
+        let usedToken = token
         for (series, chapter) in pending {
             guard let id = links[series]?.id else { pending[series] = nil; continue }
             do {
@@ -190,10 +229,16 @@ final class TrackingController {
                 if pending[series].map({ $0 <= chapter }) ?? false { pending[series] = nil }
             } catch TrackerError.unauthorized {
                 // A tracker handed in (tests, the UI-test stub) has no token to refresh.
-                if given == nil, stub == nil, !refreshed, await refresh() {
+                guard given == nil, stub == nil, !refreshed else { signOut(); return }
+                // Another push renewed the token while this one was out: try again with the new one.
+                if token != usedToken {
                     await retryPending(refreshed: true)
-                } else {
-                    signOut()
+                    return
+                }
+                switch await refresh() {
+                case .refreshed: await retryPending(refreshed: true)
+                case .unreachable: break
+                case .rejected: signOut()
                 }
                 return
             } catch {
@@ -224,6 +269,11 @@ final class Trackers {
     }
 
     func isLinked(series: String) -> Bool { all.contains { $0.link(series: series) != nil } }
+
+    /// A series' source now gives it another title: its links follow, so the page and the reader still find them.
+    func copyLinks(from old: String, to new: String) {
+        for controller in all { controller.copyLink(from: old, to: new) }
+    }
 
     /// Links from a backup, by series name. Each service links only the series not linked to it yet, so a link made
     /// here is never replaced. Returns how many series gained a link.

@@ -735,8 +735,8 @@ struct NovelPluginNovelView: View {
         let names = chapters.map(\.name)
         let log = FinishLog()
         // A finished chapter goes to the trackers the novel is linked to, by the number in its name.
-        let track: @MainActor (NovelLocation) -> Void = { location in
-            guard let done = log.finishes.finished(at: location), names.indices.contains(done) else { return }
+        let send: @MainActor (Int?) -> Void = { done in
+            guard let done, names.indices.contains(done) else { return }
             Task { await trackers.recordFinished(title: names[done], series: novel.name) }
         }
         return NovelBook(
@@ -750,9 +750,9 @@ struct NovelPluginNovelView: View {
                 let saved = cache.entry ?? SavedSeries.novelPluginEntry(context, pluginID: pluginID, novel: novel)
                 cache.entry = saved
                 saved.recordNovelPlugin(chapters: chapters, location: location)
-                track(location)
+                send(log.finishes.finished(at: location))
             },
-            finished: { track(NovelLocation(chapter: names.count - 1, progression: 1)) },
+            finished: { send(log.finishes.count(names.count - 1)) },
             save: { try? context.save() }
         )
     }

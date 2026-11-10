@@ -7,13 +7,28 @@ import Testing
         var finishes = NovelChapterFinishes()
         #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 0)) == nil, "opening a chapter finishes nothing")
         #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 0.6)) == nil)
-        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 1)) == 4, "its end")
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 1)) == 4, "read to its end")
         #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 1)) == nil, "once")
         #expect(finishes.finished(at: NovelLocation(chapter: 5, progression: 0)) == nil, "4 is counted already")
         #expect(finishes.finished(at: NovelLocation(chapter: 6, progression: 0.1)) == 5, "read straight on from 5")
         #expect(finishes.finished(at: NovelLocation(chapter: 2, progression: 1)) == nil, "behind what was counted")
         #expect(finishes.finished(at: NovelLocation(chapter: 9, progression: 0.3)) == nil, "a jump ahead finishes nothing")
         #expect(finishes.furthest == 5)
+        #expect(finishes.count(5) == nil)
+        #expect(finishes.count(9) == 9, "the reader reporting the book's end")
+    }
+
+    @Test func steppingBackFinishesNothing() {
+        var finishes = NovelChapterFinishes()
+        #expect(finishes.finished(at: NovelLocation(chapter: 50, progression: 0)) == nil)
+        #expect(finishes.finished(at: NovelLocation(chapter: 49, progression: 1)) == nil, "Previous opens 49 at its end")
+        #expect(finishes.finished(at: NovelLocation(chapter: 49, progression: 1)) == nil, "settling there is not reading it")
+        #expect(finishes.finished(at: NovelLocation(chapter: 49, progression: 0.4)) == nil)
+        #expect(finishes.finished(at: NovelLocation(chapter: 49, progression: 1)) == 49, "read back down to its end")
+
+        var fresh = NovelChapterFinishes()
+        #expect(fresh.finished(at: NovelLocation(chapter: 7, progression: 1)) == nil, "opening at an end finishes nothing")
+        #expect(fresh.furthest == nil)
     }
 
     @Test func locationClampsAndTotals() {

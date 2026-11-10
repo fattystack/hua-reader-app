@@ -80,4 +80,28 @@ final class TrackingQueueTests: XCTestCase {
         XCTAssertNotNil(defaults.data(forKey: "mal.links"))
         XCTAssertNil(defaults.data(forKey: "anilist.links"))
     }
+
+    func testLinksFollowANewTitle() {
+        let defaults = UserDefaults(suiteName: "tracking-queue-tests")!
+        defaults.removePersistentDomain(forName: "tracking-queue-tests")
+        let trackers = Trackers(defaults: defaults)
+        trackers.aniList.setLink(series: "Old Name", entry: TrackerEntry(id: 3, title: "Series"))
+        trackers.mal.setLink(series: "Old Name", entry: TrackerEntry(id: 5, title: "Series"))
+        trackers.mal.setLink(series: "New Name", entry: TrackerEntry(id: 6, title: "Mine"))
+
+        trackers.copyLinks(from: "Old Name", to: "New Name")
+        XCTAssertEqual(trackers.aniList.link(series: "New Name")?.id, 3)
+        XCTAssertEqual(trackers.aniList.link(series: "Old Name")?.id, 3, "another series can go by the old title")
+        XCTAssertEqual(trackers.mal.link(series: "New Name")?.id, 6, "a link under the new title is kept")
+        XCTAssertFalse(trackers.aniList.copyLink(from: "Old Name", to: ""))
+        XCTAssertFalse(trackers.aniList.copyLink(from: "Missing", to: "Elsewhere"))
+    }
+
+    func testOnlyARefusedRefreshSignsOut() {
+        XCTAssertEqual(TrackingController.refreshFailure(status: 400), .rejected, "invalid_grant")
+        XCTAssertEqual(TrackingController.refreshFailure(status: 401), .rejected)
+        XCTAssertEqual(TrackingController.refreshFailure(status: 429), .unreachable, "rate limited, not refused")
+        XCTAssertEqual(TrackingController.refreshFailure(status: 503), .unreachable)
+        XCTAssertEqual(TrackingController.refreshFailure(status: 200), .unreachable, "a page that isn't MAL's answer")
+    }
 }
