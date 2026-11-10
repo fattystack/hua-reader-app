@@ -225,8 +225,9 @@ final class TrackingController {
     /// one, since its access token runs out after a month and the app can be open when it does.
     func retryPending(using given: (any Tracker)? = nil, refreshed: Bool = false) async {
         guard Privacy.recordsProgress else { return }
-        // The access token ran out while MAL couldn't be reached (offline at launch, say): renew it before pushing.
-        if given == nil, client == nil, !pending.isEmpty, canRefresh {
+        // The access token ran out while MAL couldn't be reached (offline at launch, say): renew it before pushing, and
+        // with nothing queued too, since until then MAL shows as signed out and no series can be linked.
+        if given == nil, client == nil, canRefresh {
             switch await refresh() {
             case .refreshed: break
             case .unreachable: return
