@@ -225,7 +225,7 @@ struct BackupSection: View {
     }
 
     private static var whereBackupsGo: String {
-        CloudSync.isAvailable
+        CloudSync.backupsUseICloud
             ? "Create backup saves to iCloud Drive › Reader › Backups, or to \(onMyDevice) › Reader › Backups when iCloud Drive is off."
             : "Create backup saves to \(onMyDevice) › Reader › Backups in the Files app."
     }
@@ -242,8 +242,10 @@ struct BackupSection: View {
         }
         do {
             let backup = try await Task.detached {
-                try BackupArchive.read(from: source, coversInto: covers) { done, total in
-                    Task { @MainActor in progress = (done, total) }
+                try BackupFolder.read(source) { url in
+                    try BackupArchive.read(from: url, coversInto: covers) { done, total in
+                        Task { @MainActor in progress = (done, total) }
+                    }
                 }
             }.value
             let summary = try apply(backup, covers: covers)

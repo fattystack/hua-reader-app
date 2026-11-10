@@ -20,10 +20,14 @@ enum MihonImport {
     /// reading (security scope).
     nonisolated static func read(_ url: URL) async throws -> (backup: MihonBackup, items: [MihonImportItem]) {
         try await Task.detached(priority: .userInitiated) {
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard size <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
-            // The size above can be missing; the bytes read are the last word.
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            // Coordinated, so a backup in iCloud Drive that isn't downloaded yet is downloaded first.
+            let data = try BackupFolder.read(url) { url in
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
+                // The size above can be missing; the bytes read are the last word. Not mapped: the coordinated read
+                // ends when this closure returns.
+                return try Data(contentsOf: url)
+            }
             guard data.count <= MihonBackup.maxFileBytes else { throw MihonBackupError.tooLarge }
             let backup = try MihonBackup.decode(data)
             return (backup, backup.importItems())
