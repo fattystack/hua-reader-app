@@ -35,10 +35,28 @@ final class MihonImportTests: XCTestCase {
         )
     }
 
-    private func run(_ backup: MihonBackup, in context: ModelContext) async throws -> MihonImportSummary {
+    private func run(_ backup: MihonBackup, in context: ModelContext, trackers: Trackers? = nil) async throws -> MihonImportSummary {
         try await MihonImport.apply(
-            backup.importItems(), matches: [sourceID: installed], names: backup.sourceNames, context: context
+            backup.importItems(), matches: [sourceID: installed], names: backup.sourceNames, context: context, trackers: trackers
         ) { _, _ in }
+    }
+
+    private func trackers() -> Trackers {
+        let defaults = UserDefaults(suiteName: "mihon-import-tracking-tests")!
+        defaults.removePersistentDomain(forName: "mihon-import-tracking-tests")
+        return Trackers(defaults: defaults)
+    }
+
+    /// The backup with AniList and MyAnimeList entries on the series that imports, and one on the series that can't.
+    private func trackedBackup() -> MihonBackup {
+        var tracked = backup()
+        tracked.manga[0].tracking = [
+            MihonBackup.Track(syncID: 2, mediaID: 30_002, title: "One on AniList", totalChapters: 120),
+            MihonBackup.Track(syncID: 1, mediaID: 21),
+            MihonBackup.Track(syncID: 3, mediaID: 8),  // Kitsu
+        ]
+        tracked.manga[1].tracking = [MihonBackup.Track(syncID: 2, mediaID: 77)]
+        return tracked
     }
 
     func testImportAddsTheSeriesWithItsReadingState() async throws {
@@ -141,5 +159,43 @@ final class MihonImportTests: XCTestCase {
         XCTAssertEqual(second.updated, 1)
         XCTAssertEqual(entry.readChapterIDs, ["/c/1"])
         XCTAssertTrue(entry.inLibrary, "it stays in the Library")
+    }
+
+    func testTrackingLinksComeAlongUnderTheSeriesPageTitle() async throws {
+        let context = ModelContext(try container())
+        let trackers = trackers()
+        let summary = try await run(trackedBackup(), in: context, trackers: trackers)
+
+        XCTAssertEqual(summary.tracked, 1)
+        XCTAssertEqual(trackers.aniList.link(series: "One")?.id, 30_002)
+        XCTAssertEqual(trackers.aniList.link(series: "One")?.title, "One on AniList")
+        XCTAssertEqual(trackers.aniList.link(series: "One")?.totalChapters, 120)
+        XCTAssertEqual(trackers.mal.link(series: "One")?.id, 21)
+        XCTAssertEqual(trackers.mal.link(series: "One")?.title, "One", "a link with no title takes the series'")
+        XCTAssertNil(trackers.aniList.link(series: "Elsewhere"), "a series whose source isn't here isn't added, nor linked")
+
+        let again = try await run(trackedBackup(), in: context, trackers: trackers)
+        XCTAssertEqual(again.tracked, 0, "linked already")
+    }
+
+    func testALinkMadeHereIsKept() async throws {
+        let context = ModelContext(try container())
+        let trackers = trackers()
+        trackers.aniList.setLink(series: "One", entry: TrackerEntry(id: 5, title: "Mine"))
+        let summary = try await run(trackedBackup(), in: context, trackers: trackers)
+
+        XCTAssertEqual(summary.tracked, 1, "it gains the MyAnimeList link")
+        XCTAssertEqual(trackers.aniList.link(series: "One")?.id, 5)
+        XCTAssertEqual(trackers.mal.link(series: "One")?.id, 21)
+    }
+
+    func testASeriesAlreadyHereIsLinkedUnderItsOwnTitle() async throws {
+        let context = ModelContext(try container())
+        let trackers = trackers()
+        _ = SavedSeries.addExternal(context, pkg: installed.pkg, source: 1, series: ExternalSeries(title: "Mine", url: "/title/1"))
+        _ = try await run(trackedBackup(), in: context, trackers: trackers)
+
+        XCTAssertEqual(trackers.aniList.link(series: "Mine")?.id, 30_002, "its page opens it as Mine")
+        XCTAssertNil(trackers.aniList.link(series: "One"))
     }
 }

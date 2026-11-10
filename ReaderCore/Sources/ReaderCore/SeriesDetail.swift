@@ -42,11 +42,11 @@ public struct SeriesDetailCapabilities: Equatable, Sendable {
     )
     /// Kavita can download a chapter only when the feed actually offers a file. The page asks per chapter.
     public static let kavita = SeriesDetailCapabilities(
-        library: true, libraryLongPress: true, downloads: true, share: false, tracking: false,
+        library: true, libraryLongPress: true, downloads: true, share: false, tracking: true,
         sort: true, readAgainWhenFinished: false, storedNewestFirst: false
     )
     public static let external = SeriesDetailCapabilities(
-        library: true, libraryLongPress: true, downloads: true, share: false, tracking: false,
+        library: true, libraryLongPress: true, downloads: true, share: false, tracking: true,
         sort: true, readAgainWhenFinished: false, storedNewestFirst: true
     )
 }

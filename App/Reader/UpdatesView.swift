@@ -281,6 +281,7 @@ private struct NewChaptersSegment: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
+    @Environment(Trackers.self) private var trackers
     @Query(sort: \UpdateRecord.foundAt, order: .reverse) private var updates: [UpdateRecord]
     @Query private var servers: [ServerRecord]
     @AppStorage(ChapterAlerts.checkedAtKey) private var checkedAt = 0.0
@@ -347,6 +348,9 @@ private struct NewChaptersSegment: View {
                     try await ServerClient.send(
                         url, method: "PATCH", body: KomgaAPI.progressBody(index: index, count: count), source: source
                     )
+                },
+                finished: { [trackers = trackers, title = item.book.title, series = item.seriesTitle] in
+                    Task { await trackers.recordFinished(title: title, series: series) }
                 },
                 visit: { page in recordVisit(item, page: page) },
                 title: item.book.title, series: item.seriesTitle, modeKey: item.modeKey,

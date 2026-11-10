@@ -93,6 +93,32 @@ public struct NovelLocation: Equatable, Sendable {
     }
 }
 
+/// The chapters a novel reader finishes, for tracking: one whose end it reaches, or one it reads straight on from into
+/// the next. Each chapter at most once, and none before a chapter already counted, so jumping back reports nothing.
+public struct NovelChapterFinishes: Equatable, Sendable {
+    /// The furthest chapter counted so far.
+    public private(set) var furthest: Int?
+    private var last: NovelLocation?
+
+    public init() {}
+
+    /// The chapter `location` shows was just finished, or nil.
+    public mutating func finished(at location: NovelLocation) -> Int? {
+        defer { last = location }
+        let done: Int
+        if location.progression >= 0.999 {
+            done = location.chapter
+        } else if let last, location.chapter == last.chapter + 1 {
+            done = last.chapter
+        } else {
+            return nil
+        }
+        guard done > (furthest ?? -1) else { return nil }
+        furthest = done
+        return done
+    }
+}
+
 public enum NovelProgress {
     /// Characters a reader gets through in a minute; about 250 words at five and a half letters plus a space.
     public static let charactersPerMinute = 1_400

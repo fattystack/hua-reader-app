@@ -584,7 +584,9 @@ private struct ExternalSeriesDetail: View {
     @State private var openComic: UUID?
     @Environment(DownloadQueue.self) private var downloads
     @Environment(ImportController.self) private var importer
+    @Environment(Trackers.self) private var trackers
     @Environment(\.modelContext) private var modelContext
+    @State private var showingTracking = false
     /// The downloaded chapters filed under this series' title.
     @Query private var comics: [ComicRecord]
     /// This series' package.
@@ -842,7 +844,9 @@ private struct ExternalSeriesDetail: View {
                 longPress: longPress,
                 remove: { if let saved { library.remove(saved, context: modelContext) } }
             ),
-            tracking: nil,
+            // Linked by the source's title, as a Mihon backup's links are.
+            tracking: SeriesDetailCapabilities.external.tracking
+                ? SeriesTrackingControl(linked: trackers.isLinked(series: series.title)) { showingTracking = true } : nil,
             download: SeriesDetailCapabilities.external.downloads
                 ? downloadControl(ordered, reads: reads, statuses: statuses, resumeID: resumeTarget?.id) : nil,
             more: SeriesMoreMenu(
@@ -868,6 +872,7 @@ private struct ExternalSeriesDetail: View {
         )
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingTracking) { TrackingSheet(series: series.title, novel: false) }
         // Downloads are filed under the source's title, so the downloaded-chapters query follows it.
         .onChange(of: series.title) { _, title in retitle(title) }
         .externalLibraryDialogs(library)
@@ -886,14 +891,18 @@ private struct ExternalSeriesDetail: View {
                     return try await pages.image(at: index)
                 },
                 save: { _ in },
+                finished: { [trackers = trackers, title = item.chapter.name, series = series.title] in
+                    Task { await trackers.recordFinished(title: title, series: series) }
+                },
                 visit: { [chapter = item.chapter, count = item.count] page in recordRead(chapter, page: page, pageCount: count) },
                 errorTitle: "Couldn't load from this source",
                 title: item.chapter.name, series: route.series.title,
                 modeKey: "external:\(route.pkg):\(route.source):\(route.series.url)",
                 hints: readingHints,
-                // Finishing the chapter (the end card, or a pull past the last page) marks this one chapter read.
-                // Extension series have no tracking to sync.
-                chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: true, syncsTracking: false,
+                // Finishing the chapter (the end card, or a pull past the last page) marks this one chapter read, and
+                // sends it to the trackers the series is linked to.
+                chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: true,
+                syncsTracking: trackers.isLinked(series: series.title),
                 onOpenChapter: { id, motion in try await openNeighbor(id, motion: motion) },
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )

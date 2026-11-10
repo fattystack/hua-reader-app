@@ -13,6 +13,7 @@ extension UTType {
 struct BackupSection: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
+    @Environment(Trackers.self) private var trackers
     @State private var working: String?
     @State private var progress: (done: Int, total: Int)?
     /// The folder the last backup was saved to, for Show in Files on the alert that says so.
@@ -335,7 +336,9 @@ struct BackupSection: View {
             }
             working = "Adding series"
             progress = nil
-            var summary = try await MihonImport.apply(items, matches: matches, names: names, context: context, progress: report)
+            var summary = try await MihonImport.apply(
+                items, matches: matches, names: names, context: context, trackers: trackers, progress: report
+            )
             summary.installed = installed
             summary.notInstalled = failed
             summary.unreachableRepos = unreachable

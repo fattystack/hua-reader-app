@@ -2,8 +2,8 @@ import Foundation
 
 /// A Mihon or Tachiyomi backup (`.tachibk`, or `.proto.gz` from older Tachiyomi): a gzipped protobuf. Forks such as
 /// TachiyomiSY and J2K write the same fields and add their own above them, which are skipped. Only what Reader can use
-/// is read: the library list, categories, which chapters were read, reading history, the source names and the
-/// extension repositories. Tracking, preferences and source settings are left out.
+/// is read: the library list, categories, which chapters were read, reading history, MyAnimeList and AniList links, the
+/// source names and the extension repositories. Other trackers, preferences and source settings are left out.
 public struct MihonBackup: Equatable, Sendable {
     public struct Category: Equatable, Sendable {
         public var name: String
@@ -66,6 +66,24 @@ public struct MihonBackup: Equatable, Sendable {
         }
     }
 
+    /// A series' entry on a tracking service, as Mihon's `BackupTracking` keeps it.
+    public struct Track: Equatable, Sendable {
+        /// Mihon's tracker id: 1 is MyAnimeList, 2 AniList (`TrackerManager`).
+        public var syncID: Int
+        /// The series' id on that service.
+        public var mediaID: Int64
+        public var title: String
+        /// 0 when the service didn't say.
+        public var totalChapters: Int
+
+        public init(syncID: Int, mediaID: Int64, title: String = "", totalChapters: Int = 0) {
+            self.syncID = syncID
+            self.mediaID = mediaID
+            self.title = title
+            self.totalChapters = totalChapters
+        }
+    }
+
     public struct Manga: Equatable, Sendable {
         public var source: Int64
         public var url: String
@@ -84,11 +102,12 @@ public struct MihonBackup: Equatable, Sendable {
         public var categories: [Int64]
         public var chapters: [Chapter]
         public var history: [History]
+        public var tracking: [Track]
 
         public init(
             source: Int64, url: String, title: String, artist: String = "", author: String = "", description: String = "",
             genres: [String] = [], status: Int = 0, thumbnailURL: String = "", dateAdded: Date? = nil, favorite: Bool = true,
-            categories: [Int64] = [], chapters: [Chapter] = [], history: [History] = []
+            categories: [Int64] = [], chapters: [Chapter] = [], history: [History] = [], tracking: [Track] = []
         ) {
             self.source = source
             self.url = url
@@ -104,6 +123,7 @@ public struct MihonBackup: Equatable, Sendable {
             self.categories = categories
             self.chapters = chapters
             self.history = history
+            self.tracking = tracking
         }
     }
 
@@ -214,6 +234,7 @@ public struct MihonBackup: Equatable, Sendable {
             case (16, .bytes(let b)): if let chapter = try parseChapter(b) { manga.chapters.append(chapter) }
             case (17, .varint(let v)): manga.categories.append(Int64(bitPattern: v))
             case (17, .bytes(let b)): manga.categories += try packed(b)  // a packed list, should a writer pack it
+            case (18, .bytes(let b)): if manga.tracking.count < 50, let track = try parseTrack(b) { manga.tracking.append(track) }
             case (100, .varint(let v)): manga.favorite = v != 0
             case (102, .bytes(let b)): if let entry = try parseHistory(b, url: 0, lastRead: 1) { manga.history.append(entry) }
             case (104, .bytes(let b)): if let entry = try parseHistory(b, url: 1, lastRead: 2) { manga.history.append(entry) }
@@ -242,6 +263,25 @@ public struct MihonBackup: Equatable, Sendable {
         }
         guard !chapter.url.isEmpty, chapter.url.count <= maxTextLength else { return nil }
         return chapter
+    }
+
+    /// Only entries that name a series: a tracker id and the series' id on it. Older backups kept that id in field 3.
+    private static func parseTrack(_ data: Data) throws -> Track? {
+        var track = Track(syncID: 0, mediaID: 0)
+        var legacyID: Int64 = 0
+        for (field, value) in try Protobuf.fields(data) {
+            switch (field, value) {
+            case (1, .varint(let v)): track.syncID = int(v)
+            case (3, .varint(let v)): legacyID = Int64(bitPattern: v)
+            case (5, .bytes(let b)): track.title = text(b)
+            case (7, .varint(let v)): track.totalChapters = max(0, int(v))
+            case (100, .varint(let v)): track.mediaID = Int64(bitPattern: v)
+            default: break
+            }
+        }
+        if track.mediaID <= 0 { track.mediaID = legacyID }
+        guard track.syncID > 0, track.mediaID > 0 else { return nil }
+        return track
     }
 
     /// Current backups keep history at 104 with fields 1 and 2; older Tachiyomi ones at 102 with fields 0 and 1.
@@ -510,6 +550,50 @@ public struct MihonImportItem: Equatable, Sendable {
     public var readChapterURLs: [String]
     public var chapterCount: Int
     public var lastRead: LastRead?
+    /// The series' MyAnimeList and AniList entries, one per service at most.
+    public var tracking: [MihonTrackerLink] = []
+}
+
+/// A series' entry on a tracking service Reader syncs to, from a backup.
+public struct MihonTrackerLink: Equatable, Sendable {
+    public enum Service: Hashable, Sendable {
+        case myAnimeList, aniList
+
+        /// Mihon's tracker ids (`TrackerManager`): 1 MyAnimeList, 2 AniList. Kitsu, MangaUpdates and the rest are nil.
+        public init?(mihonSyncID: Int) {
+            switch mihonSyncID {
+            case 1: self = .myAnimeList
+            case 2: self = .aniList
+            default: return nil
+            }
+        }
+    }
+
+    public var service: Service
+    public var id: Int
+    public var title: String
+    public var totalChapters: Int?
+
+    public init(service: Service, id: Int, title: String, totalChapters: Int? = nil) {
+        self.service = service
+        self.id = id
+        self.title = title
+        self.totalChapters = totalChapters
+    }
+
+    /// The entries of services Reader syncs to, the first for each service. An id too big for one is dropped.
+    static func links(_ tracking: [MihonBackup.Track], seriesTitle: String) -> [MihonTrackerLink] {
+        var out: [MihonTrackerLink] = []
+        for track in tracking {
+            guard let service = Service(mihonSyncID: track.syncID), !out.contains(where: { $0.service == service }),
+                  let id = Int(exactly: track.mediaID), id <= Int(Int32.max) else { continue }
+            out.append(MihonTrackerLink(
+                service: service, id: id, title: track.title.isEmpty ? seriesTitle : track.title,
+                totalChapters: track.totalChapters > 0 ? track.totalChapters : nil
+            ))
+        }
+        return out
+    }
 }
 
 extension MihonBackup {
@@ -535,7 +619,8 @@ extension MihonBackup {
                 description: manga.description, genre: manga.genres.joined(separator: ", "), status: manga.status,
                 thumbnailURL: manga.thumbnailURL, inLibrary: manga.favorite, addedAt: manga.dateAdded,
                 categoryName: filed.first.flatMap { categoryNames[$0] }, hasMoreCategories: Set(filed).count > 1,
-                readChapterURLs: Array(Set(read)).sorted(), chapterCount: manga.chapters.count, lastRead: last
+                readChapterURLs: Array(Set(read)).sorted(), chapterCount: manga.chapters.count, lastRead: last,
+                tracking: MihonTrackerLink.links(manga.tracking, seriesTitle: manga.title)
             ))
         }
         return items
@@ -652,6 +737,8 @@ public struct MihonImportSummary: Equatable, Sendable {
     public var unchanged = 0
     /// Added series that were in more than one category; Reader keeps one.
     public var moreCategories = 0
+    /// Series linked to MyAnimeList or AniList as the backup had them. A series linked here already keeps its link.
+    public var tracked = 0
     /// Library series whose source isn't installed, by source name.
     public var missing: [String: Int] = [:]
     /// Extensions the import installed for its series, by name.
@@ -675,6 +762,7 @@ public struct MihonImportSummary: Equatable, Sendable {
         if updated > 0 { lines.append("Brought reading progress forward on \(Self.series(updated)).") }
         if unchanged > 0 { lines.append("\(Self.series(unchanged).capitalizedFirst) already here had nothing newer.") }
         if history > 0 { lines.append("Kept reading history for \(Self.series(history)) outside the Library.") }
+        if tracked > 0 { lines.append("Linked \(Self.series(tracked)) to MyAnimeList or AniList, as in the backup.") }
         if moreCategories > 0 {
             lines.append("Reader keeps one category per series, so \(Self.series(moreCategories)) went into the first of theirs.")
         }

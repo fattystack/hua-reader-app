@@ -266,6 +266,7 @@ private struct KavitaSeriesScreen: View {
     @Namespace private var zoom
     @State private var errorMessage: String?
     @State private var openComic: UUID?
+    @State private var showingTracking = false
 
     private var server: ServerRecord? { servers.first { $0.id == location.source.id } }
 
@@ -359,7 +360,9 @@ private struct KavitaSeriesScreen: View {
                 }
             },
             library: libraryControl,
-            tracking: nil,
+            // Linked by the series title, which is what a finished chapter is sent under.
+            tracking: SeriesDetailCapabilities.kavita.tracking
+                ? SeriesTrackingControl(linked: trackingController.isLinked(series: location.title)) { showingTracking = true } : nil,
             download: SeriesDetailCapabilities.kavita.downloads ? downloadControl : nil,
             more: SeriesMoreMenu(
                 share: nil,
@@ -380,6 +383,7 @@ private struct KavitaSeriesScreen: View {
             refresh: onRefresh
         )
         .inAppBrowser($browser) {}
+        .sheet(isPresented: $showingTracking) { TrackingSheet(series: location.title, novel: entries.contains(where: \.opensAsNovel)) }
         .navigationDestination(item: $opened) { book in
             OPDSBookView(book: book, keepSeries: { if saved?.inLibrary != true { addToLibrary() } })
         }

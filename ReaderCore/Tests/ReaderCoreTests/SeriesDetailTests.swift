@@ -102,9 +102,9 @@ import Testing
         #expect(SeriesDetailCapabilities.komga.share == true)
         #expect(SeriesDetailCapabilities.komga.storedNewestFirst == false)
         #expect(SeriesDetailCapabilities.kavita.share == false)
-        #expect(SeriesDetailCapabilities.kavita.tracking == false)
+        #expect(SeriesDetailCapabilities.kavita.tracking == true)
         #expect(SeriesDetailCapabilities.external.storedNewestFirst == true)
-        #expect(SeriesDetailCapabilities.external.tracking == false)
+        #expect(SeriesDetailCapabilities.external.tracking == true)
         #expect(SeriesDetailCapabilities.external.libraryLongPress == true)
     }
 

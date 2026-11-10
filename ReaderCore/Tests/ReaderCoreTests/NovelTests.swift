@@ -3,6 +3,19 @@ import Testing
 @testable import ReaderCore
 
 @Suite struct NovelTests {
+    @Test func chapterFinishesCountTheEndOrReadingStraightOn() {
+        var finishes = NovelChapterFinishes()
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 0)) == nil, "opening a chapter finishes nothing")
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 0.6)) == nil)
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 1)) == 4, "its end")
+        #expect(finishes.finished(at: NovelLocation(chapter: 4, progression: 1)) == nil, "once")
+        #expect(finishes.finished(at: NovelLocation(chapter: 5, progression: 0)) == nil, "4 is counted already")
+        #expect(finishes.finished(at: NovelLocation(chapter: 6, progression: 0.1)) == 5, "read straight on from 5")
+        #expect(finishes.finished(at: NovelLocation(chapter: 2, progression: 1)) == nil, "behind what was counted")
+        #expect(finishes.finished(at: NovelLocation(chapter: 9, progression: 0.3)) == nil, "a jump ahead finishes nothing")
+        #expect(finishes.furthest == 5)
+    }
+
     @Test func locationClampsAndTotals() {
         let location = NovelLocation(chapter: -2, progression: 1.7)
         #expect(location == NovelLocation(chapter: 0, progression: 1))
