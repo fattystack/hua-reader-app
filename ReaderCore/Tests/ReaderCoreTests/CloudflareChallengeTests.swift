@@ -21,6 +21,14 @@ import Testing
         #expect(check(503, ["server": "cloudflare"], "window._cf_chl_opt = {}"))
     }
 
+    /// The site's own error page, with only Cloudflare's detection script on it: nothing to pass in the browser.
+    @Test func detectionScriptOnAnErrorPageIsNotACheck() {
+        let page = "<h1>Forbidden</h1><script>a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script>"
+        #expect(!check(403, ["server": "cloudflare"], page))
+        #expect(!check(503, ["server": "cloudflare"], page))
+        #expect(check(403, ["cf-mitigated": "challenge"], page))
+    }
+
     @Test func ordinaryResponses() {
         #expect(!check(403, ["server": "cloudflare"], "Forbidden"))
         #expect(!check(200, ["server": "nginx"], "Just a moment..."))

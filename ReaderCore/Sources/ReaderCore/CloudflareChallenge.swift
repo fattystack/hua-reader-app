@@ -3,8 +3,11 @@ import Foundation
 /// Spots Cloudflare's interstitial ("Just a moment...") so the app can ask for a web check instead of failing.
 public enum CloudflareChallenge {
     /// Lowercased fragments of a challenge page. "Just a moment" covers the usual title; Turnstile is the widget script.
+    /// Not bare "challenge-platform": Cloudflare puts its bot-detection script (`challenge-platform/scripts/jsd`) on
+    /// ordinary 403 and 503 pages too, and calling those a check sent the reader to a browser with nothing to pass,
+    /// so the message never went away. The challenge itself loads from `challenge-platform/h/`.
     private static let markers = [
-        "challenge-platform", "cf_chl_", "cf-chl", "just a moment",
+        "challenge-platform/h/", "cf_chl_", "cf-chl", "just a moment",
         "cf-turnstile", "challenges.cloudflare.com/turnstile",
     ]
 
