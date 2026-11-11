@@ -190,6 +190,9 @@ protocol ExternalSourceAdapter: Sendable {
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage]
     /// Image bytes fetched the way the source wants them (its own headers).
     func image(source: Int, page: ExternalPage) async throws -> Data
+    /// The series' page on the site, as the source builds it (mihon's `getMangaUrl`). Nil leaves it to the base URL
+    /// plus `series.url`.
+    func seriesPageURL(source: Int, series: ExternalSeries) async throws -> URL?
 }
 
 extension ExternalSourceAdapter {
@@ -198,6 +201,7 @@ extension ExternalSourceAdapter {
         try await search(source: source, page: page, query: query)
     }
     func filters(source: Int) async throws -> [SourceFilter] { [] }
+    func seriesPageURL(source: Int, series: ExternalSeries) async throws -> URL? { nil }
 }
 
 /// Installed packages, reduced to plain values for use off the main actor.

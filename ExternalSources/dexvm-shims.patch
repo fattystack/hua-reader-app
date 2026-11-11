@@ -582,7 +582,7 @@ index 1f24d97..4347985 100644
 +    Ok(String::from_utf16_lossy(&units))
  }
 diff --git a/src/keiyoushi.rs b/src/keiyoushi.rs
-index a3d3400..e1188ae 100644
+index a3d3400..6d59935 100644
 --- a/src/keiyoushi.rs
 +++ b/src/keiyoushi.rs
 @@ -31,6 +31,9 @@ pub use crate::vm::native::keiyoushi::{HttpData, HttpResp};
@@ -900,7 +900,7 @@ index a3d3400..e1188ae 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1079,13 +1228,53 @@ impl Keiyoushi {
+@@ -1079,13 +1228,66 @@ impl Keiyoushi {
              .ok_or_else(|| JvmError::Resolution("getMangaUpdate: not a SManga".into()))
      }
  
@@ -930,6 +930,19 @@ index a3d3400..e1188ae 100644
 +        Ok((details, self.read_chapter_list(list)?))
 +    }
 +
++    /// The series' page on the site, as the source builds it for its WebView (`getMangaUrl`; the host default is
++    /// the base URL plus `manga.url`). A source may keep a stable key in `url` and build the page from its memo,
++    /// as Asura Scans does: `/series/<slug>` is kept, `/comics/<slug>-<id>` is served.
++    pub fn manga_url(&mut self, src: &Source, manga: &Manga) -> Result<String, JvmError> {
++        let m = self.alloc_manga(manga)?;
++        self.call_str(
++            src,
++            "getMangaUrl",
++            "(Leu/kanade/tachiyomi/source/model/SManga;)Ljava/lang/String;",
++            &[m],
++        )
++    }
++
 +    /// Whether the source's class or a superclass declares `name`.
 +    pub fn declares_method(&mut self, src: &Source, name: &str) -> bool {
 +        let vm = self.ctx.vm();
@@ -955,7 +968,7 @@ index a3d3400..e1188ae 100644
          let JValue::Obj(out_id) = out else {
              return Err(JvmError::Resolution("getMangaUpdate: not an object".into()));
          };
-@@ -1103,6 +1292,16 @@ impl Keiyoushi {
+@@ -1103,6 +1305,16 @@ impl Keiyoushi {
      /// Build the request through the source's imageRequest so its Referer,
      /// Origin and any source-specific headers reach image hosts too.
      pub fn image_data(&mut self, src: &Source, url: &str) -> Result<Vec<u8>, JvmError> {
@@ -972,7 +985,7 @@ index a3d3400..e1188ae 100644
          let client = self
              .ctx
              .invoke_on(src.inst, "getClient", "()Lokhttp3/OkHttpClient;", &[])?;
-@@ -1116,8 +1315,8 @@ impl Keiyoushi {
+@@ -1116,8 +1328,8 @@ impl Keiyoushi {
              Some(Native::SPPage {
                  index: 0,
                  name: String::new(),
@@ -983,7 +996,7 @@ index a3d3400..e1188ae 100644
              }),
          ));
          let mut req = self.ctx.invoke_on(
-@@ -1193,13 +1392,290 @@ impl Keiyoushi {
+@@ -1193,13 +1405,290 @@ impl Keiyoushi {
      }
  }
  

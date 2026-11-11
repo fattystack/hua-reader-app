@@ -659,6 +659,14 @@ private struct ExternalSeriesDetail: View {
     /// The series page, or the source's site when the series link is only a path.
     private var seriesBrowserURL: URL? { SourceLinks.page(base: sourceBase, path: series.url) }
 
+    /// The page the source itself would open (its `getMangaUrl`). Asura Scans keeps `/series/<slug>` as the address
+    /// but serves `/comics/<slug>-<id>`, so the base URL plus the address is a 404 there. `fallback` when the source
+    /// can't say.
+    private func seriesPageURL(fallback: URL) async -> URL {
+        let adapter = await ExternalSources.adapter(route.pkg)
+        return (try? await adapter.seriesPageURL(source: route.source, series: series)) ?? fallback
+    }
+
     /// The Library entry while the series is in the Library.
     private var saved: SavedSeries? {
         let key = SavedSeries.externalKey(pkg: route.pkg, source: route.source, url: route.series.url)
@@ -851,8 +859,8 @@ private struct ExternalSeriesDetail: View {
                 ? downloadControl(ordered, reads: reads, statuses: statuses, resumeID: resumeTarget?.id) : nil,
             more: SeriesMoreMenu(
                 share: nil,
-                openInWebView: seriesBrowserURL.map { url -> () -> Void in
-                    { browser = BrowserRequest(url: url, packageID: route.pkg) }
+                openInWebView: seriesBrowserURL.map { fallback -> () -> Void in
+                    { Task { browser = BrowserRequest(url: await seriesPageURL(fallback: fallback), packageID: route.pkg) } }
                 },
                 migrateName: series.title,
                 categories: SeriesCategoriesTarget(seriesName: series.title, saved: saved)

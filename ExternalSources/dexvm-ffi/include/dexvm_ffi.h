@@ -30,6 +30,7 @@ char *dex_image_json(DexEngine *e, int32_t source, const char *page_url, const c
 /* Details and chapters in one call: {"manga", "chapters"}. chapters_json is the chapters saved so far (array). */
 char *dex_update_json(DexEngine *e, int32_t source, const char *manga_json, const char *chapters_json);
 char *dex_pages_json(DexEngine *e, int32_t source, const char *chapter_json);
+char *dex_manga_url_json(DexEngine *e, int32_t source, const char *manga_json); /* {"url"}: getMangaUrl, the series' page on the site */
 void dex_free_string(char *s);
 
 #endif
