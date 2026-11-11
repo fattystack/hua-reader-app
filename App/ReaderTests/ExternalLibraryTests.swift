@@ -203,6 +203,60 @@ final class ExternalLibraryTests: XCTestCase {
         XCTAssertEqual(entry.externalSeries, stored, "a dictionary memo must encode the same way every time")
     }
 
+    func testAnswerKeepsTheAddressItWasAskedWithAndBlankDetailsKeepTheKnownOnes() {
+        var known = series(title: "Known")
+        known.author = "Author"
+        known.description = "About it"
+        known.status = 1
+        let memo = ExternalMemo.obj(["id": .num(7)])
+        // A details page with no address, title or cover, as many sources' are.
+        let answer = ExternalSeries(title: "  ", author: "", description: "Newer summary", genre: "Action", status: 0, memo: memo)
+
+        let merged = known.updated(with: answer)
+
+        XCTAssertEqual(merged.url, "/series/a", "the entry, its saved page and its downloads are found by this address")
+        XCTAssertEqual(merged.title, "Known")
+        XCTAssertEqual(merged.thumbnail_url, "https://x.test/Known.png")
+        XCTAssertEqual(merged.author, "Author")
+        XCTAssertEqual(merged.description, "Newer summary")
+        XCTAssertEqual(merged.genre, "Action")
+        XCTAssertEqual(merged.status, 1, "0 is unknown")
+        XCTAssertEqual(merged.memo, memo, "the source's memo is the answer's")
+    }
+
+    func testAnswerWithDetailsReplacesTheKnownOnesButNotTheAddress() {
+        var answer = series("https://site.test/series/a", title: "Renamed")
+        answer.status = 2
+        let merged = series().updated(with: answer)
+
+        XCTAssertEqual(merged.url, "/series/a")
+        XCTAssertEqual(merged.title, "Renamed")
+        XCTAssertEqual(merged.thumbnail_url, "https://x.test/Renamed.png")
+        XCTAssertEqual(merged.status, 2)
+    }
+
+    func testRefreshFromAnAnswerWithNoTitleKeepsTheEntryFindable() throws {
+        let context = ModelContext(try container())
+        let entry = SavedSeries.addExternal(context, pkg: pkg, source: 0, series: series(title: "Kept"), chapterCount: 3)
+        entry.refreshExternal(series(title: "Kept").updated(with: ExternalSeries()), chapterCount: 4, refreshed: true)
+
+        XCTAssertEqual(entry.title, "Kept")
+        XCTAssertEqual(entry.thumbnailURL, "https://x.test/Kept.png")
+        XCTAssertEqual(entry.chapterCount, 4)
+        XCTAssertEqual(entry.externalRoute?.series.url, "/series/a", "the next refresh asks for the same series")
+        XCTAssertEqual(SavedSeries.findExternal(context, pkg: pkg, source: 0, url: "/series/a"), entry)
+    }
+
+    func testRouteGoesByTheEntrysAddressWhenAnOlderAnswerStoredAnother() throws {
+        let context = ModelContext(try container())
+        let entry = SavedSeries.addExternal(context, pkg: pkg, source: 0, series: series(), chapterCount: 3)
+        // What an answer without an address used to leave behind.
+        entry.externalSeries = try JSONEncoder().encode(series("", title: "A"))
+
+        XCTAssertEqual(entry.externalRoute?.series.url, "/series/a")
+        XCTAssertEqual(entry.externalRoute?.series.title, "A")
+    }
+
     func testRouteIsNilForNonExternalOrUnreadableEntries() throws {
         let plain = SavedSeries(serverID: UUID(), seriesID: "s", title: "T", thumbnailURL: nil)
         XCTAssertNil(plain.externalRoute)

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import ReaderCore
 import SwiftData
 
@@ -19,7 +20,8 @@ enum ExternalSeriesRefresh {
     ) async throws -> Answer {
         let adapter = await ExternalSources.adapter(pkg)
         let sent = known.filter { !$0.url.hasPrefix("local:") }
-        let result = try await adapter.update(source: source, series: series, chapters: sent)
+        let answered = try await adapter.update(source: source, series: series, chapters: sent)
+        let result = ExternalUpdate(manga: series.updated(with: answered.manga), chapters: answered.chapters)
         if keepsListOverEmpty, result.chapters.isEmpty, !sent.isEmpty { return Answer(update: result, changed: false) }
         let url = series.url
         let changed = await Task.detached(priority: .utility) {
@@ -83,12 +85,57 @@ enum ExternalSeriesRefresh {
         let known = ExternalOfflineCache.update(pkg: target.pkg, source: target.source, seriesURL: url)?.chapters ?? []
         guard let answer = try? await run(
             pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true
-        ), answer.changed else { return }
+        ) else { return }
+        // An empty answer over a saved list was kept out of the saved copy, so it stays out of the Library entry too.
+        guard answer.changed || !answer.update.chapters.isEmpty else { return }
         await MainActor.run {
             let context = container.mainContext
             guard let entry = SavedSeries.findExternal(context, pkg: target.pkg, source: target.source, url: url) else { return }
+            // Also when the saved copy already held this answer: the series page may have saved it while the entry was
+            // left behind (added from Browse with no chapter count, say). A no-op when the entry already matches.
             entry.refreshExternal(answer.update.manga, chapterCount: answer.update.chapters.count, refreshed: true)
-            try? context.save()
+            if context.hasChanges { try? context.save() }
+            if answer.changed {
+                ExternalSeriesRefreshed.shared.note(SavedSeries.externalKey(pkg: target.pkg, source: target.source, url: url))
+            }
         }
+    }
+}
+
+/// Library series whose saved page a refresh just changed, so a series page that is open shows the new chapters
+/// rather than the list it loaded.
+@MainActor
+@Observable
+final class ExternalSeriesRefreshed {
+    static let shared = ExternalSeriesRefreshed()
+
+    private var versions: [String: Int] = [:]
+
+    /// Moves on each time the saved page of the series with this `SavedSeries.externalKey` changes.
+    func version(of key: String) -> Int { versions[key, default: 0] }
+
+    func note(_ key: String) { versions[key, default: 0] += 1 }
+}
+
+extension ExternalSeries {
+    /// A source's answer for this series laid over what was known of it, as Mihon does: the address stays the one it
+    /// was asked with (a series' details often don't carry one, and the Library entry, its saved page and its
+    /// downloads are all found by it), and a detail the answer leaves blank keeps the known one, so a source whose
+    /// details page has no title or cover doesn't blank them in the Library.
+    func updated(with answer: ExternalSeries) -> ExternalSeries {
+        func kept(_ new: String, _ old: String) -> String {
+            new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? old : new
+        }
+        var merged = answer
+        merged.url = url
+        merged.title = kept(answer.title, title)
+        merged.author = kept(answer.author, author)
+        merged.artist = kept(answer.artist, artist)
+        merged.description = kept(answer.description, description)
+        merged.genre = kept(answer.genre, genre)
+        merged.thumbnail_url = kept(answer.thumbnail_url, thumbnail_url)
+        // 0 is "unknown".
+        if answer.status == 0 { merged.status = status }
+        return merged
     }
 }

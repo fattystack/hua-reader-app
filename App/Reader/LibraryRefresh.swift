@@ -40,8 +40,8 @@ final class LibraryRefreshProgress {
 /// The Library's pull to refresh, and the same refresh run by itself while the app is open (`keepFresh`).
 /// First what is in the Library: new files in the watched folder are imported, and a server series its server no
 /// longer has leaves the Library (`LibraryRefreshPolicy`). Then every Library series is asked for its chapters: each
-/// Komga, Kavita and OPDS series' chapter count, the Updates check (new chapters for the Updates page), then extension
-/// series and plugin novels. `LibraryRefreshProgress` follows it, series by series.
+/// Komga, Kavita and OPDS series' chapter count then the Updates check (new chapters for the Updates page), and beside
+/// them extension series and plugin novels. `LibraryRefreshProgress` follows it, series by series.
 enum LibraryRefresh {
     /// More > Advanced > Refresh automatically. On unless switched off.
     static let autoKey = "libraryAutoRefresh"
@@ -94,6 +94,25 @@ enum LibraryRefresh {
         let progress = LibraryRefreshProgress.shared
         progress.begin(total: servers.reduce(0) { $0 + $1.series.count } + external.count + novels.count)
         defer { progress.end() }
+        // Extension series and plugin novels start now, beside the servers and each other: they ask other sites, on
+        // engines of their own, and waiting behind every server (an unreachable one holds its requests until they time
+        // out) and then behind each other kept their new chapters back for minutes. Their own task, so the background
+        // cancel doesn't stop them part way: cut short every time, a large Library from one site would start from the
+        // top each time and never reach its last series.
+        let sources = Task { @MainActor in
+            async let series: Void = ExternalSeriesRefresh.refreshLibrary(container: container, targets: external, progress: progress)
+            async let plugins: Void = NovelPluginRefresh.refreshLibrary(container: container, targets: novels, progress: progress)
+            _ = await (series, plugins)
+        }
+        let found = await refreshServers(servers, container: container, progress: progress)
+        // The pill counts these series too, so the refresh waits for them, cancelled or not.
+        await sources.value
+        return found
+    }
+
+    /// The Komga, Kavita and OPDS part: each series' chapter count, then the Updates check. Nil when cancelled.
+    @MainActor
+    private static func refreshServers(_ servers: [ServerTarget], container: ModelContainer, progress: LibraryRefreshProgress) async -> Int? {
         await refreshServerSeries(servers, container: container, progress: progress)
         guard !Task.isCancelled else { return nil }
         progress.setCheckingUpdates(true)
@@ -101,13 +120,6 @@ enum LibraryRefresh {
         progress.setCheckingUpdates(false)
         guard !Task.isCancelled else { return nil }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: refreshedAtKey)
-        // Its own task, so the background cancel doesn't stop it part way, as when it was started after the refresh:
-        // cut short every time, a large Library from one site would start from the top each time and never reach its
-        // last series. The refresh still waits for it, so the pill counts these series too.
-        await Task { @MainActor in
-            await ExternalSeriesRefresh.refreshLibrary(container: container, targets: external, progress: progress)
-            await NovelPluginRefresh.refreshLibrary(container: container, targets: novels, progress: progress)
-        }.value
         return found.new.count
     }
 

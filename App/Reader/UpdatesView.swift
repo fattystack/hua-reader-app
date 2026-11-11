@@ -410,8 +410,10 @@ private struct NewChaptersSegment: View {
         // lists are asked again. A large Library from one source takes minutes, so it carries on after the spinner.
         let container = modelContext.container
         Task {
-            await ExternalSeriesRefresh.refreshLibrary(container: container)
-            await NovelPluginRefresh.refreshLibrary(container: container)
+            // Side by side: other sites, on engines of their own.
+            async let series: Void = ExternalSeriesRefresh.refreshLibrary(container: container)
+            async let novels: Void = NovelPluginRefresh.refreshLibrary(container: container)
+            _ = await (series, novels)
         }
     }
 
