@@ -337,6 +337,19 @@ pub unsafe extern "C" fn dex_update_json(e: *mut DexEngine, s: i32, manga: *cons
     })
 }
 
+/// The series' page on the site, as the source builds it for "open in browser" (`getMangaUrl`).
+/// Returns {"url": ...}.
+#[no_mangle]
+pub unsafe extern "C" fn dex_manga_url_json(e: *mut DexEngine, s: i32, manga: *const c_char) -> *mut c_char {
+    let e = &mut *e;
+    let m = serde_json::from_str::<Value>(&cstr(manga)).unwrap_or_default();
+    guard(|| {
+        let s = src(e, s)?;
+        let url = e.ext.manga_url(&s, &manga_from(&m)).map_err(|x| e.ext.describe_error(&x))?;
+        Ok(json!({"url": url}))
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn dex_pages_json(e: *mut DexEngine, s: i32, chapter: *const c_char) -> *mut c_char {
     let e = &mut *e;

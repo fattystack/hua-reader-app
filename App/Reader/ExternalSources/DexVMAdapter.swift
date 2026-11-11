@@ -202,6 +202,14 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         let j = json(chapter)
         return try await call { dex_pages_json($0, Int32(source), j) }
     }
+    /// A source may keep a stable key as the address and serve the page elsewhere: Asura Scans keeps `/series/<slug>`
+    /// and serves `/comics/<slug>-<id>`, so the base URL plus the address is a 404.
+    func seriesPageURL(source: Int, series: ExternalSeries) async throws -> URL? {
+        struct R: Decodable { let url: String }
+        let j = json(series)
+        let r: R = try await call { dex_manga_url_json($0, Int32(source), j) }
+        return SourceLinks.page(base: "", path: r.url)
+    }
     func image(source: Int, page: ExternalPage) async throws -> Data {
         struct R: Decodable { let body_b64: String }
         let r: R = try await call(background: true) { dex_image_json($0, Int32(source), page.url, page.image_url) }
