@@ -243,7 +243,8 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
             else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
         }
         let packageID = bridge?.packageID ?? ""
-        r.setValue(WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA), forHTTPHeaderField: "User-Agent")
+        let agent = WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA)
+        r.setValue(agent, forHTTPHeaderField: "User-Agent")
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)
         WebCheck.session(for: packageID).dataTask(with: r) { data, resp, error in
@@ -256,7 +257,14 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
                 }
                 let body = data ?? Data()
                 if CloudflareChallenge.isChallenge(status: http.statusCode, headers: Dictionary(pairs, uniquingKeysWith: { a, _ in a }), body: body) {
-                    bridge?.trace.note(url)
+                    // The page that challenged, after redirects: the browser must earn the clearance on that host, or
+                    // the cookie lands on the old host and the engine is challenged again where the redirect ends.
+                    let challenged = http.url ?? url
+                    if let host = challenged.host, host.lowercased() != url.host?.lowercased() {
+                        // The redirect kept this agent, so the browser must use it on the new host too.
+                        _ = WebCheck.userAgent(forPackage: packageID, host: host, suggested: agent)
+                    }
+                    bridge?.trace.note(challenged)
                 }
                 out = [
                     "code": http.statusCode,
