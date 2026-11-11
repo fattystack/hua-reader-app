@@ -13,8 +13,8 @@ final class LibraryRefreshProgress {
 
     private(set) var isRunning = false
     private(set) var count = LibraryRefreshCount()
-    /// The Updates check is running: it asks each server for its recent chapters, not series by series, so the pill
-    /// says it is checking rather than holding a count that doesn't move.
+    /// The Updates check is running: it asks each server for its recent chapters, not series by series, so once every
+    /// counted series has answered the pill says it is checking rather than holding a count that doesn't move.
     private(set) var checkingUpdates = false
 
     func begin(total: Int) {

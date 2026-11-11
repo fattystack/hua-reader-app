@@ -922,7 +922,7 @@ private struct ExternalSeriesDetail: View {
         }
         .task { await load() }
         // The Library refresh saved a new answer for this series while the page was open.
-        .onChange(of: ExternalSeriesRefreshed.shared.version(of: refreshKey)) { showRefreshed() }
+        .modifier(RefreshedWatcher(key: refreshKey) { Task { await showRefreshed() } })
         .task {
             guard route.baseURL.isEmpty else { return }
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
@@ -1110,9 +1110,12 @@ private struct ExternalSeriesDetail: View {
 
     /// The copy the Library refresh just saved, in place of the one on screen. Only what differs is set, so an
     /// unchanged list doesn't redraw.
-    private func showRefreshed() {
-        guard let update = ExternalOfflineCache.rememberedUpdate(pkg: route.pkg, source: route.source, seriesURL: route.series.url)
-        else { return }
+    private func showRefreshed() async {
+        let (pkg, source, url) = (route.pkg, route.source, route.series.url)
+        // Off the main thread: a copy no longer in memory is read from disk.
+        guard let update = await Task.detached(priority: .userInitiated, operation: {
+            await ExternalOfflineCache.updateAfterSaves(pkg: pkg, source: source, seriesURL: url)
+        }).value else { return }
         if series != update.manga { series = update.manga }
         if chapters != update.chapters { chapters = update.chapters }
         // The source answered, so a failed list load no longer stands; a chapter that failed to open still does.
@@ -1162,6 +1165,17 @@ private struct ExternalSeriesDetail: View {
                 if chapters.isEmpty { chapters = downloadedChapters }
             }
         }
+    }
+}
+
+/// Runs `action` when the Library refresh saves a new answer for the series with this key. A modifier of its own, so a
+/// refresh of another series redraws only this, not the series page it is on.
+private struct RefreshedWatcher: ViewModifier {
+    let key: String
+    let action: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ExternalSeriesRefreshed.shared.version(of: key)) { action() }
     }
 }
 

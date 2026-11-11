@@ -98,5 +98,8 @@ public struct LibraryRefreshCount: Equatable, Sendable {
 
     /// How full the pill's ring is.
     public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+
+    /// Every series counted has answered (or been skipped).
+    public var isComplete: Bool { done >= total }
 }
 

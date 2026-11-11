@@ -79,7 +79,8 @@ struct LibraryPullRefresh: ViewModifier {
     private var shown: LibraryRefreshStatus? {
         let progress = LibraryRefreshProgress.shared
         if progress.isRunning, progress.count.total > 0 {
-            return progress.checkingUpdates ? .checking : .updating(progress.count)
+            // Extension series and plugin novels answer during the Updates check: their count shows while it moves.
+            return progress.checkingUpdates && progress.count.isComplete ? .checking : .updating(progress.count)
         }
         if waiting { return .checking }
         return result

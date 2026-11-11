@@ -148,6 +148,15 @@ enum ExternalOfflineCache {
         return saved
     }
 
+    /// The saved copy with every save queued before this call taken into account: from memory, else read from disk
+    /// once those saves are written. For a copy just saved, which a long list can have pushed out of memory already.
+    static func updateAfterSaves(pkg: String, source: Int, seriesURL: String) async -> ExternalUpdate? {
+        if let hit = rememberedUpdate(pkg: pkg, source: source, seriesURL: seriesURL) { return hit }
+        return await withCheckedContinuation { done in
+            writes.async { done.resume(returning: update(pkg: pkg, source: source, seriesURL: seriesURL)) }
+        }
+    }
+
     /// Kept in memory at once; encoded and written to disk in the background.
     static func saveUpdate(_ update: ExternalUpdate, pkg: String, source: Int, seriesURL: String) {
         remember(update, key: updateKey(pkg: pkg, source: source, seriesURL: seriesURL))

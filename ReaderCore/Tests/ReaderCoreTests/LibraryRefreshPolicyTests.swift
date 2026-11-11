@@ -89,5 +89,15 @@ import Testing
         #expect(LibraryRefreshCount(total: -1).total == 0)
         #expect(LibraryRefreshCount().fraction == 0)
     }
+
+    @Test func theCountIsCompleteOnceEverySeriesAnswered() {
+        var count = LibraryRefreshCount(total: 2)
+        #expect(!count.isComplete)
+        count.advance()
+        #expect(!count.isComplete)
+        count.advance()
+        #expect(count.isComplete)
+        #expect(LibraryRefreshCount().isComplete)
+    }
 }
 
