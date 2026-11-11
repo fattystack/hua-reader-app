@@ -26,6 +26,7 @@ private enum BrowseRow {
 struct BrowseView: View {
     @Environment(ImportController.self) private var importer
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.tabReselections) private var reselections
     @Query(sort: \ServerRecord.createdAt) private var servers: [ServerRecord]
     @Query(sort: \InstalledExtensionRecord.name) private var allInstalled: [InstalledExtensionRecord]
     private var installed: [InstalledExtensionRecord] { allInstalled.filter(\.hasFile) }
@@ -73,6 +74,7 @@ struct BrowseView: View {
             }
             #endif
             .sheet(isPresented: $showAddServer) { AddServerView() }
+            .onChange(of: reselections) { path = NavigationPath() }
             .inAppBrowser($browser) { Task { await search() } }
             .externalLibraryDialogs(library)
         }
