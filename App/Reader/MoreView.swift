@@ -10,12 +10,14 @@ struct MoreView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearancePreference.system.rawValue
     @AppStorage(Privacy.incognitoKey) private var incognito = false
     @AppStorage(CloudSync.enabledKey) private var iCloudSync = false
+    @Environment(\.tabReselections) private var reselections
+    @State private var path: [MoreDestination] = []
 
     private let library: [MoreDestination] = [.downloads, .categories, .statistics, .backup]
     private let settings: [MoreDestination] = [.appearance, .reader, .tracking, .privacy, .advanced]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 0) {
                     // 20 under the bar, as Library's first card.
@@ -32,6 +34,8 @@ struct MoreView: View {
             }
             .themedPage()
             .tabTitle("More")
+            .navigationDestination(for: MoreDestination.self) { $0.page }
+            .onChange(of: reselections) { path = [] }
         }
     }
 
@@ -169,9 +173,8 @@ private struct MoreRow: View {
     let value: String
 
     var body: some View {
-        NavigationLink {
-            destination.page
-        } label: {
+        // A value, not a destination view, so the row's page is on the stack's path and a reselected tab can pop it.
+        NavigationLink(value: destination) {
             HStack(spacing: 12) {
                 Image(systemName: destination.symbol)
                     .font(.system(size: 18, weight: .medium))

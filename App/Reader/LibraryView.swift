@@ -16,6 +16,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.tabReselections) private var reselections
     @Environment(ImportController.self) private var importer
     @Environment(WatchedFolderController.self) private var watched
 
@@ -128,6 +129,7 @@ struct LibraryView: View {
                 menuOpen = false
                 sectionOpen = false
             }
+            .onChange(of: reselections) { path = NavigationPath() }
         }
         .overlay {
             // Over the whole stack, so the card draws over the bar and a tap anywhere, the title included, closes it.

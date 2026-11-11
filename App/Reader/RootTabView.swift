@@ -15,7 +15,8 @@ struct RootTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = RootTab.library
     @State private var safeBottom: CGFloat = 0
-    @State private var resets: [RootTab: Int] = [:]
+    /// Times each tab was tapped again while selected. Its page pops to its root on each one.
+    @State private var reselections: [RootTab: Int] = [:]
     /// `LibraryRefresh.keepFresh` while the app is in the foreground.
     @State private var autoRefresh: Task<Void, Never>?
     /// False once the app has gone to the background: a folder check still running then must not start the refresh.
@@ -25,8 +26,10 @@ struct RootTabView: View {
     private var floatingBar: Bool { !Theme.usesGlass && sizeClass == .compact }
 
     private func page(_ tab: RootTab, @ViewBuilder content: () -> some View) -> some View {
+        // Not `.id`: a new identity swaps the tab's NavigationStack for a new one while its bar is on screen, and
+        // UIKit asserts in -[UINavigationBar layoutSubviews] (iOS 18, where the floating bar is used).
         content()
-            .id(resets[tab, default: 0])
+            .environment(\.tabReselections, reselections[tab, default: 0])
             .background(TabBarClearance(bottom: floatingBar ? FloatingTabBar.clearance(safeBottom: safeBottom) : 0))
             .toolbar(floatingBar ? .hidden : .automatic, for: .tabBar)
             .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
@@ -44,7 +47,7 @@ struct RootTabView: View {
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
         .overlay {
             if floatingBar {
-                FloatingTabBar(selection: $tab) { resets[$0, default: 0] += 1 }
+                FloatingTabBar(selection: $tab) { reselections[$0, default: 0] += 1 }
                     .padding(.horizontal, Theme.margin)
                     .padding(.bottom, FloatingTabBar.bottomGap)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -145,6 +148,12 @@ struct RootTabView: View {
         let container = modelContext.container
         autoRefresh = Task { await LibraryRefresh.keepFresh(container: container) }
     }
+}
+
+extension EnvironmentValues {
+    /// Goes up each time the floating bar's selected tab is tapped again. A tab's root view pops its NavigationStack to
+    /// the root when it changes, as the system bar does.
+    @Entry var tabReselections = 0
 }
 
 private enum RootTab: String, CaseIterable {
