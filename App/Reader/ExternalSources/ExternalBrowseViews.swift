@@ -596,6 +596,9 @@ private struct ExternalSeriesDetail: View {
     @State private var library = ExternalLibraryController()
     @State private var browser: BrowserRequest?
     @State private var resolvedBase = ""
+    /// The page the source itself builds for this series (`seriesPageURL`), asked ahead of time: the engine runs one
+    /// call at a time, so asking on the tap would wait behind the page's own load, slowest when the source is blocked.
+    @State private var sourcePageURL: URL?
     @State private var failedChapter: ExternalChapter?
 
     /// `title` is the one downloads are filed under. A series opened earlier this launch starts from the copy in memory,
@@ -659,12 +662,13 @@ private struct ExternalSeriesDetail: View {
     /// The series page, or the source's site when the series link is only a path.
     private var seriesBrowserURL: URL? { SourceLinks.page(base: sourceBase, path: series.url) }
 
-    /// The page the source itself would open (its `getMangaUrl`). Asura Scans keeps `/series/<slug>` as the address
-    /// but serves `/comics/<slug>-<id>`, so the base URL plus the address is a 404 there. `fallback` when the source
-    /// can't say.
-    private func seriesPageURL(fallback: URL) async -> URL {
+    /// Asks the source for the page it would open (its `getMangaUrl`). Asura Scans keeps `/series/<slug>` as the
+    /// address but serves `/comics/<slug>-<id>`, so the base URL plus the address is a 404 there. Until it answers,
+    /// or when it can't, Open in browser keeps the base URL plus the address.
+    private func resolveSourcePage() async {
         let adapter = await ExternalSources.adapter(route.pkg)
-        return (try? await adapter.seriesPageURL(source: route.source, series: series)) ?? fallback
+        guard let url = try? await adapter.seriesPageURL(source: route.source, series: series) else { return }
+        sourcePageURL = url
     }
 
     /// The Library entry while the series is in the Library.
@@ -859,8 +863,8 @@ private struct ExternalSeriesDetail: View {
                 ? downloadControl(ordered, reads: reads, statuses: statuses, resumeID: resumeTarget?.id) : nil,
             more: SeriesMoreMenu(
                 share: nil,
-                openInWebView: seriesBrowserURL.map { fallback -> () -> Void in
-                    { Task { browser = BrowserRequest(url: await seriesPageURL(fallback: fallback), packageID: route.pkg) } }
+                openInWebView: (sourcePageURL ?? seriesBrowserURL).map { url -> () -> Void in
+                    { browser = BrowserRequest(url: url, packageID: route.pkg) }
                 },
                 migrateName: series.title,
                 categories: SeriesCategoriesTarget(seriesName: series.title, saved: saved)
@@ -931,6 +935,8 @@ private struct ExternalSeriesDetail: View {
         .task { await load() }
         // The Library refresh saved a new answer for this series while the page was open.
         .onChange(of: ExternalSeriesRefreshed.shared.version(of: refreshKey)) { showRefreshed() }
+        // Again when the source's answer brings a memo the page is built from.
+        .task(id: series) { await resolveSourcePage() }
         .task {
             guard route.baseURL.isEmpty else { return }
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
