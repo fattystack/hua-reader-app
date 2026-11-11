@@ -9,7 +9,10 @@ extension SavedSeries {
     /// Where this entry opens; nil when it is not an external series or the stored copy cannot be read.
     var externalRoute: ExternalSeriesRoute? {
         guard let externalPkg, let externalSeries,
-              let series = try? JSONDecoder().decode(ExternalSeries.self, from: externalSeries) else { return nil }
+              var series = try? JSONDecoder().decode(ExternalSeries.self, from: externalSeries) else { return nil }
+        // The address the entry is found by (`findExternal`), also when an older answer stored another one in the copy:
+        // the series page, the refresh and the saved page all go by it.
+        if !seriesID.isEmpty { series.url = seriesID }
         return ExternalSeriesRoute(pkg: externalPkg, source: externalSource, series: series)
     }
 

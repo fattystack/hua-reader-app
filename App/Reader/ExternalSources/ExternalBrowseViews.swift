@@ -921,6 +921,8 @@ private struct ExternalSeriesDetail: View {
             }
         }
         .task { await load() }
+        // The Library refresh saved a new answer for this series while the page was open.
+        .onChange(of: ExternalSeriesRefreshed.shared.version(of: refreshKey)) { showRefreshed() }
         .task {
             guard route.baseURL.isEmpty else { return }
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
@@ -1102,6 +1104,21 @@ private struct ExternalSeriesDetail: View {
         let date = ChapterUploadText.text(chapter.date_upload)
         let parts = [chapter.scanlator, date].filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var refreshKey: String { SavedSeries.externalKey(pkg: route.pkg, source: route.source, url: route.series.url) }
+
+    /// The copy the Library refresh just saved, in place of the one on screen. Only what differs is set, so an
+    /// unchanged list doesn't redraw.
+    private func showRefreshed() {
+        guard let update = ExternalOfflineCache.rememberedUpdate(pkg: route.pkg, source: route.source, seriesURL: route.series.url)
+        else { return }
+        if series != update.manga { series = update.manga }
+        if chapters != update.chapters { chapters = update.chapters }
+        // The source answered, so a failed list load no longer stands; a chapter that failed to open still does.
+        if failedChapter == nil { failure = nil }
+        // On screen, so none of them is new on the Library cover, as when the page loads them.
+        if !chapters.isEmpty { saved?.markChaptersSeen() }
     }
 
     /// Shows the saved copy, then asks the source only when `force` (a pull, Try again, a passed bot check), when nothing
