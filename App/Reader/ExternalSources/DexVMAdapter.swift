@@ -3,26 +3,63 @@ import Foundation
 import ReaderCore
 import os
 
+/// Where a call waits for the engine's one thread.
+private enum Lane {
+    /// What the reader is waiting on: a series page, a search, a chapter's pages.
+    case interactive
+    /// Images (covers, pages), newest first.
+    case images
+    /// The Library refresh asking every Library series, oldest first, only when nothing else waits.
+    case refresh
+}
+
+/// A refresh call that someone on screen may start waiting on, so it can move up to the interactive lane.
+/// Touched only under the worker's lock.
+private final class JobTicket: @unchecked Sendable {
+    var promoted = false
+}
+
 /// The job queue the dexvm thread owns, so the thread never touches a freed engine.
 private final class Worker: @unchecked Sendable {
     private let lock = NSCondition()
     private var jobs: [() -> Void] = []
     private var background: [() -> Void] = []
+    private var refresh: [(ticket: JobTicket?, job: () -> Void)] = []
 
-    /// Background jobs (images) run only when no other call is waiting.
-    func add(background isBackground: Bool = false, _ job: @escaping () -> Void) {
+    /// Images run only when no interactive call waits; the Library refresh only when nothing else does. A Library
+    /// with dozens of series from one site used to queue its refresh in front of the page the reader just opened.
+    func add(_ lane: Lane = .interactive, ticket: JobTicket? = nil, _ job: @escaping () -> Void) {
         lock.lock()
-        if isBackground { background.append(job) } else { jobs.append(job) }
+        switch lane {
+        case .interactive: jobs.append(job)
+        case .images: background.append(job)
+        case .refresh:
+            if ticket?.promoted == true { jobs.append(job) } else { refresh.append((ticket, job)) }
+        }
         lock.signal()
+        lock.unlock()
+    }
+
+    /// The reader now waits on this refresh call (the series page opened while the Library refresh asks for it).
+    func promote(_ ticket: JobTicket) {
+        lock.lock()
+        ticket.promoted = true
+        if let i = refresh.firstIndex(where: { $0.ticket === ticket }) {
+            jobs.append(refresh.remove(at: i).job)
+            lock.signal()
+        }
         lock.unlock()
     }
 
     func loop() {
         while true {
             lock.lock()
-            while jobs.isEmpty && background.isEmpty { lock.wait() }
+            while jobs.isEmpty && background.isEmpty && refresh.isEmpty { lock.wait() }
+            let j: () -> Void
+            if !jobs.isEmpty { j = jobs.removeFirst() }
             // Newest background job first: the covers just scrolled into view, not ones requested a screen ago.
-            let j = jobs.isEmpty ? background.removeLast() : jobs.removeFirst()
+            else if !background.isEmpty { j = background.removeLast() }
+            else { j = refresh.removeFirst().job }
             lock.unlock()
             j()
         }
@@ -37,7 +74,13 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let bridge: EngineBridge
     private let worker = Worker()
     private var engine: OpaquePointer? // worker thread only
-    private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
+    private let inflight = OSAllocatedUnfairLock(initialState: [String: Inflight]())
+
+    /// A series' update call under way, and its place in the worker's queue.
+    private struct Inflight: Sendable {
+        let task: Task<ExternalUpdate, Error>
+        let ticket: JobTicket
+    }
 
     init(apkPath: String, packageID: String? = nil) {
         self.apkPath = apkPath
@@ -109,13 +152,16 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         }
     }
 
-    private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
+    private func call<T: Decodable>(
+        background: Bool = false, ticket: JobTicket? = nil, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?
+    ) async throws -> T {
         let job = Once<String>()
         let timedOut = OSAllocatedUnfairLock(initialState: false)
+        let lane: Lane = background ? .images : (ExternalSources.isLibraryRefresh ? .refresh : .interactive)
         let raw = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 job.wait(cont)
-                worker.add(background: background) {
+                worker.add(lane, ticket: ticket) {
                     // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
                     guard !job.isFinished else { return }
                     // This call's trace only. Another package's worker has its own.
@@ -186,14 +232,22 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     /// because new-style sources refuse to run getMangaUpdate twice at once for the same manga.
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
         let key = "\(source)\n\(series.url)"
+        let refreshing = ExternalSources.isLibraryRefresh
+        let worker = worker
         let task: Task<ExternalUpdate, Error> = inflight.withLock {
-            if let t = $0[key] { return t }
+            if let running = $0[key] {
+                // The page opened while the Library refresh still waits to ask for this series: ask now.
+                if !refreshing { worker.promote(running.ticket) }
+                return running.task
+            }
             let (j, c) = (json(series), json(chapters))
+            let ticket = JobTicket()
+            // Inherits `isLibraryRefresh`, so a refresh's call waits in the refresh lane.
             let t = Task { [self] in
                 defer { inflight.withLock { $0[key] = nil } }
-                return try await call { dex_update_json($0, Int32(source), j, c) } as ExternalUpdate
+                return try await call(ticket: ticket) { dex_update_json($0, Int32(source), j, c) } as ExternalUpdate
             }
-            $0[key] = t
+            $0[key] = Inflight(task: t, ticket: ticket)
             return t
         }
         return try await task.value
@@ -244,14 +298,15 @@ private let httpCallback: DexHttpCallback = { user, reqJSON in
     } else if let url {
         var r = URLRequest(url: url)
         r.httpMethod = req["method"] as? String ?? "GET"
-        var suggestedUA: String?
-        for h in req["headers"] as? [[String]] ?? [] where h.count == 2 {
-            // One User-Agent only: this package's browser agent, once a check has bound this host, otherwise the source's own.
-            if h[0].caseInsensitiveCompare("User-Agent") == .orderedSame { suggestedUA = h[1] }
-            else { r.addValue(h[1], forHTTPHeaderField: h[0]) }
-        }
+        let headers = (req["headers"] as? [[String]] ?? []).filter { $0.count == 2 }
+        // One User-Agent only: this package's browser agent, once a check has bound this host, otherwise the source's own.
+        let suggestedUA = headers.last { $0[0].caseInsensitiveCompare("User-Agent") == .orderedSame }?[1]
         let packageID = bridge?.packageID ?? ""
         let agent = WebCheck.userAgent(forPackage: packageID, host: url.host ?? "", suggested: suggestedUA)
+        let replaced = suggestedUA.map { $0 != agent } ?? false
+        for h in headers where h[0].caseInsensitiveCompare("User-Agent") != .orderedSame {
+            if EngineUserAgent.keepsHeader(h[0], agentReplaced: replaced) { r.addValue(h[1], forHTTPHeaderField: h[0]) }
+        }
         r.setValue(agent, forHTTPHeaderField: "User-Agent")
         if let b = req["body"] as? String { r.httpBody = Data(b.utf8) }
         let sem = DispatchSemaphore(value: 0)

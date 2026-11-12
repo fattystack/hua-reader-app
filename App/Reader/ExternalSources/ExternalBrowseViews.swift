@@ -929,8 +929,9 @@ private struct ExternalSeriesDetail: View {
             }
         }
         .task { await load() }
-        // The Library refresh saved a new answer for this series while the page was open.
-        .onChange(of: ExternalSeriesRefreshed.shared.version(of: refreshKey)) { showRefreshed() }
+        // The Library refresh saved a new answer for this series while the page was open. In a view of its own: read
+        // here, every series the refresh answered redrew the whole page.
+        .background { ExternalRefreshWatcher(key: refreshKey, changed: showRefreshed) }
         .task {
             guard route.baseURL.isEmpty else { return }
             let infos = (try? await ExternalSources.adapter(route.pkg).sources()) ?? []
@@ -1173,6 +1174,19 @@ private struct ExternalSeriesDetail: View {
     }
 }
 
+/// Calls `changed` when the Library refresh saves a new answer for the series with this key. `ExternalSeriesRefreshed`
+/// is observed as a whole, so only this empty view redraws for the other series it notes.
+private struct ExternalRefreshWatcher: View {
+    let key: String
+    let changed: @MainActor () -> Void
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: ExternalSeriesRefreshed.shared.version(of: key)) { changed() }
+    }
+}
+
 /// Upload dates as chapter rows show them. The series page labels every chapter on each redraw, and formatting a date
 /// costs far more than a lookup, so each date is formatted once.
 @MainActor
@@ -1210,6 +1224,8 @@ struct SourceLoadFailure: View {
                     HStack {
                         Button("Open in browser") { browse(url) }.accentButton()
                         Button("Try again", action: retry)
+                        // Which address asked, for when passing the check doesn't clear it.
+                        ExternalErrorDetailsButton(error: error)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

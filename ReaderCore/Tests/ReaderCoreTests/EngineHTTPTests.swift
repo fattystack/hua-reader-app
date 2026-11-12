@@ -18,6 +18,28 @@ import Testing
         #expect(EngineUserAgent.choose(bound: "", suggested: nil, fallback: "Default") == "Default")
     }
 
+    @Test func browserUsesSafariUnlessASafariAgentIsBound() {
+        let safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        let other = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        let chromeAndroid = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        let chromeDesktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+        let chromeIOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0 Mobile/15E148 Safari/604.1"
+        // A source's Chrome agent, bound by an earlier check, is not carried into WebKit.
+        #expect(EngineUserAgent.forBrowser(bound: chromeAndroid, fallback: safari) == safari)
+        #expect(EngineUserAgent.forBrowser(bound: chromeDesktop, fallback: safari) == safari)
+        #expect(EngineUserAgent.forBrowser(bound: chromeIOS, fallback: safari) == safari)
+        #expect(EngineUserAgent.forBrowser(bound: nil, fallback: safari) == safari)
+        // A Safari agent already bound keeps its clearance.
+        #expect(EngineUserAgent.forBrowser(bound: other, fallback: safari) == other)
+    }
+
+    @Test func clientHintsDropWhenTheAgentIsReplaced() {
+        #expect(!EngineUserAgent.keepsHeader("sec-ch-ua", agentReplaced: true))
+        #expect(!EngineUserAgent.keepsHeader("Sec-CH-UA-Platform", agentReplaced: true))
+        #expect(EngineUserAgent.keepsHeader("Sec-CH-UA", agentReplaced: false))
+        #expect(EngineUserAgent.keepsHeader("Referer", agentReplaced: true))
+    }
+
     @Test func domainCookiesIncludeClearanceAndBotManagement() throws {
         let all = [
             try cookie("cf_clearance", ".example.com"),

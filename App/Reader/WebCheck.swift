@@ -100,14 +100,11 @@ enum WebCheck {
     }
 
     /// The agent the browser will send, remembered so later engine requests for this package and host match it.
+    /// Never the source's own agent: that is usually Chrome's, and Cloudflare's check doesn't pass in WebKit under it.
     static func browserUserAgent(forPackage packageID: String, host: String) -> String {
         let host = host.lowercased()
         lock.lock()
-        let ua = EngineUserAgent.choose(
-            bound: storedAgent(bound[packageID], host: host),
-            suggested: storedAgent(suggestedAgents[packageID], host: host),
-            fallback: userAgent
-        )
+        let ua = EngineUserAgent.forBrowser(bound: storedAgent(bound[packageID], host: host), fallback: userAgent)
         if !host.isEmpty {
             bound[packageID, default: [:]][host] = ua
             suggestedAgents[packageID]?[host] = nil

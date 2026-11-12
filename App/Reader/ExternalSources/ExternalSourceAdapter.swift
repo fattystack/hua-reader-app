@@ -255,6 +255,9 @@ struct TimedAdapter: ExternalSourceAdapter {
 extension ExternalSources {
     static let callTimeout: TimeInterval = 20
 
+    /// True inside the Library refresh's calls: the engine runs them only when nothing the reader is waiting on is queued.
+    @TaskLocal static var isLibraryRefresh = false
+
     /// Runs `op` and gives up after `seconds` or when the caller is cancelled. The abandoned call keeps running until it returns.
     // shortcut: a hung source keeps its thread (and queues later calls behind it); drop the engine and start a fresh one if that ever shows up.
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
