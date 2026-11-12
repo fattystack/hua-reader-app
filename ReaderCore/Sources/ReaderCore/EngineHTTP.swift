@@ -13,6 +13,30 @@ public enum EngineUserAgent {
         if let suggested, !suggested.isEmpty { return suggested }
         return fallback
     }
+
+    /// The agent the in-app browser sends: `bound` when it is an iPhone or iPad Safari agent, otherwise `fallback`
+    /// (the app's own Safari agent). The browser is WebKit on this device, and Cloudflare's check compares the agent
+    /// with the engine it is running in: under a source's Chrome or Android agent the check never passes, or loops.
+    /// Whatever this returns is then bound to the host, so engine requests send it with the clearance it earns.
+    public static func forBrowser(bound: String?, fallback: String) -> String {
+        guard let bound, isMobileSafari(bound) else { return fallback }
+        return bound
+    }
+
+    /// An iPhone or iPad Safari agent: WebKit, and none of the other browsers' tokens.
+    public static func isMobileSafari(_ agent: String) -> Bool {
+        let lower = agent.lowercased()
+        guard lower.contains("applewebkit"), lower.contains("iphone") || lower.contains("ipad") else { return false }
+        let others = ["chrome", "chromium", "crios", "android", "firefox", "fxios", "edg", "opr/", "opios"]
+        return !others.contains { lower.contains($0) }
+    }
+
+    /// Whether a source's request header goes out when its agent was replaced (by the one a check is bound to).
+    /// Client hints (`Sec-CH-UA…`) describe the source's Chrome; next to a Safari agent they contradict it, and
+    /// Cloudflare challenges the mismatch. Safari sends none.
+    public static func keepsHeader(_ name: String, agentReplaced: Bool) -> Bool {
+        !(agentReplaced && name.lowercased().hasPrefix("sec-ch-ua"))
+    }
 }
 
 /// One engine call's challenge, kept apart from every other call.

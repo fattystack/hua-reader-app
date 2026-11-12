@@ -83,9 +83,10 @@ enum ExternalSeriesRefresh {
         let stamp = ExternalOfflineCache.stamp(pkg: target.pkg, source: target.source, seriesURL: url)
         guard CacheFreshness.needsRefresh(fetchedAt: stamp?.fetchedAt, maxAge: updatesMinimumAge) else { return }
         let known = ExternalOfflineCache.update(pkg: target.pkg, source: target.source, seriesURL: url)?.chapters ?? []
-        guard let answer = try? await run(
-            pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true
-        ) else { return }
+        // In the engine's refresh lane: the reader's own calls (a series page, a search) go ahead of these.
+        guard let answer = try? await ExternalSources.$isLibraryRefresh.withValue(true, operation: {
+            try await run(pkg: target.pkg, source: target.source, series: target.series, known: known, keepsListOverEmpty: true)
+        }) else { return }
         // An empty answer over a saved list was kept out of the saved copy, so it stays out of the Library entry too.
         guard answer.changed || !answer.update.chapters.isEmpty else { return }
         await MainActor.run {
