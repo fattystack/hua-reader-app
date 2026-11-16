@@ -6,7 +6,7 @@
 //! Run: `DEXVM_LIVE=1 cargo test --test asurascans_live -- --nocapture`
 use base64::Engine as _;
 use dexvm_ffi::{
-    dex_close, dex_free_string, dex_open, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
+    dex_close, dex_free_string, dex_image_json, dex_open, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
 };
 use serde_json::Value;
 use std::ffi::{CStr, CString};
@@ -31,7 +31,8 @@ extern "C" fn http_cb(_user: *mut std::ffi::c_void, req_json: *const i8) -> *mut
     let v: Value = serde_json::from_str(&cstr(req_json)).unwrap_or(Value::Null);
     let method = v["method"].as_str().unwrap_or("GET");
     let url = v["url"].as_str().unwrap_or("");
-    let body_path = "/tmp/asura/body.bin";
+    // One body file per thread: the image lanes fetch at the same time.
+    let body_path = &format!("/tmp/asura/body-{:?}.bin", std::thread::current().id());
     let mut cmd = Command::new("curl");
     cmd.args(["-sS", "-L", "--max-time", "30", "-D", "-", "-o", body_path, "-X", method]);
     cmd.args(["-w", "\n__URL__%{url_effective}\n__CODE__%{http_code}"]);
@@ -140,6 +141,43 @@ fn asurascans_popular_and_series_against_the_live_site() {
             assert!(popular.get("error").is_none(), "popular: {popular}");
             let first = popular["mangas"][0].clone();
             eprintln!("first series: {first}");
+
+            // Covers, one engine call each, as the Browse grid asks for them.
+            let started = std::time::Instant::now();
+            let covers: Vec<String> = popular["mangas"].as_array().unwrap().iter().filter_map(|m| m["thumbnail_url"].as_str().map(str::to_string)).collect();
+            for url in &covers {
+                let page = CString::new("").unwrap();
+                let image = CString::new(url.as_str()).unwrap();
+                let r = take(dex_image_json(e, 0, page.as_ptr(), image.as_ptr()));
+                assert!(r.get("error").is_none(), "cover {url}: {r}");
+            }
+            eprintln!("{} covers one after another: {:?}", covers.len(), started.elapsed());
+
+            // The app's image pool: three engines, each on its own thread, sharing the covers.
+            let queue = std::sync::Arc::new(std::sync::Mutex::new(covers.clone()));
+            let path = apk_path();
+            let started = std::time::Instant::now();
+            let lanes: Vec<_> = (0..3).map(|_| {
+                let queue = queue.clone();
+                let path = CString::new(path.clone()).unwrap();
+                std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+                    let mut err: *mut i8 = std::ptr::null_mut();
+                    let lane = dex_open(path.as_ptr(), &mut err);
+                    dex_set_http(lane, Some(http_cb), std::ptr::null_mut());
+                    let ua = CString::new(IPHONE_UA).unwrap();
+                    dex_set_user_agent(lane, ua.as_ptr());
+                    take(dex_sources_json(lane));
+                    while let Some(url) = { let next = queue.lock().unwrap().pop(); next } {
+                        let page = CString::new("").unwrap();
+                        let image = CString::new(url.as_str()).unwrap();
+                        let r = take(dex_image_json(lane, 0, page.as_ptr(), image.as_ptr()));
+                        assert!(r.get("error").is_none(), "cover {url}: {r}");
+                    }
+                    dex_close(lane);
+                }).unwrap()
+            }).collect();
+            lanes.into_iter().for_each(|t| t.join().unwrap());
+            eprintln!("{} covers on three engines: {:?}", covers.len(), started.elapsed());
 
             let m = CString::new(first.to_string()).unwrap();
             let known = CString::new("[]").unwrap();
