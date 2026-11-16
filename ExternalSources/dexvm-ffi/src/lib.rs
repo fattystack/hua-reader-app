@@ -170,6 +170,13 @@ pub unsafe extern "C" fn dex_set_user_agent(e: *mut DexEngine, ua: *const c_char
     (*e).ext.set_host_headers(move |_host: &str| (Some(ua.clone()), None));
 }
 
+/// Milliseconds the extension spent waiting (sleeps and timed waits, where rate limiters wait) since the last call,
+/// then resets. The host learns from it that a source paces its requests.
+#[no_mangle]
+pub unsafe extern "C" fn dex_take_slept_ms(e: *mut DexEngine) -> u64 {
+    (*e).ext.ctx().vm().take_slept().as_millis() as u64
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn dex_sources_json(e: *mut DexEngine) -> *mut c_char {
     let e = &mut *e;

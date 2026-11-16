@@ -18,6 +18,8 @@ void dex_close(DexEngine *e);
 void dex_set_http(DexEngine *e, DexHttpCallback cb, void *user);
 /// Default User-Agent for requests the source sent without one (mihon's UserAgentInterceptor).
 void dex_set_user_agent(DexEngine *e, const char *ua);
+/// Milliseconds spent waiting (rate limiters) since the last call; resets.
+unsigned long long dex_take_slept_ms(DexEngine *e);
 char *dex_sources_json(DexEngine *e); /* [{"index","name","lang","base_url","manga_update","supports_latest"}] */
 char *dex_popular_json(DexEngine *e, int32_t source, int32_t page);
 char *dex_latest_json(DexEngine *e, int32_t source, int32_t page);

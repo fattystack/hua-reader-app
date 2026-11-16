@@ -6,7 +6,7 @@
 //! Run: `DEXVM_LIVE=1 cargo test --test asurascans_live -- --nocapture`
 use base64::Engine as _;
 use dexvm_ffi::{
-    dex_close, dex_free_string, dex_image_json, dex_open, dex_pages_json, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
+    dex_close, dex_free_string, dex_image_json, dex_open, dex_pages_json, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_take_slept_ms, dex_update_json,
 };
 use serde_json::Value;
 use std::ffi::{CStr, CString};
@@ -214,6 +214,8 @@ fn asurascans_popular_and_series_against_the_live_site() {
             assert!(update.get("error").is_none(), "update: {}", update["error"]);
             assert!(chapters > 0);
 
+            // Covers are exempt from Asura's limiter, so nothing so far waited on it.
+            eprintln!("rate limiter waited {} ms while browsing", dex_take_slept_ms(e));
             // A chapter's pages as the reader downloads them: the first half one at a time on one engine, the second half
             // three at a time on the image pool. Different pages, so neither half reads what the other warmed a cache with.
             let chapter = CString::new(update["chapters"][0].to_string()).unwrap();
@@ -229,6 +231,11 @@ fn asurascans_popular_and_series_against_the_live_site() {
                 assert!(r.get("error").is_none(), "page: {r}");
             }
             eprintln!("{half} chapter pages one after another: {:?}", started.elapsed());
+            // Asura paces pages at 2 per 2 s; the engine reports that wait, which is how the app learns to keep this
+            // package's images on one lane.
+            let waited = dex_take_slept_ms(e);
+            eprintln!("rate limiter waited {waited} ms over those pages");
+            assert!(waited > 0, "Asura's page rate limit should make the engine wait");
             let started = std::time::Instant::now();
             on_three_engines(pages[half..half * 2].to_vec(), true);
             eprintln!("{half} chapter pages on three engines: {:?}", started.elapsed());

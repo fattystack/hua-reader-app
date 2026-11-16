@@ -610,8 +610,9 @@ private struct ExternalSeriesDetail: View {
     @State private var browser: BrowserRequest?
     @State private var resolvedBase = ""
     @State private var failedChapter: ExternalChapter?
-    /// The next chapter's page list, fetched while the reader was near the end of the one before it.
-    @State private var preloaded: ExternalChapterPages?
+    /// The next chapter's page list, fetched while the reader was near the end of the one before it. A reference, so
+    /// filling it never redraws the page (a redraw closes an open swipe or menu on a chapter row).
+    @State private var preloaded = ExternalChapterPreload()
 
     /// `title` is the one downloads are filed under. A series opened earlier this launch starts from the copy in memory,
     /// so its chapters and Continue are there on the first frame.
@@ -1017,8 +1018,8 @@ private struct ExternalSeriesDetail: View {
             return
         }
         let pages: ExternalChapterPages
-        if let preloaded, preloaded.chapter == chapter {
-            pages = preloaded
+        if preloaded.chapter == chapter, let list = await preloaded.list?.value {
+            pages = list
         } else {
             pages = try await ExternalChapterPages.open(pkg: route.pkg, source: route.source, chapter: chapter)
         }
@@ -1036,9 +1037,11 @@ private struct ExternalSeriesDetail: View {
         guard let chapter = chapters.first(where: { $0.url == id }), downloadedFiles(chapter) == nil else { return }
         let (pkg, source) = (route.pkg, route.source)
         let cache = ExternalChapterDownload.cacheKey(pkg: pkg, source: source, chapter: chapter)
+        let list = Task { try? await ExternalChapterPages.open(pkg: pkg, source: source, chapter: chapter) }
+        preloaded.chapter = chapter
+        preloaded.list = list
         Task {
-            guard let pages = try? await ExternalChapterPages.open(pkg: pkg, source: source, chapter: chapter) else { return }
-            preloaded = pages
+            guard let pages = await list.value else { return }
             for index in 0..<min(Self.preloadPages, pages.count) {
                 let file = RemoteReaderView.pageFile(cache: cache, index: index)
                 let have = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: file.path) }.value
@@ -1342,4 +1345,12 @@ enum ExternalBrowseSearch {
         }
         return group
     }
+}
+
+/// The chapter fetched ahead for a series page (`ExternalSeriesDetail.preload`) and its page list on the way. A swap
+/// that comes before the list has arrived waits for this fetch instead of asking the source a second time.
+@MainActor
+final class ExternalChapterPreload {
+    var chapter: ExternalChapter?
+    var list: Task<ExternalChapterPages?, Never>?
 }

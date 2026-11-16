@@ -42,6 +42,12 @@ private final class EngineLane: @unchecked Sendable {
         engine = nil
     }
 
+    /// Lane thread only. True when the source's own pacing (a rate limiter) made the engine wait since the last check.
+    func waited() -> Bool {
+        guard let engine else { return false }
+        return dex_take_slept_ms(engine) > 0
+    }
+
     /// Lane thread only.
     func ask(_ f: (OpaquePointer) -> UnsafeMutablePointer<CChar>?) -> Result<String, ExternalSourceError> {
         switch opened() {
@@ -103,6 +109,10 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let worker: Worker
     private let imageWorker: Worker
     private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
+    /// Set once the source's own rate limiter has made any lane wait. A limiter lives inside each engine and cannot be
+    /// shared, so from then on this package's images run on the main lane, one at a time, as the source asks: the pool
+    /// would otherwise send it up to `imageLanes` times its declared rate (Asura Scans paces pages at 2 per 2 s).
+    private let paced = OSAllocatedUnfairLock(initialState: false)
     /// When a call someone is waiting on (not `ExternalSources.inBackground`) last went in or came back.
     private let lastAsked = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
     /// How long the package must go unasked before `waitUntilIdle` returns. A screen asks in short runs (a series page,
@@ -165,7 +175,9 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         let raw = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 job.wait(cont)
-                (images ? imageWorker : worker).add(background: images) { lane in
+                // Images take the pool until the source shows it paces requests, then queue behind the main lane's calls.
+                let pooled = images && !self.paced.withLock { $0 }
+                (pooled ? imageWorker : worker).add(background: images) { lane in
                     // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
                     guard !job.isFinished else { return }
                     // This call's trace only. Every lane has its own.
@@ -178,6 +190,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                     var answer = lane.ask(f)
                     // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
                     if case .success(let s) = answer, s.contains("must not be called concurrently") { lane.reset(); answer = lane.ask(f) }
+                    if lane.waited() { self.paced.withLock { $0 = true } }
                     // Read the trace here, before the caller resumes. A recovered success is left alone.
                     let challenge = lane.bridge.trace.take()
                     let offline = lane.bridge.trace.takeOffline()
