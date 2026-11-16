@@ -16,6 +16,9 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
     static var slowPages: Bool { ProcessInfo.processInfo.arguments.contains("-UITestSlowPages") }
     /// `-UITestFlakyPage`: the 7th page of a chapter fails the first time it is asked for (a network drop), then works.
     static var flakyPage: Bool { ProcessInfo.processInfo.arguments.contains("-UITestFlakyPage") }
+    /// `-UITestLongSeries`: 400 chapters of 20 pages (Asura Scans' Overgeared has 349), and a page list and each page
+    /// take 250 ms, about what Asura Scans takes, so moving between chapters can be timed.
+    static var longSeries: Bool { ProcessInfo.processInfo.arguments.contains("-UITestLongSeries") }
     private static let dropped = OSAllocatedUnfairLock(initialState: false)
 
     static let estate = "The Greatest Estate Developer"
@@ -107,16 +110,19 @@ struct ExternalSourceFixture: ExternalSourceAdapter {
         return ExternalSeriesPage(has_next: false, mangas: titles.map(series))
     }
     func update(source: Int, series: ExternalSeries, chapters: [ExternalChapter]) async throws -> ExternalUpdate {
-        ExternalUpdate(manga: series, chapters: [2, 1].map {
-            ExternalChapter(name: "Chapter \($0)", url: series.url + "/\($0)", date_upload: $0 == 2 ? 1_700_000_000_000 : 0, scanlator: "")
+        let count = Self.longSeries ? 400 : 2
+        return ExternalUpdate(manga: series, chapters: (1...count).reversed().map {
+            ExternalChapter(name: "Chapter \($0)", url: series.url + "/\($0)", date_upload: Self.longSeries ? 1_700_000_000_000 - Int64(count - $0) * 86_400_000 : $0 == 2 ? 1_700_000_000_000 : 0, scanlator: "")
         })
     }
     func pages(source: Int, chapter: ExternalChapter) async throws -> [ExternalPage] {
-        (0..<(Self.slowPages ? 8 : 3)).map { ExternalPage(index: $0, name: "", url: chapter.url + "/\($0)", image_url: "https://external.test/page/\($0)") }
+        if Self.longSeries { try await Task.sleep(for: .milliseconds(250)) }
+        return (0..<(Self.slowPages ? 8 : Self.longSeries ? 20 : 3)).map { ExternalPage(index: $0, name: "", url: chapter.url + "/\($0)", image_url: "https://external.test/page/\($0)") }
     }
     /// A solid block: indigo for covers, a shade per page so turning pages is visible.
     func image(source: Int, page: ExternalPage) async throws -> Data {
         if Self.slowPages { try await Task.sleep(for: .milliseconds(400)) }
+        if Self.longSeries, !page.url.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
         if Self.flakyPage, page.index == 6, !Self.dropped.withLock({ let was = $0; $0 = true; return was }) {
             throw ExternalSourceError(message: "The network connection was lost.")
         }

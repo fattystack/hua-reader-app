@@ -610,6 +610,8 @@ private struct ExternalSeriesDetail: View {
     @State private var browser: BrowserRequest?
     @State private var resolvedBase = ""
     @State private var failedChapter: ExternalChapter?
+    /// The next chapter's page list, fetched while the reader was near the end of the one before it.
+    @State private var preloaded: ExternalChapterPages?
 
     /// `title` is the one downloads are filed under. A series opened earlier this launch starts from the copy in memory,
     /// so its chapters and Continue are there on the first frame.
@@ -929,6 +931,7 @@ private struct ExternalSeriesDetail: View {
                 chapters: externalChapterLinks, chapterID: item.chapter.url, recordsRead: true,
                 syncsTracking: trackers.isLinked(series: series.title),
                 onOpenChapter: { id, motion in try await openNeighbor(id, motion: motion) },
+                preloadChapter: { preload($0) },
                 arriving: chapterShift != nil, arrivalMotion: chapterShift ?? .forward
             )
             .id(item.chapter.url)
@@ -1013,11 +1016,44 @@ private struct ExternalSeriesDetail: View {
             shownReading = ExternalReading(chapter: chapter, pages: nil, files: files)
             return
         }
-        let pages = try await ExternalChapterPages.open(pkg: route.pkg, source: route.source, chapter: chapter)
+        let pages: ExternalChapterPages
+        if let preloaded, preloaded.chapter == chapter {
+            pages = preloaded
+        } else {
+            pages = try await ExternalChapterPages.open(pkg: route.pkg, source: route.source, chapter: chapter)
+        }
         failure = nil
         chapterShift = motion
         shownReading = ExternalReading(chapter: chapter, pages: pages)
     }
+
+    /// Fetches the next chapter's page list and its first pages into the reader's cache folder while the reader is a few
+    /// pages from the end, as Mihon preloads the next chapter. Moving on then shows it at once instead of waiting for
+    /// the list and a page from the source (about half a second on Asura Scans). It costs the site one list and
+    /// `preloadPages` pages the reader would have asked for anyway, unless the reading stops here. A failure is left
+    /// for the swap itself to meet and report.
+    private func preload(_ id: String) {
+        guard let chapter = chapters.first(where: { $0.url == id }), downloadedFiles(chapter) == nil else { return }
+        let (pkg, source) = (route.pkg, route.source)
+        let cache = ExternalChapterDownload.cacheKey(pkg: pkg, source: source, chapter: chapter)
+        Task {
+            guard let pages = try? await ExternalChapterPages.open(pkg: pkg, source: source, chapter: chapter) else { return }
+            preloaded = pages
+            for index in 0..<min(Self.preloadPages, pages.count) {
+                let file = RemoteReaderView.pageFile(cache: cache, index: index)
+                let have = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: file.path) }.value
+                guard !have, let data = try? await pages.image(at: index) else { continue }
+                // Written as the reader writes its own pages: off the main thread, whole or not at all.
+                await Task.detached(priority: .utility) {
+                    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? data.write(to: file, options: .atomic)
+                }.value
+            }
+        }
+    }
+
+    /// Pages of the next chapter fetched ahead: a webtoon screen shows about two strips.
+    private static let preloadPages = 2
 
     /// The downloaded copy of `chapter`, when it is in the Library.
     private func downloadedComic(_ chapter: ExternalChapter) -> ComicRecord? {

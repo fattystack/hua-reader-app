@@ -6,7 +6,7 @@
 //! Run: `DEXVM_LIVE=1 cargo test --test asurascans_live -- --nocapture`
 use base64::Engine as _;
 use dexvm_ffi::{
-    dex_close, dex_free_string, dex_image_json, dex_open, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
+    dex_close, dex_free_string, dex_image_json, dex_open, dex_pages_json, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
 };
 use serde_json::Value;
 use std::ffi::{CStr, CString};
@@ -116,6 +116,50 @@ fn apk_path() -> String {
     cached.to_string()
 }
 
+/// The app's image pool: three engines, each on its own thread, taking (page URL, image URL) jobs from one queue.
+/// The engines are opened inside the timing, as the app opens its own on first use. Without `at_once`, one download runs
+/// at a time and the engines take turns, as the app's lanes do when the reader asks for one page after another.
+fn on_three_engines(jobs: Vec<(String, String)>, at_once: bool) {
+    let turn = std::sync::Arc::new((std::sync::Mutex::new(0usize), std::sync::Condvar::new()));
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(jobs));
+    let path = apk_path();
+    let lanes: Vec<_> = (0..3)
+        .map(|k| {
+            let (queue, turn) = (queue.clone(), turn.clone());
+            let path = CString::new(path.clone()).unwrap();
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn(move || unsafe {
+                    let mut err: *mut i8 = std::ptr::null_mut();
+                    let lane = dex_open(path.as_ptr(), &mut err);
+                    dex_set_http(lane, Some(http_cb), std::ptr::null_mut());
+                    let ua = CString::new(IPHONE_UA).unwrap();
+                    dex_set_user_agent(lane, ua.as_ptr());
+                    take(dex_sources_json(lane));
+                    loop {
+                        let (lock, wake) = &*turn;
+                        let mut held = if at_once { None } else { Some(lock.lock().unwrap()) };
+                        while let Some(n) = held.as_deref() {
+                            if n % 3 == k { break }
+                            held = Some(wake.wait(held.take().unwrap()).unwrap());
+                        }
+                        let Some((page, image)) = queue.lock().unwrap().pop() else {
+                            if let Some(mut n) = held { *n += 1; wake.notify_all(); }
+                            break;
+                        };
+                        let (page, image) = (CString::new(page).unwrap(), CString::new(image).unwrap());
+                        let r = take(dex_image_json(lane, 0, page.as_ptr(), image.as_ptr()));
+                        if let Some(mut n) = held { *n += 1; wake.notify_all(); }
+                        assert!(r.get("error").is_none(), "image {image:?}: {r}");
+                    }
+                    dex_close(lane);
+                })
+                .unwrap()
+        })
+        .collect();
+    lanes.into_iter().for_each(|t| t.join().unwrap());
+}
+
 #[test]
 fn asurascans_popular_and_series_against_the_live_site() {
     if std::env::var("DEXVM_LIVE").ok().as_deref() != Some("1") {
@@ -129,8 +173,10 @@ fn asurascans_popular_and_series_against_the_live_site() {
         .stack_size(64 << 20)
         .spawn(move || unsafe {
             let mut err: *mut i8 = std::ptr::null_mut();
+            let started = std::time::Instant::now();
             let e = dex_open(cpath.as_ptr(), &mut err);
             assert!(!e.is_null(), "open: {}", cstr(err));
+            eprintln!("engine opened in {:?}", started.elapsed());
             dex_set_http(e, Some(http_cb), std::ptr::null_mut());
             let ua = std::env::var("ASURA_UA").unwrap_or_else(|_| IPHONE_UA.to_string());
             let ua = CString::new(ua).unwrap();
@@ -154,38 +200,55 @@ fn asurascans_popular_and_series_against_the_live_site() {
             eprintln!("{} covers one after another: {:?}", covers.len(), started.elapsed());
 
             // The app's image pool: three engines, each on its own thread, sharing the covers.
-            let queue = std::sync::Arc::new(std::sync::Mutex::new(covers.clone()));
-            let path = apk_path();
             let started = std::time::Instant::now();
-            let lanes: Vec<_> = (0..3).map(|_| {
-                let queue = queue.clone();
-                let path = CString::new(path.clone()).unwrap();
-                std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
-                    let mut err: *mut i8 = std::ptr::null_mut();
-                    let lane = dex_open(path.as_ptr(), &mut err);
-                    dex_set_http(lane, Some(http_cb), std::ptr::null_mut());
-                    let ua = CString::new(IPHONE_UA).unwrap();
-                    dex_set_user_agent(lane, ua.as_ptr());
-                    take(dex_sources_json(lane));
-                    while let Some(url) = { let next = queue.lock().unwrap().pop(); next } {
-                        let page = CString::new("").unwrap();
-                        let image = CString::new(url.as_str()).unwrap();
-                        let r = take(dex_image_json(lane, 0, page.as_ptr(), image.as_ptr()));
-                        assert!(r.get("error").is_none(), "cover {url}: {r}");
-                    }
-                    dex_close(lane);
-                }).unwrap()
-            }).collect();
-            lanes.into_iter().for_each(|t| t.join().unwrap());
+            on_three_engines(covers.iter().map(|url| (String::new(), url.clone())).collect(), true);
             eprintln!("{} covers on three engines: {:?}", covers.len(), started.elapsed());
 
             let m = CString::new(first.to_string()).unwrap();
             let known = CString::new("[]").unwrap();
+            let started = std::time::Instant::now();
             let update = take(dex_update_json(e, 0, m.as_ptr(), known.as_ptr()));
+            eprintln!("series page (details and chapters) in {:?}", started.elapsed());
             let chapters = update["chapters"].as_array().map_or(0, Vec::len);
             eprintln!("update: error={} chapters={chapters}", update["error"]);
             assert!(update.get("error").is_none(), "update: {}", update["error"]);
             assert!(chapters > 0);
+
+            // A chapter's pages as the reader downloads them: the first half one at a time on one engine, the second half
+            // three at a time on the image pool. Different pages, so neither half reads what the other warmed a cache with.
+            let chapter = CString::new(update["chapters"][0].to_string()).unwrap();
+            let pages = take(dex_pages_json(e, 0, chapter.as_ptr()));
+            let pages: Vec<(String, String)> = pages.as_array().expect("pages").iter()
+                .map(|p| (p["url"].as_str().unwrap_or("").to_string(), p["image_url"].as_str().unwrap_or("").to_string()))
+                .collect();
+            let half = pages.len() / 2;
+            let started = std::time::Instant::now();
+            for (page, image) in &pages[..half] {
+                let (page, image) = (CString::new(page.as_str()).unwrap(), CString::new(image.as_str()).unwrap());
+                let r = take(dex_image_json(e, 0, page.as_ptr(), image.as_ptr()));
+                assert!(r.get("error").is_none(), "page: {r}");
+            }
+            eprintln!("{half} chapter pages one after another: {:?}", started.elapsed());
+            let started = std::time::Instant::now();
+            on_three_engines(pages[half..half * 2].to_vec(), true);
+            eprintln!("{half} chapter pages on three engines: {:?}", started.elapsed());
+            // The next chapter's pages one at a time on the pool: what the reader does today.
+            // Moving on to the next chapter: its page list, then its first page, before the reader can show it.
+            std::thread::sleep(std::time::Duration::from_secs(3)); // the reader spent a while on the pages above
+            let started = std::time::Instant::now();
+            let chapter = CString::new(update["chapters"][1].to_string()).unwrap();
+            let next = take(dex_pages_json(e, 0, chapter.as_ptr()));
+            let listed = started.elapsed();
+            let (page, image) = (CString::new(next[0]["url"].as_str().unwrap_or("")).unwrap(), CString::new(next[0]["image_url"].as_str().unwrap_or("")).unwrap());
+            let r = take(dex_image_json(e, 0, page.as_ptr(), image.as_ptr()));
+            assert!(r.get("error").is_none(), "page: {r}");
+            eprintln!("next chapter: page list {listed:?}, first page in {:?}", started.elapsed());
+            let next: Vec<(String, String)> = next.as_array().expect("pages").iter().take(half)
+                .map(|p| (p["url"].as_str().unwrap_or("").to_string(), p["image_url"].as_str().unwrap_or("").to_string()))
+                .collect();
+            let started = std::time::Instant::now();
+            on_three_engines(next.clone(), false);
+            eprintln!("{} chapter pages one at a time on three engines: {:?}", next.len(), started.elapsed());
             dex_close(e);
         })
         .unwrap()

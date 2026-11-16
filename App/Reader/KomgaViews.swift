@@ -620,6 +620,10 @@ struct RemoteReaderView: View {
     /// False for a source with no tracking, so the end card does not say finishing was synced to it.
     var syncsTracking: Bool = true
     var onOpenChapter: (String, ChapterMotion) async throws -> Void = { _, _ in }
+    /// Told the next chapter's id once, a few pages from the end, so its opening can be fetched while this chapter is
+    /// still being read and the next one shows at once.
+    var preloadChapter: (String) -> Void = { _ in }
+    @State private var preloaded = false
     /// True when this view was created to replace another chapter. The pages then slide in once `open` shows them.
     var arriving: Bool = false
     var arrivalMotion: ChapterMotion = .forward
@@ -687,6 +691,7 @@ struct RemoteReaderView: View {
         title: String? = nil, series: String? = nil, modeKey: String? = nil, hints: SeriesReadingHints = .none,
         chapters: [ReaderChapterLink] = [], chapterID: String = "", recordsRead: Bool = true, syncsTracking: Bool = true,
         onOpenChapter: @escaping (String, ChapterMotion) async throws -> Void = { _, _ in },
+        preloadChapter: @escaping (String) -> Void = { _ in },
         arriving: Bool = false, arrivalMotion: ChapterMotion = .forward
     ) {
         self.cache = cache
@@ -707,6 +712,7 @@ struct RemoteReaderView: View {
         self.recordsRead = recordsRead
         self.syncsTracking = syncsTracking
         self.onOpenChapter = onOpenChapter
+        self.preloadChapter = preloadChapter
         self.arriving = arriving
         self.arrivalMotion = arrivalMotion
         _settings = State(initialValue: modeKey.map { ReaderSessionSettings.load(from: .standard, scope: $0) } ?? ReaderSessionSettings())
@@ -730,6 +736,21 @@ struct RemoteReaderView: View {
            chapters: chapters, chapterID: chapterID, recordsRead: recordsRead, onOpenChapter: onOpenChapter,
            arriving: arriving, arrivalMotion: arrivalMotion)
     }
+
+    /// How many pages before the last one the next chapter is handed to `preloadChapter`.
+    static let preloadDistance = 3
+
+    /// Where the 0-based page of the book in cache folder `cache` is kept. A page put there beforehand shows without
+    /// a download.
+    static func pageFile(cache: String, index: Int) -> URL {
+        cacheFolder(cache).appendingPathComponent(pageFileName(index))
+    }
+
+    private static func cacheFolder(_ cache: String) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(cache, isDirectory: true)
+    }
+
+    private static func pageFileName(_ index: Int) -> String { String(format: "%05d", index + 1) }
 
     /// UserDefaults key for the reading mode of a streamed series.
     static func modeDefaultsKey(_ modeKey: String) -> String { "readingMode:" + modeKey }
@@ -852,6 +873,10 @@ struct RemoteReaderView: View {
             for arrived in arrivals.release(reader: new) {
                 if let size = arrived.size { sizes[arrived.index] = size }
                 have.insert(arrived.index)
+            }
+            if !preloaded, new >= count - 1 - Self.preloadDistance, let nextChapter {
+                preloaded = true
+                preloadChapter(nextChapter.id)
             }
             guard edge == nil else { return }
             // Hands the page to the server once the pages settle.
@@ -1148,9 +1173,8 @@ struct RemoteReaderView: View {
             errorMessage = "The server sent an invalid book."
             return
         }
-        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(cache, isDirectory: true)
-        let files = (1...count).map { folder.appendingPathComponent(String(format: "%05d", $0)) }
+        let folder = Self.cacheFolder(cache)
+        let files = (0..<count).map { folder.appendingPathComponent(Self.pageFileName($0)) }
         let first = min(max(0, start), count - 1)
         do {
             // Which pages are already cached, and their sizes, are read off the main thread in one pass: a chapter
