@@ -230,13 +230,15 @@ struct ExternalSourceView: View {
             }
         }
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(route.name)")
-        .onSubmit(of: .search) {
-            term = text.trimmingCharacters(in: .whitespaces)
-            // A search typed from Popular or Latest runs with the source's default filters; one typed during a
-            // Filter search keeps its filters (mihon's `search(query)`).
-            if listing != .search { applied = nil; savedSearchID = nil }
-            listing = term.isEmpty && applied == nil ? feed : .search
-            Task { await load(reset: true) }
+        .onSubmit(of: .search) { search(text) }
+        // Searches as the reader types, once typing pauses: the source is asked once per pause, not per letter, and
+        // an answer to an older term is dropped by `load`'s generation.
+        .task(id: text) {
+            let typed = text.trimmingCharacters(in: .whitespaces)
+            guard !typed.isEmpty, typed != term else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            search(typed)
         }
         .onChange(of: text) { _, new in
             guard new.isEmpty, !term.isEmpty else { return }
@@ -479,6 +481,17 @@ struct ExternalSourceView: View {
             await load(reset: true)
             await resetFilters()
         }
+    }
+
+    private func search(_ typed: String) {
+        let next = typed.trimmingCharacters(in: .whitespaces)
+        guard next != term || listing != .search else { return }
+        term = next
+        // A search typed from Popular or Latest runs with the source's default filters; one typed during a
+        // Filter search keeps its filters (mihon's `search(query)`).
+        if listing != .search { applied = nil; savedSearchID = nil }
+        listing = term.isEmpty && applied == nil ? feed : .search
+        Task { await load(reset: true) }
     }
 
     private func load(reset: Bool) async {

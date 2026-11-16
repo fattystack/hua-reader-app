@@ -130,6 +130,27 @@ final class ExternalSourcesTests: ReaderUITestCase {
         XCTAssertFalse(app.staticTexts["Installed webtoon / manga extensions"].waitForExistence(timeout: 2))
     }
 
+    /// A source's search runs as the reader types, without Return.
+    func testSourceSearchRunsWhileTyping() {
+        openFixtureRepo()
+        app.buttons["install-fixture.a"].tap()
+        XCTAssertTrue(text("Installed · 1.4.12").waitForExistence(timeout: 10))
+        openBrowseTab("sources")
+        let row = app.buttons["external-source-fixture.a"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let one = app.buttons["Fixture Popular One"]
+        XCTAssertTrue(one.waitForExistence(timeout: 10))
+
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Tw")
+        XCTAssertTrue(app.buttons["Fixture Popular Two"].waitForExistence(timeout: 10))
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: one)
+        waitForExpectations(timeout: 10)
+    }
+
     func testMismatchedKeyIsRefused() {
         openFixtureRepo()
         app.buttons["install-fixture.b"].tap()
