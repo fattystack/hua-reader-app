@@ -103,8 +103,16 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     private let worker: Worker
     private let imageWorker: Worker
     private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
+    /// When a call someone is waiting on (not `ExternalSources.inBackground`) last went in or came back.
+    private let lastAsked = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+    /// How long the package must go unasked before `waitUntilIdle` returns. A screen asks in short runs (a series page,
+    /// then its chapter's pages; a source's list, then its filters) with a few seconds between, and a refresh call that
+    /// slipped into such a gap held the main lane up to 1.5 s and spent the source's rate limit before the reader's
+    /// next call.
+    private let idleAfter: Duration
 
-    init(apkPath: String, packageID: String? = nil) {
+    init(apkPath: String, packageID: String? = nil, idleAfter: Duration = .seconds(3)) {
+        self.idleAfter = idleAfter
         let id = packageID ?? URL(fileURLWithPath: apkPath).deletingPathExtension().lastPathComponent
         lanes = [EngineLane(apkPath: apkPath, packageID: id)]
         imageLanes = (0..<Self.imageLanes).map { _ in EngineLane(apkPath: apkPath, packageID: id) }
@@ -139,7 +147,19 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         }
     }
 
+    /// The Library refresh calls this before each series. A call on the main lane can't be stopped once it starts, so
+    /// the refresh waits for a pause in the reader's own calls instead of queueing between them.
+    func waitUntilIdle() async {
+        while !Task.isCancelled, let last = lastAsked.withLock({ $0 }), last + idleAfter > .now {
+            try? await Task.sleep(until: last + idleAfter, clock: .continuous)
+        }
+    }
+
     private func call<T: Decodable>(images: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
+        // Images run on their own lanes, so only main-lane calls hold the refresh back.
+        let asked = !images && !ExternalSources.inBackground
+        if asked { lastAsked.withLock { $0 = .now } }
+        defer { if asked { lastAsked.withLock { $0 = .now } } }
         let job = Once<String>()
         let timedOut = OSAllocatedUnfairLock(initialState: false)
         let raw = try await withTaskCancellationHandler {

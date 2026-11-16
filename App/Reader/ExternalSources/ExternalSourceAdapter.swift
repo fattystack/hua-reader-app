@@ -193,6 +193,9 @@ protocol ExternalSourceAdapter: Sendable {
     /// The series' page on the site, as the source builds it (mihon's `getMangaUrl`). Nil leaves it to the base URL
     /// plus `series.url`.
     func seriesPageURL(source: Int, series: ExternalSeries) async throws -> URL?
+    /// Returns once nobody has been waiting on this package for a moment. Work nobody is looking at (the Library
+    /// refresh) asks before each call, so it doesn't sit between the reader's calls.
+    func waitUntilIdle() async
 }
 
 extension ExternalSourceAdapter {
@@ -202,6 +205,7 @@ extension ExternalSourceAdapter {
     }
     func filters(source: Int) async throws -> [SourceFilter] { [] }
     func seriesPageURL(source: Int, series: ExternalSeries) async throws -> URL? { nil }
+    func waitUntilIdle() async {}
 }
 
 /// Installed packages, reduced to plain values for use off the main actor.
@@ -254,6 +258,10 @@ struct TimedAdapter: ExternalSourceAdapter {
 
 extension ExternalSources {
     static let callTimeout: TimeInterval = 20
+
+    /// True for calls made by work nobody is waiting on (the Library refresh): they don't count as someone using the
+    /// package, so `waitUntilIdle` doesn't wait on them.
+    @TaskLocal static var inBackground = false
 
     /// Runs `op` and gives up after `seconds` or when the caller is cancelled. The abandoned call keeps running until it returns.
     // shortcut: a hung source keeps its thread (and queues later calls behind it); drop the engine and start a fresh one if that ever shows up.

@@ -72,13 +72,20 @@ enum ExternalSeriesRefresh {
         }
         running = true
         defer { running = false }
-        await HostThrottle.run(targets, total: 3, perHost: 1, host: { $0.pkg }) { target in
-            await refresh(target, container: container)
-            await progress?.advance()
+        // Nobody waits on these calls, so they give way to the reader's (`waitUntilIdle`).
+        await ExternalSources.$inBackground.withValue(true) {
+            await HostThrottle.run(targets, total: 3, perHost: 1, host: { $0.pkg }) { target in
+                await refresh(target, container: container)
+                await progress?.advance()
+            }
         }
     }
 
     private static func refresh(_ target: Target, container: ModelContainer) async {
+        // While someone browses or reads this source, its series wait: each refresh call held the source's one main
+        // lane and spent its rate limit, so every list, series page and chapter opened then took a second or two longer.
+        // Before the age check, so a series the reader just opened isn't asked for again.
+        await ExternalSources.adapter(target.pkg).waitUntilIdle()
         let url = target.series.url
         let stamp = ExternalOfflineCache.stamp(pkg: target.pkg, source: target.source, seriesURL: url)
         guard CacheFreshness.needsRefresh(fetchedAt: stamp?.fetchedAt, maxAge: updatesMinimumAge) else { return }

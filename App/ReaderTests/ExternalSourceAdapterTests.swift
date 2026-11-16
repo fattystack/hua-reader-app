@@ -100,4 +100,21 @@ final class ExternalSourceAdapterTests: XCTestCase {
         let broken = DexVMAdapter(apkPath: junk.path)
         do { _ = try await broken.popular(source: 0, page: 1); XCTFail("should fail") } catch { XCTAssertTrue(error is ExternalSourceError) }
     }
+
+    /// The Library refresh waits for a pause after the reader's calls, but not after its own or after images.
+    func testIdleWaitFollowsTheReadersCallsOnly() async {
+        let adapter = DexVMAdapter(apkPath: "/nonexistent/x.apk", idleAfter: .milliseconds(400))
+        let clock = ContinuousClock()
+        var waited = await clock.measure { await adapter.waitUntilIdle() }
+        XCTAssertLessThan(waited, .milliseconds(100), "nothing asked yet")
+
+        await ExternalSources.$inBackground.withValue(true) { _ = try? await adapter.sources() }
+        _ = try? await adapter.image(source: 0, page: ExternalPage(index: 0, name: "", url: "", image_url: "https://example.com/a.jpg"))
+        waited = await clock.measure { await adapter.waitUntilIdle() }
+        XCTAssertLessThan(waited, .milliseconds(100), "the refresh's own calls and images don't hold it back")
+
+        _ = try? await adapter.sources()
+        waited = await clock.measure { await adapter.waitUntilIdle() }
+        XCTAssertGreaterThan(waited, .milliseconds(300), "a reader's call does")
+    }
 }
