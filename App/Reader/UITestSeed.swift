@@ -43,10 +43,15 @@ enum UITestSeed {
         UserDefaults.standard.set(!onboarding, forKey: "hasSeenOnboarding")
 
         let context = container.mainContext
-        try? context.delete(model: ComicRecord.self)
-        try? context.delete(model: CategoryRecord.self)
-        try? context.delete(model: UpdateRecord.self)
-        try? context.delete(model: SavedSeries.self)
+        // One record at a time: the batch `delete(model:)` left the last run's records in place in this two-store
+        // container, so they piled up as duplicate cards whose files were gone.
+        func deleteAll<T: PersistentModel>(_: T.Type) {
+            for record in (try? context.fetch(FetchDescriptor<T>())) ?? [] { context.delete(record) }
+        }
+        deleteAll(ComicRecord.self)
+        deleteAll(CategoryRecord.self)
+        deleteAll(UpdateRecord.self)
+        deleteAll(SavedSeries.self)
         try? FileManager.default.removeItem(at: LibraryFiles.root())
         // Streamed chapters cache their pages; a run must start without the last run's.
         try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("external"))

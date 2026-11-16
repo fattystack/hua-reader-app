@@ -35,7 +35,7 @@ final class BookmarkTests: ReaderUITestCase {
 
     private func relaunchKeepingLibrary() {
         app.terminate()
-        app.launchArguments = [] // relaunch without reset
+        app.launchArguments = ReaderUITestCase.keepLibrary // relaunch without reset
         app.launch()
     }
 

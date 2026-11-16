@@ -8,8 +8,12 @@ final class SettingsTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons["Reader"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Default reading mode"].exists)
         app.buttons["Reader"].tap()
-        XCTAssertTrue(app.switches["Page-turn haptics"].waitForExistence(timeout: 5))
+        // The light-novel defaults come first, so the reader's own switches sit further down the page.
+        let haptics = app.switches["Page-turn haptics"]
+        for _ in 0..<6 where !haptics.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(haptics.exists)
         snap("20-settings")
+        for _ in 0..<6 where !app.buttons["Mode"].isHittable { app.swipeDown() }
 
         let mode = app.buttons["Mode"]
         XCTAssertTrue(mode.waitForExistence(timeout: 5))
