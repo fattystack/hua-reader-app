@@ -14958,7 +14958,7 @@ index 10f0593..9bb480d 100644
 +    });
 +}
 diff --git a/src/vm/native/keiyoushi.rs b/src/vm/native/keiyoushi.rs
-index c0ecda0..d753b3f 100644
+index c0ecda0..334ea6d 100644
 --- a/src/vm/native/keiyoushi.rs
 +++ b/src/vm/native/keiyoushi.rs
 @@ -34,6 +34,9 @@ pub struct HttpResp {
@@ -15260,6 +15260,15 @@ index c0ecda0..d753b3f 100644
          _ => Err(npe(vm)),
      }
  }
+@@ -1745,7 +1855,7 @@ pub const KEIYOUSHI_TABLE: &[NativeEntry] = &[
+         "intercept",
+         "(Lokhttp3/Interceptor$Chain;)Lokhttp3/Response;",
+         true,
+-        crate::vm::native::okhttp::interceptor_pass_through
++        crate::vm::native::okhttp::user_agent_interceptor
+     ),
+     ne!(
+         "Leu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor;",
 @@ -1884,6 +1994,50 @@ mod tests {
          assert!(check_network_url(vm, "https://evil.example/path").is_err());
      }
@@ -20893,7 +20902,7 @@ index 8e614e9..6f56cf6 100644
      }
  }
 diff --git a/src/vm/native/okhttp/mod.rs b/src/vm/native/okhttp/mod.rs
-index 8da371d..50aeeeb 100644
+index 8da371d..bb01c7d 100644
 --- a/src/vm/native/okhttp/mod.rs
 +++ b/src/vm/native/okhttp/mod.rs
 @@ -85,19 +85,51 @@ pub(crate) fn request_builder_add_header(vm: &mut Vm, args: &[JValue]) -> R {
@@ -21234,7 +21243,52 @@ index 8da371d..50aeeeb 100644
  // ---------------------------------------------------------------------------
  // OkHttpClient / FormBody / HttpUrl / builder shims
  // ---------------------------------------------------------------------------
-@@ -744,12 +914,21 @@ pub(crate) fn cache_control_builder_init(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -666,6 +836,44 @@ pub(crate) fn interceptor_pass_through(vm: &mut Vm, args: &[JValue]) -> R {
+     chain_proceed(vm, &[chain, request])
+ }
+ 
++/// mihon's `UserAgentInterceptor`: a request without a User-Agent gets the
++/// host's default one (from the host header resolver) before the rest of the
++/// chain sees it. keiyoushi's browser headers (Accept, Sec-Fetch-*, client
++/// hints) are only added to a request whose User-Agent names a browser, and
++/// Cloudflare refuses a clearance on a page request sent with `Accept: */*`.
++pub(crate) fn user_agent_interceptor(vm: &mut Vm, args: &[JValue]) -> R {
++    let chain = args[1];
++    let request = match payload(vm, chain) {
++        Some(Native::Chain { request, .. }) => *request,
++        _ => return Err(npe(vm)),
++    };
++    let (url, method, mut headers, body) = request_parts(vm, request)?;
++    let has_ua = headers
++        .iter()
++        .any(|(k, v)| k.eq_ignore_ascii_case("User-Agent") && !v.trim().is_empty());
++    let ua = match &vm.host_headers {
++        Some(resolve) if !has_ua => resolve(&url_host_and_path(&url).0).0,
++        _ => None,
++    };
++    let Some(ua) = ua else {
++        return chain_proceed(vm, &[chain, request]);
++    };
++    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("User-Agent"));
++    headers.push(("User-Agent".to_string(), ua));
++    let with_ua = alloc(
++        vm,
++        REQUEST,
++        Native::Request {
++            url,
++            method,
++            headers,
++            body,
++        },
++    )?;
++    copy_request_tags(vm, request, with_ua);
++    chain_proceed(vm, &[chain, with_ua])
++}
++
+ pub(crate) fn compression_interceptor_init(_vm: &mut Vm, _args: &[JValue]) -> R {
+     Ok(JValue::Null)
+ }
+@@ -744,12 +952,21 @@ pub(crate) fn cache_control_builder_init(vm: &mut Vm, args: &[JValue]) -> R {
      }
  }
  
@@ -21260,7 +21314,7 @@ index 8da371d..50aeeeb 100644
          _ => return Err(npe(vm)),
      }
      Ok(args[0])
-@@ -916,6 +1095,19 @@ pub(crate) fn lazy_request_body_companion(vm: &mut Vm) -> JValue {
+@@ -916,6 +1133,19 @@ pub(crate) fn lazy_request_body_companion(vm: &mut Vm) -> JValue {
      opaque_inst(vm, "Lokhttp3/RequestBody$Companion;")
  }
  
@@ -21280,7 +21334,7 @@ index 8da371d..50aeeeb 100644
  pub(crate) fn lazy_cache_control_force_network(vm: &mut Vm) -> JValue {
      alloc(
          vm,
-@@ -944,10 +1136,75 @@ pub(crate) fn lazy_cache_control_force_cache(vm: &mut Vm) -> JValue {
+@@ -944,10 +1174,75 @@ pub(crate) fn lazy_cache_control_force_cache(vm: &mut Vm) -> JValue {
      .expect("CacheControl alloc")
  }
  
@@ -21356,7 +21410,7 @@ index 8da371d..50aeeeb 100644
  pub(crate) fn okhttp_form_builder_init(vm: &mut Vm, _args: &[JValue]) -> R {
      alloc(
          vm,
-@@ -1087,24 +1344,55 @@ pub(crate) fn okhttp_http_url_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1087,24 +1382,55 @@ pub(crate) fn okhttp_http_url_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
      )
  }
  
@@ -21423,7 +21477,7 @@ index 8da371d..50aeeeb 100644
  fn encode_path_segment(segment: &str) -> String {
      let mut encoded = String::with_capacity(segment.len());
      for byte in segment.bytes() {
-@@ -1197,6 +1485,56 @@ pub(crate) fn okhttp_http_url_builder_fragment(vm: &mut Vm, args: &[JValue]) ->
+@@ -1197,6 +1523,56 @@ pub(crate) fn okhttp_http_url_builder_fragment(vm: &mut Vm, args: &[JValue]) ->
      Ok(args[0])
  }
  
@@ -21480,7 +21534,7 @@ index 8da371d..50aeeeb 100644
  pub(crate) fn okhttp_request_builder_url(vm: &mut Vm, args: &[JValue]) -> R {
      let Some(url) = payload(vm, args[1]).and_then(|n| match n {
          Native::HttpUrl(u) => Some(u.clone()),
-@@ -1215,25 +1553,30 @@ pub(crate) fn okhttp_http_url_builder_build(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1215,25 +1591,30 @@ pub(crate) fn okhttp_http_url_builder_build(vm: &mut Vm, args: &[JValue]) -> R {
      let Some(Native::HttpUrl(url)) = payload(vm, args[0]) else {
          return Err(npe(vm));
      };
@@ -21527,7 +21581,7 @@ index 8da371d..50aeeeb 100644
  }
  
  pub(crate) fn okhttp_http_url_builder_to_string(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -1261,45 +1604,166 @@ fn http_url_parts(url: &str) -> Option<(String, String, String, String)> {
+@@ -1261,45 +1642,166 @@ fn http_url_parts(url: &str) -> Option<(String, String, String, String)> {
      Some((scheme, authority, path, suffix))
  }
  
@@ -21625,14 +21679,14 @@ index 8da371d..50aeeeb 100644
 +            Some(relative) => {
 +                segments = vec![String::new()];
 +                relative
-             }
--            s => segments.push(s),
++            }
 +            None => {
 +                if let Some(last) = segments.last_mut() {
 +                    last.clear();
 +                }
 +                path
-+            }
+             }
+-            s => segments.push(s),
 +        };
 +        let mut pieces = relative.split(['/', '\\']).peekable();
 +        while let Some(piece) = pieces.next() {
@@ -21649,12 +21703,12 @@ index 8da371d..50aeeeb 100644
 +    };
 +    if let Some(q) = query_part.strip_prefix('?') {
 +        query = Some(q.to_string());
-     }
++    }
 +    let mut out = format!("{scheme}://{authority}/{}", segments.join("/"));
 +    if let Some(q) = query {
 +        out.push('?');
 +        out.push_str(&q);
-+    }
+     }
 +    if let Some(f) = fragment {
 +        out.push('#');
 +        out.push_str(f);
@@ -21725,7 +21779,7 @@ index 8da371d..50aeeeb 100644
  }
  
  fn query_pairs(query: &str) -> Vec<(String, String)> {
-@@ -1549,11 +2013,13 @@ pub(crate) fn headers_iterator(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1549,11 +2051,13 @@ pub(crate) fn headers_iterator(vm: &mut Vm, args: &[JValue]) -> R {
          Some(Native::Headers(headers)) => headers.clone(),
          _ => return Err(npe(vm)),
      };
@@ -21744,7 +21798,7 @@ index 8da371d..50aeeeb 100644
      alloc(
          vm,
          "Ljava/util/Iterator;",
-@@ -1612,6 +2078,7 @@ pub(crate) fn http_url_query_parameter_names(vm: &mut Vm, args: &[JValue]) -> R
+@@ -1612,6 +2116,7 @@ pub(crate) fn http_url_query_parameter_names(vm: &mut Vm, args: &[JValue]) -> R
      let mut names = Vec::new();
      let mut seen = Vec::new();
      for (k, _) in query_pairs(query) {
@@ -21752,7 +21806,7 @@ index 8da371d..50aeeeb 100644
          if !seen.contains(&k) {
              seen.push(k.clone());
              names.push(vm.alloc_string(&k));
-@@ -1635,8 +2102,8 @@ pub(crate) fn http_url_query_parameter_values(vm: &mut Vm, args: &[JValue]) -> R
+@@ -1635,8 +2140,8 @@ pub(crate) fn http_url_query_parameter_values(vm: &mut Vm, args: &[JValue]) -> R
          .unwrap_or("");
      let values: Vec<JValue> = query_pairs(query)
          .into_iter()
@@ -21763,7 +21817,7 @@ index 8da371d..50aeeeb 100644
          .collect();
      list_alloc(vm, values)
  }
-@@ -1675,8 +2142,10 @@ pub(crate) fn http_url_resolve(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1675,8 +2180,10 @@ pub(crate) fn http_url_resolve(vm: &mut Vm, args: &[JValue]) -> R {
          Ok(link) => link,
          Err(_) => return Ok(JValue::Null),
      };
@@ -21776,7 +21830,7 @@ index 8da371d..50aeeeb 100644
  }
  
  pub(crate) fn http_url_new_builder_string(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -1688,8 +2157,10 @@ pub(crate) fn http_url_new_builder_string(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -1688,8 +2195,10 @@ pub(crate) fn http_url_new_builder_string(vm: &mut Vm, args: &[JValue]) -> R {
          Ok(link) => link,
          Err(_) => return Err(npe(vm)),
      };
@@ -21789,7 +21843,7 @@ index 8da371d..50aeeeb 100644
  }
  
  pub(crate) fn http_url_uri(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -1808,7 +2279,7 @@ pub(crate) fn http_url_builder_encoded_query(vm: &mut Vm, args: &[JValue]) -> R
+@@ -1808,7 +2317,7 @@ pub(crate) fn http_url_builder_encoded_query(vm: &mut Vm, args: &[JValue]) -> R
  }
  
  pub(crate) fn http_url_builder_remove_all_query_parameters(vm: &mut Vm, args: &[JValue]) -> R {
@@ -21798,7 +21852,7 @@ index 8da371d..50aeeeb 100644
      let Some(Native::HttpUrl(url)) = payload_mut(vm, args[0]) else {
          return Err(npe(vm));
      };
-@@ -1830,24 +2301,7 @@ pub(crate) fn http_url_builder_remove_all_query_parameters(vm: &mut Vm, args: &[
+@@ -1830,24 +2339,7 @@ pub(crate) fn http_url_builder_remove_all_query_parameters(vm: &mut Vm, args: &[
  }
  
  pub(crate) fn http_url_builder_set_encoded_query_parameter(vm: &mut Vm, args: &[JValue]) -> R {
@@ -21824,7 +21878,7 @@ index 8da371d..50aeeeb 100644
  }
  
  pub(crate) fn http_url_builder_encoded_path(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -2171,8 +2625,10 @@ pub(crate) fn cache_control_builder_no_store(vm: &mut Vm, args: &[JValue]) -> R
+@@ -2171,8 +2663,10 @@ pub(crate) fn cache_control_builder_no_store(vm: &mut Vm, args: &[JValue]) -> R
      Ok(args[0])
  }
  
@@ -21836,7 +21890,7 @@ index 8da371d..50aeeeb 100644
      match payload_mut(vm, args[0]) {
          Some(Native::CacheControlBuilder { max_stale, .. }) => *max_stale = value,
          _ => return Err(npe(vm)),
-@@ -2249,25 +2705,126 @@ pub(crate) fn credentials_basic_default(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -2249,25 +2743,126 @@ pub(crate) fn credentials_basic_default(vm: &mut Vm, args: &[JValue]) -> R {
      Ok(new_str(vm, &format!("Basic {token}")))
  }
  
@@ -21969,7 +22023,7 @@ index 8da371d..50aeeeb 100644
  }
  
  pub(crate) fn http_url_query(vm: &mut Vm, args: &[JValue]) -> R {
-@@ -2517,11 +3074,13 @@ fn host_execute(vm: &mut Vm, request: JValue) -> R {
+@@ -2517,11 +3112,13 @@ fn host_execute(vm: &mut Vm, request: JValue) -> R {
          return Err(uoe(vm, "no HTTP client registered for this SourceEngine"));
      };
      let resp = http(&crate::vm::native::keiyoushi::HttpData {
@@ -21984,7 +22038,7 @@ index 8da371d..50aeeeb 100644
      if std::env::var("DEXVM_TRACE").is_ok() {
          let preview: String = resp
              .body
-@@ -2619,13 +3178,24 @@ pub(crate) fn response_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -2619,13 +3216,24 @@ pub(crate) fn response_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
          code,
          message,
          headers,
@@ -22010,7 +22064,7 @@ index 8da371d..50aeeeb 100644
      alloc(
          vm,
          "Lokhttp3/Response$Builder;",
-@@ -2633,9 +3203,9 @@ pub(crate) fn response_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
+@@ -2633,9 +3241,9 @@ pub(crate) fn response_new_builder(vm: &mut Vm, args: &[JValue]) -> R {
              code,
              message,
              headers,
@@ -22022,7 +22076,7 @@ index 8da371d..50aeeeb 100644
          },
      )
  }
-@@ -2756,8 +3326,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2756,8 +3364,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/Request;", "cacheControl", "()Lokhttp3/CacheControl;", true, request_cache_control),
      ne!("Lokhttp3/CacheControl;", "maxAgeSeconds", "()I", true, cache_control_max_age_seconds),
      ne!("Lokhttp3/CacheControl;", "noCache", "()Z", true, cache_control_no_cache),
@@ -22033,7 +22087,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/CacheControl$Builder;", "build", "()Lokhttp3/CacheControl;", true, cache_control_builder_build),
      ne!("Lokhttp3/Request;", "newBuilder", "()Lokhttp3/Request$Builder;", true, request_new_builder),
      ne!("Lokhttp3/Request;", "url", "()Lokhttp3/HttpUrl;", true, request_url),
-@@ -2768,10 +3340,12 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2768,10 +3378,12 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/Headers$Builder;", "add", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/Headers$Builder;", true, headers_builder_add),
      ne!("Lokhttp3/Headers$Builder;", "set", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/Headers$Builder;", true, headers_builder_set),
      ne!("Lokhttp3/Headers$Builder;", "removeAll", "(Ljava/lang/String;)Lokhttp3/Headers$Builder;", true, headers_builder_remove_all),
@@ -22046,7 +22100,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/Headers;", "toString", "()Ljava/lang/String;", true, headers_to_string),
      ne!("Lokhttp3/Cookie$Companion;", "parse", "(Lokhttp3/HttpUrl;Ljava/lang/String;)Lokhttp3/Cookie;", true, cookie_companion_parse),
      ne!("Lokhttp3/Response;", "code", "()I", true, response_code),
-@@ -2792,6 +3366,9 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2792,6 +3404,9 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/Interceptor$Chain;", "request", "()Lokhttp3/Request;", true, chain_request),
      ne!("Lokhttp3/Interceptor$Chain;", "proceed", "(Lokhttp3/Request;)Lokhttp3/Response;", true, chain_proceed),
      ne!("Lokhttp3/Interceptor$Chain;", "call", "()Lokhttp3/Call;", true, chain_call),
@@ -22056,7 +22110,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/Call;", "isCanceled", "()Z", true, call_is_canceled),
      ne!("Lokhttp3/Call;", "cancel", "()V", true, call_cancel),
      ne!("Lokhttp3/Call;", "timeout", "()Lokhttp3/Timeout;", true, call_timeout),
-@@ -2799,6 +3376,7 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2799,6 +3414,7 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/Timeout;", "timeoutMillis", "()J", true, timeout_timeout_millis),
      ne!("Lokhttp3/Response;", "priorResponse", "()Lokhttp3/Response;", true, response_prior_response),
      ne!("Lokhttp3/Interceptor$Chain;", "connection", "()Lokhttp3/Connection;", true, chain_connection),
@@ -22064,7 +22118,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/Response;", "newBuilder", "()Lokhttp3/Response$Builder;", true, response_new_builder),
      ne!("Lokhttp3/Response$Builder;", "body", "(Lokhttp3/ResponseBody;)Lokhttp3/Response$Builder;", true, response_builder_body),
      ne!("Lokhttp3/Response$Builder;", "header", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/Response$Builder;", true, response_builder_header),
-@@ -2818,7 +3396,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2818,7 +3434,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/HttpUrl;", "fragment", "()Ljava/lang/String;", true, http_url_fragment),
      ne!("Lokhttp3/HttpUrl;", "port", "()I", true, http_url_port),
      ne!("Lokhttp3/HttpUrl;", "toString", "()Ljava/lang/String;", true, http_url_to_string),
@@ -22075,7 +22129,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/MediaType$Companion;", "get", "(Ljava/lang/String;)Lokhttp3/MediaType;", true, media_type_get),
      ne!("Lokhttp3/OkHttpClient;", "newBuilder", "()Lokhttp3/OkHttpClient$Builder;", true, okhttp_client_new_builder),
      ne!("Lokhttp3/OkHttpClient$Builder;", "addInterceptor", "(Lokhttp3/Interceptor;)Lokhttp3/OkHttpClient$Builder;", true, okhttp_builder_add_interceptor),
-@@ -2836,9 +3417,11 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2836,9 +3455,11 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/HttpUrl$Builder;", "addPathSegments", "(Ljava/lang/String;)Lokhttp3/HttpUrl$Builder;", true, okhttp_http_url_builder_add_path_segments),
      ne!("Lokhttp3/HttpUrl$Builder;", "setPathSegment", "(ILjava/lang/String;)Lokhttp3/HttpUrl$Builder;", true, okhttp_http_url_builder_set_path_segment),
      ne!("Lokhttp3/HttpUrl$Builder;", "fragment", "(Ljava/lang/String;)Lokhttp3/HttpUrl$Builder;", true, okhttp_http_url_builder_fragment),
@@ -22088,7 +22142,7 @@ index 8da371d..50aeeeb 100644
      ne!("Lokhttp3/HttpUrl$Builder;", "setQueryParameter", "(Ljava/lang/String;Ljava/lang/String;)Lokhttp3/HttpUrl$Builder;", true, okhttp_http_url_builder_set_query),
      ne!("Lokhttp3/HttpUrl$Builder;", "build", "()Lokhttp3/HttpUrl;", true, okhttp_http_url_builder_build),
      ne!("Lokhttp3/Request$Builder;", "url", "(Lokhttp3/HttpUrl;)Lokhttp3/Request$Builder;", true, okhttp_request_builder_url),
-@@ -2890,6 +3473,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
+@@ -2890,6 +3511,10 @@ pub(crate) const OKHTTP_TABLE: &[NativeEntry] = &[
      ne!("Lokhttp3/OkHttpClient$Builder;", "connectTimeout-LRDsOJo", "(J)Lokhttp3/OkHttpClient$Builder;", true, okhttp_builder_self),
      ne!("Lokhttp3/OkHttpClient$Builder;", "writeTimeout-LRDsOJo", "(J)Lokhttp3/OkHttpClient$Builder;", true, okhttp_builder_self),
      ne!("Lokhttp3/OkHttpClient$Builder;", "callTimeout-LRDsOJo", "(J)Lokhttp3/OkHttpClient$Builder;", true, okhttp_builder_self),

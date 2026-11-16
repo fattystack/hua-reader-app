@@ -160,6 +160,16 @@ pub unsafe extern "C" fn dex_set_http(e: *mut DexEngine, cb: Option<HttpCb>, use
     });
 }
 
+/// The User-Agent a request goes out with when the source set none, as mihon's `UserAgentInterceptor` adds its
+/// default one. It must name the browser the app's in-app browser is (its WebKit agent): the source's browser
+/// headers follow it, and Cloudflare only honours a clearance on a page request that carries them.
+#[no_mangle]
+pub unsafe extern "C" fn dex_set_user_agent(e: *mut DexEngine, ua: *const c_char) {
+    let ua = cstr(ua);
+    if ua.is_empty() { return }
+    (*e).ext.set_host_headers(move |_host: &str| (Some(ua.clone()), None));
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn dex_sources_json(e: *mut DexEngine) -> *mut c_char {
     let e = &mut *e;

@@ -1,0 +1,156 @@
+//! Live Asura Scans sandbox: the current Keiyoushi APK through the C API the app calls, against the real site.
+//! `DEXVM_LIVE=1` runs it; otherwise it passes at once so an offline `cargo test` stays quiet.
+//! Every request is printed with the User-Agent the source asked for and whether Cloudflare challenged it.
+//! The engine gets the app's iPhone Safari agent as its default (`dex_set_user_agent`), so the source adds the headers
+//! that browser sends. `ASURA_UA` / `ASURA_COOKIE` stand in for the agent and clearance the in-app browser hands over.
+//! Run: `DEXVM_LIVE=1 cargo test --test asurascans_live -- --nocapture`
+use base64::Engine as _;
+use dexvm_ffi::{
+    dex_close, dex_free_string, dex_open, dex_popular_json, dex_set_http, dex_set_user_agent, dex_sources_json, dex_update_json,
+};
+use serde_json::Value;
+use std::ffi::{CStr, CString};
+use std::process::Command;
+
+fn cstr(p: *const i8) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(p).to_string_lossy().into_owned() }
+}
+
+fn take(p: *mut i8) -> Value {
+    let s = cstr(p);
+    if !p.is_null() {
+        unsafe { dex_free_string(p) }
+    }
+    serde_json::from_str(&s).unwrap_or(Value::Null)
+}
+
+extern "C" fn http_cb(_user: *mut std::ffi::c_void, req_json: *const i8) -> *mut i8 {
+    let v: Value = serde_json::from_str(&cstr(req_json)).unwrap_or(Value::Null);
+    let method = v["method"].as_str().unwrap_or("GET");
+    let url = v["url"].as_str().unwrap_or("");
+    let body_path = "/tmp/asura/body.bin";
+    let mut cmd = Command::new("curl");
+    cmd.args(["-sS", "-L", "--max-time", "30", "-D", "-", "-o", body_path, "-X", method]);
+    cmd.args(["-w", "\n__URL__%{url_effective}\n__CODE__%{http_code}"]);
+    let mut ua = String::from("(none)");
+    let mut accept = String::from("(none)");
+    for h in v["headers"].as_array().into_iter().flatten() {
+        let k = h[0].as_str().unwrap_or("");
+        let val = h[1].as_str().unwrap_or("");
+        if k.eq_ignore_ascii_case("content-length") || k.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        if k.eq_ignore_ascii_case("user-agent") {
+            ua = val.to_string();
+            continue;
+        }
+        if k.eq_ignore_ascii_case("accept") {
+            accept = val.to_string();
+        }
+        cmd.arg("-H").arg(format!("{k}: {val}"));
+    }
+    cmd.arg("-A").arg(&ua);
+    if let Ok(c) = std::env::var("ASURA_COOKIE") {
+        cmd.arg("-b").arg(c);
+    }
+    if let Some(b) = v["body"].as_str() {
+        cmd.arg("--data-binary").arg(b);
+    }
+    cmd.arg(url);
+    let o = cmd.output().expect("curl");
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (rest, code_s) = text.rsplit_once("__CODE__").unwrap_or((&text, "0"));
+    let (hdr, final_url) = rest.rsplit_once("__URL__").unwrap_or((rest, url));
+    let code: i64 = code_s.trim().parse().unwrap_or(0);
+    // With -L, -D holds every hop; keep the last block.
+    let last = hdr.trim().rsplit("\r\n\r\n").next().unwrap_or("");
+    let headers: Vec<Value> = last
+        .lines()
+        .filter_map(|line| line.split_once(':').map(|(k, v)| serde_json::json!([k.trim(), v.trim()])))
+        .collect();
+    let body = std::fs::read(body_path).unwrap_or_default();
+    let mitigated = last.to_lowercase().contains("cf-mitigated: challenge");
+    eprintln!(
+        "[http] {method} {url}\n       -> {code} {}{}\n       UA: {ua}\n       Accept: {accept}",
+        final_url.trim(),
+        if mitigated { "  ** CLOUDFLARE CHALLENGE **" } else { "" }
+    );
+    let resp = serde_json::json!({
+        "code": code,
+        "message": "ok",
+        "headers": headers,
+        "body_b64": base64::engine::general_purpose::STANDARD.encode(body),
+        "url": final_url.trim(),
+    });
+    CString::new(resp.to_string()).unwrap().into_raw()
+}
+
+/// `WebCheck.userAgent` on iOS 26.1.
+const IPHONE_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+
+fn apk_path() -> String {
+    if let Ok(p) = std::env::var("DEXVM_APK") {
+        return p;
+    }
+    let cached = "/tmp/asura/asura.apk";
+    if std::path::Path::new(cached).exists() {
+        return cached.to_string();
+    }
+    let index = Command::new("curl")
+        .args(["-fsSL", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json"])
+        .output()
+        .expect("download keiyoushi index");
+    let index: Value = serde_json::from_slice(&index.stdout).expect("index json");
+    let ext = index["extensionList"]["extensions"]
+        .as_array()
+        .and_then(|a| a.iter().find(|e| e["packageName"].as_str() == Some("eu.kanade.tachiyomi.extension.en.asurascans")))
+        .expect("Asura Scans in the Keiyoushi index");
+    let url = ext["resources"]["apkUrl"].as_str().expect("apk url");
+    std::fs::create_dir_all("/tmp/asura").unwrap();
+    let status = Command::new("curl").args(["-fsSL", "-o", cached, url]).status().expect("curl apk");
+    assert!(status.success(), "download {url}");
+    cached.to_string()
+}
+
+#[test]
+fn asurascans_popular_and_series_against_the_live_site() {
+    if std::env::var("DEXVM_LIVE").ok().as_deref() != Some("1") {
+        eprintln!("DEXVM_LIVE is unset; skipping the live Asura Scans check");
+        return;
+    }
+    std::fs::create_dir_all("/tmp/asura").unwrap();
+    let cpath = CString::new(apk_path()).unwrap();
+    std::thread::Builder::new()
+        .name("dexvm".into())
+        .stack_size(64 << 20)
+        .spawn(move || unsafe {
+            let mut err: *mut i8 = std::ptr::null_mut();
+            let e = dex_open(cpath.as_ptr(), &mut err);
+            assert!(!e.is_null(), "open: {}", cstr(err));
+            dex_set_http(e, Some(http_cb), std::ptr::null_mut());
+            let ua = std::env::var("ASURA_UA").unwrap_or_else(|_| IPHONE_UA.to_string());
+            let ua = CString::new(ua).unwrap();
+            dex_set_user_agent(e, ua.as_ptr());
+            eprintln!("sources: {}", take(dex_sources_json(e)));
+
+            let popular = take(dex_popular_json(e, 0, 1));
+            assert!(popular.get("error").is_none(), "popular: {popular}");
+            let first = popular["mangas"][0].clone();
+            eprintln!("first series: {first}");
+
+            let m = CString::new(first.to_string()).unwrap();
+            let known = CString::new("[]").unwrap();
+            let update = take(dex_update_json(e, 0, m.as_ptr(), known.as_ptr()));
+            let chapters = update["chapters"].as_array().map_or(0, Vec::len);
+            eprintln!("update: error={} chapters={chapters}", update["error"]);
+            assert!(update.get("error").is_none(), "update: {}", update["error"]);
+            assert!(chapters > 0);
+            dex_close(e);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -66,6 +66,10 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
             return .failure(.failed("couldn't open it (\(msg))"))
         }
         dex_set_http(e, httpCallback, Unmanaged.passUnretained(bridge).toOpaque())
+        // A request the source sent without an agent gets the in-app browser's, as mihon's default agent, before the
+        // source's own interceptors run: they add the headers that browser sends (Accept, Sec-Fetch-*) only for an agent
+        // naming one, and Cloudflare challenges a page request without them, even after the check was passed.
+        dex_set_user_agent(e, WebCheck.userAgent)
         // A fresh engine knows no sources yet; the indexes the app holds stay valid because this answers the same way each time.
         dex_sources_json(e).map { dex_free_string($0) }
         engine = e
