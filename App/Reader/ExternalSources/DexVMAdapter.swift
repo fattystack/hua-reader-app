@@ -3,61 +3,21 @@ import Foundation
 import ReaderCore
 import os
 
-/// The job queue the dexvm thread owns, so the thread never touches a freed engine.
-private final class Worker: @unchecked Sendable {
-    private let lock = NSCondition()
-    private var jobs: [() -> Void] = []
-    private var background: [() -> Void] = []
+/// One dexvm engine and the thread that owns it. dexvm is not thread-safe and recurses deeply, so an engine is only ever
+/// touched by its lane's own big-stack thread; the APK is opened there by the lane's first call.
+private final class EngineLane: @unchecked Sendable {
+    let apkPath: String
+    /// This package's cookie jar (shared with every lane of the package) and this lane's challenge trace.
+    let bridge: EngineBridge
+    private var engine: OpaquePointer? // lane thread only
 
-    /// Background jobs (images) run only when no other call is waiting.
-    func add(background isBackground: Bool = false, _ job: @escaping () -> Void) {
-        lock.lock()
-        if isBackground { background.append(job) } else { jobs.append(job) }
-        lock.signal()
-        lock.unlock()
-    }
-
-    func loop() {
-        while true {
-            lock.lock()
-            while jobs.isEmpty && background.isEmpty { lock.wait() }
-            // Newest background job first: the covers just scrolled into view, not ones requested a screen ago.
-            let j = jobs.isEmpty ? background.removeLast() : jobs.removeFirst()
-            lock.unlock()
-            j()
-        }
-    }
-}
-
-/// One adapter = one APK. dexvm is not thread-safe and recurses deeply, so every call runs on one dedicated
-/// big-stack thread; the APK is opened on that thread by the first call.
-final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
-    private let apkPath: String
-    /// This package's challenge trace and cookie jar. The HTTP callback receives it, not a process-wide trace.
-    private let bridge: EngineBridge
-    private let worker = Worker()
-    private var engine: OpaquePointer? // worker thread only
-    private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
-
-    init(apkPath: String, packageID: String? = nil) {
+    init(apkPath: String, packageID: String) {
         self.apkPath = apkPath
-        let id = packageID ?? URL(fileURLWithPath: apkPath).deletingPathExtension().lastPathComponent
-        bridge = EngineBridge(packageID: id)
-        let worker = worker
-        let t = Thread { worker.loop() }
-        // shortcut: 64 MB stack guessed for the interpreter's recursion depth, measure before shipping.
-        t.stackSize = 64 << 20
-        t.name = "dexvm"
-        t.start()
+        bridge = EngineBridge(packageID: packageID)
     }
 
-    deinit {
-        let e = engine
-        worker.add { if let e { dex_close(e) }; Thread.exit() }
-    }
-
-    /// Worker thread only.
-    private func opened() -> Result<OpaquePointer, ExternalSourceError> {
+    /// Lane thread only.
+    func opened() -> Result<OpaquePointer, ExternalSourceError> {
         if let engine { return .success(engine) }
         var err: UnsafeMutablePointer<CChar>?
         guard let e = dex_open(apkPath, &err) else {
@@ -76,20 +36,86 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         return .success(e)
     }
 
-    /// Worker thread only. Drops the engine so the next call reopens the APK with fresh source instances.
-    private func reset() {
+    /// Lane thread only. Drops the engine so the next call reopens the APK with fresh source instances.
+    func reset() {
         if let engine { dex_close(engine) }
         engine = nil
     }
 
-    /// Worker thread only.
-    private func ask(_ f: (OpaquePointer) -> UnsafeMutablePointer<CChar>?) -> Result<String, ExternalSourceError> {
+    /// Lane thread only.
+    func ask(_ f: (OpaquePointer) -> UnsafeMutablePointer<CChar>?) -> Result<String, ExternalSourceError> {
         switch opened() {
         case .failure(let error): return .failure(error)
         case .success(let e):
             guard let p = f(e) else { return .failure(.failed("no answer")) }
             defer { dex_free_string(p) }
             return .success(String(cString: p))
+        }
+    }
+}
+
+/// A job queue served by one or more lanes, each on its own thread. A job runs on whichever lane takes it.
+private final class Worker: @unchecked Sendable {
+    private let lock = NSCondition()
+    private var jobs: [(EngineLane) -> Void] = []
+    private var background: [(EngineLane) -> Void] = []
+
+    /// One thread per lane. `name` shows in crash logs and Instruments.
+    init(lanes: [EngineLane], name: String) {
+        for lane in lanes {
+            let t = Thread { [self] in loop(lane) }
+            // shortcut: 64 MB stack guessed for the interpreter's recursion depth, measure before shipping.
+            t.stackSize = 64 << 20
+            t.name = name
+            t.start()
+        }
+    }
+
+    /// Background jobs run only when no other call is waiting.
+    func add(background isBackground: Bool = false, _ job: @escaping (EngineLane) -> Void) {
+        lock.lock()
+        if isBackground { background.append(job) } else { jobs.append(job) }
+        lock.signal()
+        lock.unlock()
+    }
+
+    private func loop(_ lane: EngineLane) {
+        while true {
+            lock.lock()
+            while jobs.isEmpty && background.isEmpty { lock.wait() }
+            // Newest background job first: the covers just scrolled into view, not ones requested a screen ago.
+            let j = jobs.isEmpty ? background.removeLast() : jobs.removeFirst()
+            lock.unlock()
+            j(lane)
+        }
+    }
+}
+
+/// One adapter = one APK. Calls run on the package's main lane, one at a time. Images (covers and reader pages) run on a
+/// pool of their own lanes, a few at once: they are independent downloads, and one at a time a grid of 20 covers took
+/// about four times as long. Every lane shares the package's cookie jar and browser agent (`WebCheck`).
+final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
+    /// Images downloaded at once per package. A source's own rate limit lives inside each engine, so this also bounds how
+    /// far image traffic can exceed it.
+    private static let imageLanes = 3
+    private let lanes: [EngineLane]
+    private let imageLanes: [EngineLane]
+    private let worker: Worker
+    private let imageWorker: Worker
+    private let inflight = OSAllocatedUnfairLock(initialState: [String: Task<ExternalUpdate, Error>]())
+
+    init(apkPath: String, packageID: String? = nil) {
+        let id = packageID ?? URL(fileURLWithPath: apkPath).deletingPathExtension().lastPathComponent
+        lanes = [EngineLane(apkPath: apkPath, packageID: id)]
+        imageLanes = (0..<Self.imageLanes).map { _ in EngineLane(apkPath: apkPath, packageID: id) }
+        worker = Worker(lanes: lanes, name: "dexvm")
+        imageWorker = Worker(lanes: imageLanes, name: "dexvm-images")
+    }
+
+    deinit {
+        // One closing job per lane: each thread closes its own engine and exits, so no engine outlives its thread.
+        for (queue, count) in [(worker, lanes.count), (imageWorker, imageLanes.count)] {
+            for _ in 0..<count { queue.add { lane in lane.reset(); Thread.exit() } }
         }
     }
 
@@ -113,30 +139,30 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
         }
     }
 
-    private func call<T: Decodable>(background: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
+    private func call<T: Decodable>(images: Bool = false, _ f: @escaping (OpaquePointer) -> UnsafeMutablePointer<CChar>?) async throws -> T {
         let job = Once<String>()
         let timedOut = OSAllocatedUnfairLock(initialState: false)
         let raw = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 job.wait(cont)
-                worker.add(background: background) {
+                (images ? imageWorker : worker).add(background: images) { lane in
                     // Skipped if the caller already left (a cover scrolled away); the time limit starts only now.
                     guard !job.isFinished else { return }
-                    // This call's trace only. Another package's worker has its own.
-                    self.bridge.trace.begin()
+                    // This call's trace only. Every lane has its own.
+                    lane.bridge.trace.begin()
                     Task {
                         try? await Task.sleep(for: .seconds(ExternalSources.callTimeout))
                         if !job.isFinished { timedOut.withLock { $0 = true } }
                         job.finish(.failure(ExternalSourceError.timeout))
                     }
-                    var answer = self.ask(f)
+                    var answer = lane.ask(f)
                     // A source's own in-flight guard stays set if an earlier call never finished it; only a fresh instance clears it.
-                    if case .success(let s) = answer, s.contains("must not be called concurrently") { self.reset(); answer = self.ask(f) }
+                    if case .success(let s) = answer, s.contains("must not be called concurrently") { lane.reset(); answer = lane.ask(f) }
                     // Read the trace here, before the caller resumes. A recovered success is left alone.
-                    let challenge = self.bridge.trace.take()
-                    let offline = self.bridge.trace.takeOffline()
+                    let challenge = lane.bridge.trace.take()
+                    let offline = lane.bridge.trace.takeOffline()
                     if let blocked = EngineCallResult.botCheckURL(callFailed: Self.callFailed(answer), challenge: challenge) {
-                        answer = .failure(.botCheck(url: blocked, packageID: self.bridge.packageID))
+                        answer = .failure(.botCheck(url: blocked, packageID: lane.bridge.packageID))
                     } else if offline, Self.callFailed(answer) {
                         // Only the bridge saw the URLError, so only it can tell "no connection" from "site down".
                         answer = .failure(.offline(detail: Self.errorText(answer)))
@@ -146,7 +172,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
                     // next screen wait for it.
                     let abandoned = timedOut.withLock { $0 }
                     job.finish(answer.mapError { $0 as Error })
-                    if abandoned && !background { self.reset() }
+                    if abandoned && !images { lane.reset() }
                 }
             }
         } onCancel: {
@@ -216,7 +242,7 @@ final class DexVMAdapter: ExternalSourceAdapter, @unchecked Sendable {
     }
     func image(source: Int, page: ExternalPage) async throws -> Data {
         struct R: Decodable { let body_b64: String }
-        let r: R = try await call(background: true) { dex_image_json($0, Int32(source), page.url, page.image_url) }
+        let r: R = try await call(images: true) { dex_image_json($0, Int32(source), page.url, page.image_url) }
         guard let d = Data(base64Encoded: r.body_b64) else { throw ExternalSourceError.failed("unreadable image") }
         return d
     }
