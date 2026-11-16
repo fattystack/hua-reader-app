@@ -17,6 +17,10 @@ class ReaderUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// A relaunch that keeps the library from the launch before. It still has to name a UI test: without a `-UITest`
+    /// argument the app is not under test and opens the user's own store instead of the test store, which looks empty.
+    static let keepLibrary = ["-UITestKeepLibrary"]
+
     func launch(_ library: Library, extraArguments: [String] = []) {
         app.launchArguments = [library.rawValue] + extraArguments + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         XCUIDevice.shared.orientation = .portrait

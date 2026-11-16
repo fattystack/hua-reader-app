@@ -924,7 +924,7 @@ struct NovelReadingSheet: View {
                 set: { set("#" + ReaderBackground.hex($0)) }
             ), supportsOpacity: false) { Text("\(title) color") }
             .labelsHidden()
-            .accessibilityLabel("\(title) color")
+            // The picker's own label names it; a second accessibilityLabel made VoiceOver say it twice.
             .accessibilityValue(hex)
         }
         .padding(.horizontal, 14)

@@ -61,7 +61,7 @@ final class NovelTests: ReaderUITestCase {
         // Customize: LNReader's theme controls in place of the reading ones, and back.
         app.buttons["Customize colors"].tap()
         XCTAssertTrue(app.staticTexts["Customize"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["Background color"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Background color"].waitForExistence(timeout: 5), app.debugDescription)
         snap("73b-novel-customize")
         app.buttons["Back to reading settings"].tap()
         XCTAssertTrue(app.staticTexts["Reading"].waitForExistence(timeout: 5))
@@ -111,7 +111,7 @@ final class NovelTests: ReaderUITestCase {
 
         // Relaunch without reset: the side picked must persist.
         app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ReaderUITestCase.keepLibrary + ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(comicCard("Sample Novel").waitForExistence(timeout: 10))
         XCTAssertFalse(comicCard("Sample Manga").exists)

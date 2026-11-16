@@ -21,7 +21,7 @@ final class LibraryTests: ReaderUITestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "On this iPhone")).firstMatch.waitForExistence(timeout: 5))
         snap("21-library-list")
         app.terminate()
-        app.launchArguments = [] // relaunch without reset: the layout choice must persist
+        app.launchArguments = ReaderUITestCase.keepLibrary // relaunch without reset: the layout choice must persist
         app.launch()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "On this iPhone")).firstMatch.waitForExistence(timeout: 10))
     }

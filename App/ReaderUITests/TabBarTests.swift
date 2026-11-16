@@ -49,24 +49,36 @@ final class TabBarTests: ReaderUITestCase {
         tab("Browse").tap()
         let browseTabs = app.otherElements["browse-tabs"]
         XCTAssertTrue(browseTabs.waitForExistence(timeout: 5))
-        XCTAssertEqual(browseTabs.frame.minX, 20, accuracy: 0.5)
+        // The glass capsule starts at the 20pt margin and its tabs 4pt inside it. Measured on the first tab: the
+        // container's own frame is the glass's on some iOS versions and its tabs' on others.
+        XCTAssertEqual(app.buttons["browse-tab-sources"].frame.minX, 20 + 4, accuracy: 0.5)
         // `.inlineLarge` draws the title inside the bar, at the bar's own 16pt inset, which `layoutMargins` doesn't reach.
-        let browseTitle = app.navigationBars.staticTexts["Browse"]
+        let browseTitle = barTitle("Browse")
         XCTAssertTrue(browseTitle.waitForExistence(timeout: 5))
-        XCTAssertEqual(browseTitle.frame.minX, 16, accuracy: 0.5)
+        // Kept as a frame: the element would be looked up again on the More page, where there is no Browse title.
+        let browseTitleFrame = browseTitle.frame
+        XCTAssertEqual(browseTitleFrame.minX, 16, accuracy: 0.5)
         snap("71-tab-bar-browse")
 
         tab("More").tap()
         let moreRow = app.buttons["Download queue"]
         XCTAssertTrue(moreRow.waitForExistence(timeout: 5))
         XCTAssertEqual(moreRow.frame.minX, 20, accuracy: 0.5)
-        assertTabTitle("More", matches: browseTitle.frame)
+        assertTabTitle("More", matches: browseTitleFrame)
         snap("72-tab-bar-more")
+    }
+
+    /// A tab's `.inlineLarge` title: the text with that label in the top band of the screen. Newer iOS no longer lists
+    /// it under the navigation bar's own elements, and the tab bar carries a label of the same name at the bottom.
+    private func barTitle(_ name: String) -> XCUIElement {
+        let texts = app.staticTexts.matching(NSPredicate(format: "label == %@", name))
+        _ = texts.firstMatch.waitForExistence(timeout: 5)
+        return texts.allElementsBoundByIndex.first { $0.frame.minY < 140 } ?? texts.firstMatch
     }
 
     /// Every tab's title sits in the bar where Browse's does: `tabTitle` on each root page.
     private func assertTabTitle(_ name: String, matches reference: CGRect, file: StaticString = #filePath, line: UInt = #line) {
-        let title = app.navigationBars.staticTexts[name]
+        let title = barTitle(name)
         XCTAssertTrue(title.waitForExistence(timeout: 5), "\(name) title in the bar", file: file, line: line)
         XCTAssertEqual(title.frame.minX, reference.minX, accuracy: 0.5, "\(name) title x", file: file, line: line)
         XCTAssertEqual(title.frame.midY, reference.midY, accuracy: 1, "\(name) title y", file: file, line: line)
